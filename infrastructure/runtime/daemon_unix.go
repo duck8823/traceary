@@ -166,6 +166,11 @@ func (d *LocalDaemon) Serve(ctx context.Context, root string) error {
 		return nil
 	}
 }
+
+// beforeEndpointPublication is a fault-injection seam for the window between binding
+// both endpoints and publishing endpoints.json. It is always nil outside tests.
+var beforeEndpointPublication func()
+
 func prepareDaemon(parent context.Context, d *LocalDaemon, root string) (*daemonServer, error) {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	s := &daemonServer{daemon: d, ctx: ctx, cancel: cancel, root: root, rootFD: -1, leaseFD: -1, connections: make(map[*net.UnixConn]struct{}), failure: make(chan error, 1), notify: make(chan struct{}, 1), workerDone: make(chan struct{})}
@@ -239,6 +244,9 @@ func prepareDaemon(parent context.Context, d *LocalDaemon, root string) (*daemon
 			return nil, err
 		}
 		s.endpoints = append(s.endpoints, owned)
+	}
+	if beforeEndpointPublication != nil {
+		beforeEndpointPublication()
 	}
 	if err = s.publishEndpointReceipt(parent); err != nil {
 		return nil, err
