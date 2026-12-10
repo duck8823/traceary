@@ -33,6 +33,10 @@ var ErrCommitUncertain = errors.New("runtime registry commit outcome uncertain; 
 // the OS lock below remains authoritative between processes.
 var registryProcessLocks [64]sync.Mutex
 
+// interruptMetadataWrite is a fault-injection seam for crash tests. It runs
+// after the temporary copy is durable and before rename; nil in production.
+var interruptMetadataWrite func()
+
 // RegistryStore persists only registry metadata, independently of the core SQLite store.
 // The root is pinned by physical identity; each operation opens it descriptor-relatively.
 type RegistryStore struct {
@@ -178,6 +182,11 @@ func (s *RegistryStore) locked(ctx context.Context, fn func(int) error) error {
 	if err = s.verifyRoot(fd); err != nil {
 		return err
 	}
+	// Writers create atomic-write copies only while holding this lock, so a copy
+	// seen here was left by a writer that died before rename or unlink.
+	if err = s.recoverInterruptedWrites(fd); err != nil {
+		return err
+	}
 	return fn(fd)
 }
 func privateRegular(s unix.Stat_t) bool {
@@ -226,7 +235,8 @@ func (s *RegistryStore) write(ctx context.Context, dir int, data []byte, old *un
 }
 
 // metadataBudget runs under the shared root lock. It accounts committed metadata
-// across owners; temporary atomic-write copies are bounded separately by file size.
+// across owners plus any atomic-write copy still present in the root; the
+// caller's own pending copy is the size argument.
 func (s *RegistryStore) metadataBudget(dir int, target string, size int64) error {
 	if size < 0 || size > s.budget {
 		return domain.ErrLimit
@@ -248,6 +258,18 @@ func (s *RegistryStore) metadataBudget(dir int, target string, size int64) error
 			return domain.ErrLimit
 		}
 		total += stamp.Size
+	}
+	// Atomic-write copies occupy the same root. The lock holder recovers orphans
+	// first, so anything still present is charged rather than left outside the budget.
+	temps, err := metadataTemps(dir)
+	if err != nil {
+		return err
+	}
+	for _, temp := range temps {
+		if temp.stamp.Size < 0 || temp.stamp.Size > s.budget-total {
+			return domain.ErrLimit
+		}
+		total += temp.stamp.Size
 	}
 	return nil
 }
@@ -289,6 +311,9 @@ func (s *RegistryStore) writeMetadataChecked(ctx context.Context, dir int, targe
 	}
 	if err = f.Close(); err != nil {
 		return xerrors.Errorf("close runtime registry: %w", err)
+	}
+	if interruptMetadataWrite != nil {
+		interruptMetadataWrite()
 	}
 	if err = ctx.Err(); err != nil {
 		return xerrors.Errorf("runtime registry canceled: %w", err)

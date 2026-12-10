@@ -91,6 +91,9 @@ Child の引き渡しが不確定なら予約を保守的に保持します。
 Profile と reserved/live/exited journal は pinned 0700 root 内の versioned 0600 metadata です。
 Registry と OS lock、および committed metadata 合計 128 MiB 上限を共有します。
 有界な一時 file、sync、rename、parent directory sync で更新し、生の env / prompt / PTY bytes は保存しません。
+一時 file は lock 保持中にだけ作成され、metadata 上限に計上されます。
+rename 前に writer が強制終了して残った一時 file は、writer と完全に同じ名前で、現在の UID が所有する単一 link の 0600 通常 file（symlink ではない）である場合に限り、次の lock 保持者が削除します。
+それ以外の一致 entry は fail closed とし、未知の形式は引き続き削除しません。
 Lock 初回作成は no-follow の既存 open / exclusive create を分離し、EEXIST 競合だけを有界に処理します。
 Permission 修復や pathname fallback はありません。
 同一 UID の敵対 software、異 UID/ACL、実 host の挙動は合成 fixture で認定したとは扱いません。
