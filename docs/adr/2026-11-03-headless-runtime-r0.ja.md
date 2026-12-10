@@ -126,6 +126,7 @@ native UIのsender/frame検証は後続の追加境界であり、peer UIDで代
 | run別PTY出力 | 2 MiB byte ring、eviction時cursorを進めgap明示 |
 | subscriber出力 | 購読別256 KiB、run別最大4購読、遅いconsumerはgap付き切断 |
 | active run | 256、新launchを拒否し既存runをevictしない |
+| launch履歴 | 未決着launch record 1,024件、保持総数4,096件。決着済みの超過分は記録付き遷移で退役（後述） |
 | input request | decode後16 KiB、超過はwrite前に拒否 |
 | receipt ledger | run別1,024件、本文なしmetadataのみ。16件をstop/lifecycle用に予約し、inputを先に拒否。不明receiptを忘れない |
 | registry | project 100、worktree 1,000、超過mutationを拒否 |
@@ -138,6 +139,33 @@ gapと欠落byte区間を明示し、evictionを越えた正確な配送を保�
 metadata予算とPTY buffer予算は別とする。
 raw terminalは既定でmemory内のみ。
 registry/receipt/run/ユーザーdraftを黙って消去しない。
+
+### 決着済みrecordの保持
+
+累積履歴で新しい作業を締め出さず、かつ黙って消去しない。
+各永続documentは、live・不確定・復旧可能なrecordと*決着済み*recordを区別する。
+
+| Document | 退役可能（決着済み） | 退役しない |
+|---|---|---|
+| `execution.json` launch | publication不確定のない`exited`で、recovery record・resume attempt・control receipt group・interruptionから参照されていない | `reserved`、`live`、publication不確定、参照されているrecord |
+| `receipts.json` control group | runが決着済みで全receiptが`delivered`/`rejected` | `pending`/`unknown` receiptを含むgroup |
+| `lifecycle.json` shutdown | 前epochの`draining`/`rejected` | 現epoch、`pending`、`unknown` |
+| `recovery.json` record/attempt | なし（復旧可能な状態） | すべて |
+
+退役はadmissionが上限を超える場合に限り、最も古い対象recordを除き、新recordと**同一の**atomic writeでcommitする。
+そのwriteは`retired` summary（累積件数とcommit revision）を記録し、envelopeをversion 2へ進める。
+旧readerはunsupportedとして拒否し、欠けた履歴を完全とみなさない。
+summaryは除いた内容を含まない。metadata exportは`retired_runs`、`retired_control_runs`、`retired_shutdowns`を報告する。
+対象がなければ新recordを上限errorで拒否し、liveまたは復旧可能なrecordをevictしない。
+
+未決着上限1,024がlaunchのadmission上限である。
+総数4,096は、それに加えて別々に有界なrecovery record・resume attempt・control group（各1,024）から参照される決着済みrecordを覆う。
+したがって未決着が1,024未満なら、退役可能な非参照の決着済みrecordが必ず存在する。
+確定的なstart失敗で残ったreserved recordはpublication前のcrashと区別できないため未決着のままとする。
+
+memory上では、成功したlaunch/resumeのrequest ticketを、所有runが終了しその終了を永続的に照合した時点で解放する。
+以後そのrequest IDは重複排除しない。runを所有している間の重複は同じrunを共有する。
+失敗・中断・不確定のrequestはticketを保持し、再実行しない。解放済みresumeの重複は永続attemptから回答する。
 
 ## 起動、対象検証、明示操作
 

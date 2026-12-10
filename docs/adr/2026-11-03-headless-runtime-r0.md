@@ -145,6 +145,7 @@ implementation must prove memory use and overload behavior under the fixed load.
 | Per-run PTY output retention | 2 MiB byte ring; evictions advance cursor and report gap |
 | Subscriber pending output | 256 KiB per subscription, at most 4 subscriptions/run; disconnect slow consumer with gap |
 | Active runs | 256; reject launch without evicting runs |
+| Launch history | 1,024 unsettled launch records; 4,096 retained in total; settled overflow is retired by a recorded transition (below) |
 | Input request | 16 KiB decoded bytes; larger input rejected before write |
 | Receipt ledger | 1,024 entries/run, bounded metadata only; no content; reserve 16 for stop/lifecycle, reject new input before exhaustion; never forget uncertain receipts |
 | Registry | 100 projects, 1,000 worktrees; overflow rejects mutations |
@@ -156,6 +157,41 @@ are slow. They never wait indefinitely for a subscriber. Gaps and discarded byte
 ranges are explicit; exact delivery cannot be claimed across eviction. A metadata
 budget is not a PTY buffer budget. Raw terminal data stays memory-only by default.
 No silent deletion of registry records, receipts, runs or user drafts is permitted.
+
+### Retention of settled records
+
+Cumulative history must not lock out new work, and it must not be silently
+deleted. Each persisted document therefore distinguishes *settled* records from
+records that are live, uncertain or still recoverable:
+
+| Document | Retirable (settled) | Never retired |
+|---|---|---|
+| `execution.json` launches | `exited` without publication uncertainty and not referenced by recovery records, resume attempts, control receipt groups or interruptions | `reserved`, `live`, any publication-uncertain record, any referenced record |
+| `receipts.json` control groups | run settled and every receipt `delivered`/`rejected` | any group holding a `pending`/`unknown` receipt |
+| `lifecycle.json` shutdowns | previous-epoch `draining`/`rejected` outcome | current-epoch, `pending` or `unknown` outcomes |
+| `recovery.json` records/attempts | none: they are recoverable state | all |
+
+Retirement happens only when admission would otherwise exceed the bound, removes
+the oldest eligible records, and is committed in the SAME atomic write as the new
+record. The write records a `retired` summary (cumulative count and committing
+revision) and moves the envelope to version 2; older readers refuse it as
+unsupported instead of treating partial history as complete. Summaries carry no
+removed content. The metadata export reports `retired_runs`,
+`retired_control_runs` and `retired_shutdowns`. If nothing is eligible the new
+record is rejected with the limit error; nothing live or recoverable is evicted.
+
+The unsettled bound (1,024) is the admission limit for launches. The total of
+4,096 covers it plus settled records still referenced by the separately bounded
+recovery records, resume attempts and control groups (1,024 each), so a settled
+unreferenced record is always available to retire while fewer than 1,024 records
+are unsettled. A reserved record left by a definitive start failure is not
+distinguishable from a crash before publication and stays unsettled.
+
+In memory, a successful launch or resume releases its request ticket once its
+owned run has exited and the exit was durably reconciled; the request ID then no
+longer deduplicates. While the run is owned, duplicates still share it. Failed,
+aborted and uncertain requests keep their tickets and are never replayed; a
+duplicate of a released resume is answered from its durable attempt.
 
 ## Launch, targeting and explicit control
 
