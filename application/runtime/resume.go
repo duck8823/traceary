@@ -105,11 +105,11 @@ func (s *Runtime) Resume(ctx context.Context, request ResumeRequest) (ResumeResu
 	if !exists {
 		if s.executionAdmissionClosedLocked() {
 			s.mu.Unlock()
-			return ResumeResult{}, ErrRuntimeBusy
+			return s.releasedResumeReceipt(ctx, journal, request, ErrRuntimeBusy)
 		}
 		if s.pending+s.active >= domain.MaxActiveRuns || len(s.tickets)+len(s.resumes) >= domain.MaxLaunchRequests {
 			s.mu.Unlock()
-			return ResumeResult{}, domain.ErrLimit
+			return s.releasedResumeReceipt(ctx, journal, request, domain.ErrLimit)
 		}
 		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		ticket = &resumeTicket{request: request, ctx: work, cancel: cancel, done: make(chan struct{})}
@@ -143,6 +143,31 @@ func (s *Runtime) Resume(ctx context.Context, request ResumeRequest) (ResumeResu
 		}
 		return ticket.result, ErrLaunchUnknown
 	}
+}
+
+// releasedResumeReceipt answers a duplicate of a settled, released resume from
+// its durable outcome when new admission is refused. It never starts anything.
+func (s *Runtime) releasedResumeReceipt(ctx context.Context, journal RecoveryJournal, request ResumeRequest, refusal error) (ResumeResult, error) {
+	s.mu.Lock()
+	released := s.settledReleased
+	s.mu.Unlock()
+	if !released {
+		return ResumeResult{}, refusal
+	}
+	attempts, err := journal.ListResumeAttempts(ctx)
+	if err != nil {
+		return ResumeResult{}, refusal
+	}
+	for _, state := range attempts {
+		if state.RequestID != request.RequestID {
+			continue
+		}
+		if !resumeMatchesRequest(state, request) {
+			return ResumeResult{}, domain.ErrChanged
+		}
+		return storedResumeResult(state)
+	}
+	return ResumeResult{}, refusal
 }
 
 func resumeSelection(binding domain.RecoveryBinding, id domain.LaunchIdentity) OutputSelection {
@@ -336,7 +361,7 @@ func (s *Runtime) resume(t *resumeTicket, journal RecoveryJournal) {
 	if descriptorErr != nil {
 		_ = descriptor.MarkUncertain()
 	}
-	run := &ownedRun{descriptor: descriptor, child: child, done: make(chan struct{}), recoveryExpected: binding}
+	run := &ownedRun{descriptor: descriptor, child: child, done: make(chan struct{}), recoveryExpected: binding, resume: t}
 	result.Owned = true
 	s.mu.Lock()
 	s.pending--

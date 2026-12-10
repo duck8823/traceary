@@ -26,13 +26,25 @@ type controlEnvelope struct {
 	Version  int                `json:"version"`
 	Revision *uint64            `json:"revision"`
 	Runs     []controlRunRecord `json:"runs"`
+	// Retired is the mandatory version-2 summary of settled control groups
+	// removed by an explicit retention transition; it is absent from version 1.
+	Retired *retentionRecord `json:"retired,omitempty"`
 }
 
 func decodeControlMetadata(data []byte, target any) error {
+	return decodeVersionedMetadata(data, target, retentionFreeVersion, domain.MaxWorktrees+domain.MaxProjects)
+}
+
+// decodeRetainedMetadata additionally accepts the version that carries a
+// retention summary; the caller binds version and summary via validRetention.
+func decodeRetainedMetadata(data []byte, target any) error {
+	return decodeVersionedMetadata(data, target, retentionVersion, domain.MaxRetainedLaunchRecords)
+}
+func decodeVersionedMetadata(data []byte, target any, maxVersion, maxArray int) error {
 	if !utf8.Valid(data) {
 		return domain.ErrInvalid
 	}
-	if err := uniqueJSONValue(json.NewDecoder(bytes.NewReader(data)), 0); err != nil {
+	if err := uniqueJSONValueBounded(json.NewDecoder(bytes.NewReader(data)), 0, maxArray); err != nil {
 		return err
 	}
 	// Discriminate a well-formed version before applying v1-only null/field
@@ -44,7 +56,7 @@ func decodeControlMetadata(data []byte, target any) error {
 	if json.Unmarshal(data, &header) != nil || header.Version == nil {
 		return domain.ErrInvalid
 	}
-	if *header.Version != 1 {
+	if *header.Version < 1 || *header.Version > maxVersion {
 		return domain.ErrUnsupported
 	}
 	tokens := json.NewDecoder(bytes.NewReader(data))
@@ -72,13 +84,10 @@ func (s *ExecutionStore) readControls(fd int) (controlEnvelope, *unix.Stat_t, ma
 	revision := uint64(0)
 	doc := controlEnvelope{Version: 1, Revision: &revision, Runs: []controlRunRecord{}}
 	if stamp != nil {
-		if err = decodeControlMetadata(data, &doc); err != nil {
+		if err = decodeRetainedMetadata(data, &doc); err != nil {
 			return controlEnvelope{}, nil, nil, err
 		}
-		if doc.Version != 1 {
-			return controlEnvelope{}, nil, nil, domain.ErrUnsupported
-		}
-		if doc.Revision == nil || doc.Runs == nil || len(doc.Runs) > domain.MaxLaunchRequests {
+		if doc.Revision == nil || doc.Runs == nil || len(doc.Runs) > domain.MaxLaunchRequests || !validRetention(doc.Version, doc.Retired, *doc.Revision) {
 			return controlEnvelope{}, nil, nil, domain.ErrInvalid
 		}
 	}
@@ -173,7 +182,9 @@ func (s *ExecutionStore) updateControl(ctx context.Context, selection app.Output
 				return domain.ErrNotFound
 			}
 			if len(doc.Runs) >= domain.MaxLaunchRequests {
-				return domain.ErrLimit
+				if err = s.retireControlGroup(fd, &doc); err != nil {
+					return err
+				}
 			}
 			doc.Runs = append(doc.Runs, controlRunRecord{Selection: recordSelection(selection), Receipts: []controlReceiptRecord{}})
 			index = len(doc.Runs) - 1

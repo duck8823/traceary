@@ -6,10 +6,27 @@ import (
 )
 
 // Launch admission limits are fixed by accepted R0; bounds never evict owned runs.
+// MaxLaunchRequests bounds unsettled (live, reserved or publication-uncertain)
+// durable launch records. MaxRetainedLaunchRecords bounds the whole durable
+// history: unsettled records plus settled records still referenced by the
+// separately bounded recovery records, resume attempts and control receipt
+// groups. Settled records beyond that are compacted only by an explicit,
+// recorded retention transition, never silently.
 const (
-	MaxActiveRuns     = 256
-	MaxLaunchRequests = 1024
-	MaxHostProfiles   = 32
+	MaxActiveRuns            = 256
+	MaxLaunchRequests        = 1024
+	MaxRetainedLaunchRecords = 4 * MaxLaunchRequests
+	MaxHostProfiles          = 32
+	// MaxReleasedLaunchRequests bounds the in-memory idempotency window of
+	// released (settled) launch request IDs within one epoch. It matches the
+	// durable launch history bound so a duplicate is answered for as long as the
+	// store can still hold the record it names.
+	MaxReleasedLaunchRequests = MaxRetainedLaunchRecords
+	// MaxRetainedSettledRuns bounds settled, reconciled owned runs (child handle
+	// and output ring) kept in memory per epoch. It mirrors MaxActiveRuns, so the
+	// recently settled window is never smaller than the live one, while worst-case
+	// output memory stays MaxActiveRuns*2 MiB for live plus the same for settled.
+	MaxRetainedSettledRuns = MaxActiveRuns
 )
 
 // HostProfileState is safe operator metadata, never caller-supplied launch argv or environment.
@@ -93,6 +110,10 @@ type RunSnapshot struct {
 	ExitCode             int
 	PublicationUncertain bool
 }
+
+// Settled reports a terminal record whose owned exit was durably reconciled
+// without publication uncertainty. Only settled records may ever be retired.
+func (s RunSnapshot) Settled() bool { return s.State == RunExited && !s.PublicationUncertain }
 
 // LaunchDescriptor owns immutable launch binding and one-way child transitions. Runtime serializes mutations.
 type LaunchDescriptor struct{ snapshot RunSnapshot }

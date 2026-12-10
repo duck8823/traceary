@@ -27,6 +27,9 @@ type lifecycleEnvelope struct {
 	Shutdowns      []shutdownRecord      `json:"shutdowns"`
 	Update         *updateDeferralRecord `json:"update,omitempty"`
 	AutoStartOptIn bool                  `json:"autostart_opt_in"`
+	// Retired is the mandatory version-2 summary of previous-epoch terminal
+	// shutdowns removed by an explicit retention transition.
+	Retired *retentionRecord `json:"retired,omitempty"`
 }
 
 func emptyLifecycle() lifecycleEnvelope {
@@ -45,13 +48,11 @@ func (s *ExecutionStore) readLifecycle(fd int) (lifecycleEnvelope, *unix.Stat_t,
 		return emptyLifecycle(), nil, nil
 	}
 	doc := lifecycleEnvelope{}
-	if err = decodeControlMetadata(data, &doc); err != nil {
+	if err = decodeRetainedMetadata(data, &doc); err != nil {
 		return lifecycleEnvelope{}, nil, err
 	}
-	if doc.Version != 1 {
-		return lifecycleEnvelope{}, nil, domain.ErrUnsupported
-	}
-	if doc.Revision == nil || doc.Interrupted == nil || doc.Shutdowns == nil || len(doc.Interrupted) > domain.MaxLaunchRequests || len(doc.Shutdowns) > domain.MaxLaunchRequests {
+	// One interruption per retained launch at most; shutdown intents keep their own bound.
+	if doc.Revision == nil || doc.Interrupted == nil || doc.Shutdowns == nil || len(doc.Interrupted) > domain.MaxRetainedLaunchRecords || len(doc.Shutdowns) > domain.MaxLaunchRequests || !validRetention(doc.Version, doc.Retired, *doc.Revision) {
 		return lifecycleEnvelope{}, nil, domain.ErrInvalid
 	}
 	if doc.Epoch != "" && !validLifecycleEpoch(doc.Epoch) || doc.PreviousEpoch != "" && (!validLifecycleEpoch(doc.PreviousEpoch) || doc.PreviousEpoch == doc.Epoch) || doc.PreviousClean && doc.PreviousEpoch == "" || doc.Clean && doc.Epoch == "" {
@@ -285,7 +286,9 @@ func (s *ExecutionStore) ReserveShutdown(ctx context.Context, binding domain.Shu
 			}
 		}
 		if len(doc.Shutdowns) >= domain.MaxLaunchRequests {
-			return domain.ErrLimit
+			if err := retireShutdown(doc); err != nil {
+				return err
+			}
 		}
 		doc.Shutdowns = append(doc.Shutdowns, recordShutdown(app.ShutdownResult{Binding: state, Outcome: domain.ShutdownPending}))
 		return nil

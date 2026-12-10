@@ -160,7 +160,8 @@ func TestMetadataLifecycleRejectsMalformedAndFutureSchemasWithoutEffects(t *test
 		mutate     func(map[string]any)
 		want       error
 	}{
-		{"future-lifecycle-new-null", "lifecycle.json", func(d map[string]any) { d["version"] = 2; d["new_field"] = nil }, domain.ErrUnsupported},
+		{"future-lifecycle-new-null", "lifecycle.json", func(d map[string]any) { d["version"] = 3; d["new_field"] = nil }, domain.ErrUnsupported},
+		{"retention-lifecycle-without-summary", "lifecycle.json", func(d map[string]any) { d["version"] = 2 }, domain.ErrInvalid},
 		{"future-endpoint-new-null", "endpoints.json", func(d map[string]any) { d["version"] = 2; d["new_field"] = nil }, domain.ErrUnsupported},
 		{"missing-revision", "lifecycle.json", func(d map[string]any) { delete(d, "revision") }, domain.ErrInvalid},
 		{"missing-interrupted", "lifecycle.json", func(d map[string]any) { delete(d, "interrupted") }, domain.ErrInvalid},
