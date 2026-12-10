@@ -89,9 +89,10 @@ func TestControlJournalDiscriminatesUnknownVersionBeforeV1Shape(t *testing.T) {
 		name, document string
 		want           error
 	}{
-		{"future-new-field", `{"version":2,"new_field":"new"}`, domain.ErrUnsupported},
-		{"future-null-field", `{"version":2,"new_field":null}`, domain.ErrUnsupported},
-		{"future-no-v1-shape", `{"version":2}`, domain.ErrUnsupported},
+		{"future-new-field", `{"version":3,"new_field":"new"}`, domain.ErrUnsupported},
+		{"future-null-field", `{"version":3,"new_field":null}`, domain.ErrUnsupported},
+		{"future-no-v1-shape", `{"version":3}`, domain.ErrUnsupported},
+		{"retention-version-without-summary", `{"version":2,"revision":0,"runs":[]}`, domain.ErrInvalid},
 		{"known-unknown-field", `{"version":1,"revision":0,"runs":[],"new_field":true}`, domain.ErrInvalid},
 		{"known-null", `{"version":1,"revision":0,"runs":null}`, domain.ErrInvalid},
 		{"missing-version", `{"revision":0,"runs":[]}`, domain.ErrInvalid},

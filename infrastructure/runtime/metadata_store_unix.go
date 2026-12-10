@@ -153,6 +153,15 @@ func (s *MetadataStore) readAudit(ctx context.Context, fd int) (metadataAuditSta
 	}
 	view.InterruptedRuns = len(lifecycle.Interrupted)
 	view.RetainedShutdowns = len(lifecycle.Shutdowns)
+	if execution.Retired != nil {
+		view.RetiredRuns = execution.Retired.Retired
+	}
+	if lifecycle.Retired != nil {
+		view.RetiredShutdowns = lifecycle.Retired.Retired
+	}
+	if controls.Retired != nil {
+		view.RetiredControlRuns = controls.Retired.Retired
+	}
 	view.RetainedUpdateDeferral = lifecycle.Update != nil
 	view.RetainedAutoStartOptIn = lifecycle.AutoStartOptIn
 	view.RetainedEndpointEvidence = endpointStamp != nil
@@ -305,7 +314,7 @@ func (state metadataAuditState) forgetWrites() ([]metadataReplacement, error) {
 	writes := make([]metadataReplacement, 0, 4)
 	if len(state.controls.Runs) > 0 {
 		revision := *state.controls.Revision + 1
-		doc := controlEnvelope{Version: state.controls.Version, Revision: &revision, Runs: []controlRunRecord{}}
+		doc := controlEnvelope{Version: state.controls.Version, Revision: &revision, Runs: []controlRunRecord{}, Retired: state.controls.Retired}
 		data, err := json.Marshal(doc)
 		if err != nil {
 			return nil, domain.ErrInvalid

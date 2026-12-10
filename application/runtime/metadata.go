@@ -35,13 +35,18 @@ type MetadataRunSummary struct {
 // MetadataExport is a versioned bounded audit summary, not a restore backup.
 // Revision strings preserve exact counters beyond JSON's numeric precision.
 type MetadataExport struct {
-	RecoveryRevision         string                   `json:"recovery_revision"`
-	RecoveryRecords          int                      `json:"recovery_records"`
-	ResumeAttempts           int                      `json:"resume_attempts"`
-	LifecycleRevision        string                   `json:"lifecycle_revision"`
-	EndpointRevision         string                   `json:"endpoint_revision"`
-	InterruptedRuns          int                      `json:"interrupted_runs"`
-	RetainedShutdowns        int                      `json:"retained_shutdowns"`
+	RecoveryRevision  string `json:"recovery_revision"`
+	RecoveryRecords   int    `json:"recovery_records"`
+	ResumeAttempts    int    `json:"resume_attempts"`
+	LifecycleRevision string `json:"lifecycle_revision"`
+	EndpointRevision  string `json:"endpoint_revision"`
+	InterruptedRuns   int    `json:"interrupted_runs"`
+	RetainedShutdowns int    `json:"retained_shutdowns"`
+	// RetiredRuns/RetiredShutdowns/RetiredControlRuns count settled records removed
+	// by explicit recorded retention transitions; the content itself is gone.
+	RetiredRuns              uint64                   `json:"retired_runs"`
+	RetiredShutdowns         uint64                   `json:"retired_shutdowns"`
+	RetiredControlRuns       uint64                   `json:"retired_control_runs"`
 	RetainedUpdateDeferral   bool                     `json:"retained_update_deferral"`
 	RetainedAutoStartOptIn   bool                     `json:"retained_autostart_opt_in"`
 	RetainedEndpointEvidence bool                     `json:"retained_endpoint_evidence"`

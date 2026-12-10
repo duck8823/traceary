@@ -30,6 +30,7 @@ type metadataLifecycleEnvelope struct {
 	Shutdowns      []metadataShutdownRecord      `json:"shutdowns"`
 	Update         *metadataUpdateDeferralRecord `json:"update,omitempty"`
 	AutoStartOptIn bool                          `json:"autostart_opt_in"`
+	Retired        *retentionRecord              `json:"retired,omitempty"`
 }
 type metadataInterruptionRecord struct {
 	Selection       outputSelectionRecord `json:"selection"`
@@ -126,10 +127,10 @@ func (s *MetadataStore) readAuditLifecycle(fd int, execution executionEnvelope) 
 		return doc, nil, nil
 	}
 	doc = metadataLifecycleEnvelope{}
-	if err = decodeControlMetadata(data, &doc); err != nil {
+	if err = decodeRetainedMetadata(data, &doc); err != nil {
 		return metadataLifecycleEnvelope{}, nil, err
 	}
-	if doc.Revision == nil || doc.Interrupted == nil || doc.Shutdowns == nil || len(doc.Interrupted) > domain.MaxLaunchRequests || len(doc.Shutdowns) > domain.MaxLaunchRequests {
+	if doc.Revision == nil || doc.Interrupted == nil || doc.Shutdowns == nil || len(doc.Interrupted) > domain.MaxRetainedLaunchRecords || len(doc.Shutdowns) > domain.MaxLaunchRequests || !validRetention(doc.Version, doc.Retired, *doc.Revision) {
 		return metadataLifecycleEnvelope{}, nil, domain.ErrInvalid
 	}
 	if doc.Epoch != "" && !metadataEpochValid(doc.Epoch) || doc.PreviousEpoch != "" && (!metadataEpochValid(doc.PreviousEpoch) || doc.PreviousEpoch == doc.Epoch) || doc.PreviousClean && doc.PreviousEpoch == "" || doc.Clean && doc.Epoch == "" {

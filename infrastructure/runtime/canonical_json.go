@@ -9,6 +9,12 @@ import (
 // uniqueJSONValue rejects duplicate object keys before decoding into a Go struct,
 // whose normal JSON semantics would silently accept the last occurrence.
 func uniqueJSONValue(d *json.Decoder, depth int) error {
+	return uniqueJSONValueBounded(d, depth, domain.MaxWorktrees+domain.MaxProjects)
+}
+
+// uniqueJSONValueBounded is uniqueJSONValue with an explicit per-array element
+// bound, for documents whose own schema bound exceeds the registry default.
+func uniqueJSONValueBounded(d *json.Decoder, depth, maxArray int) error {
 	if depth > 8 {
 		return domain.ErrInvalid
 	}
@@ -39,7 +45,7 @@ func uniqueJSONValue(d *json.Decoder, depth int) error {
 			if len(keys) > 16 {
 				return domain.ErrInvalid
 			}
-			if err = uniqueJSONValue(d, depth+1); err != nil {
+			if err = uniqueJSONValueBounded(d, depth+1, maxArray); err != nil {
 				return err
 			}
 		}
@@ -51,10 +57,10 @@ func uniqueJSONValue(d *json.Decoder, depth int) error {
 		count := 0
 		for d.More() {
 			count++
-			if count > domain.MaxWorktrees+domain.MaxProjects {
+			if count > maxArray {
 				return domain.ErrLimit
 			}
-			if err = uniqueJSONValue(d, depth+1); err != nil {
+			if err = uniqueJSONValueBounded(d, depth+1, maxArray); err != nil {
 				return err
 			}
 		}

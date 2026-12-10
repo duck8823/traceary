@@ -45,6 +45,9 @@ type executionEnvelope struct {
 	Revision *uint64         `json:"revision"`
 	Profiles []profileRecord `json:"profiles"`
 	Launches []launchRecord  `json:"launches"`
+	// Retired is the mandatory version-2 summary of settled launches removed by
+	// an explicit retention transition; it is absent from version 1.
+	Retired *retentionRecord `json:"retired,omitempty"`
 }
 
 func (s *ExecutionStore) read(fd int) (executionEnvelope, *unix.Stat_t, error) {
@@ -61,7 +64,7 @@ func (s *ExecutionStore) read(fd int) (executionEnvelope, *unix.Stat_t, error) {
 	if !utf8.Valid(data) {
 		return executionEnvelope{}, nil, domain.ErrInvalid
 	}
-	if err = uniqueJSONValue(json.NewDecoder(bytes.NewReader(data)), 0); err != nil {
+	if err = uniqueJSONValueBounded(json.NewDecoder(bytes.NewReader(data)), 0, domain.MaxRetainedLaunchRecords); err != nil {
 		return executionEnvelope{}, nil, err
 	}
 	var header struct {
@@ -70,7 +73,7 @@ func (s *ExecutionStore) read(fd int) (executionEnvelope, *unix.Stat_t, error) {
 	if json.Unmarshal(data, &header) != nil || header.Version == nil {
 		return executionEnvelope{}, nil, domain.ErrInvalid
 	}
-	if *header.Version != 1 {
+	if *header.Version != retentionFreeVersion && *header.Version != retentionVersion {
 		return executionEnvelope{}, nil, domain.ErrUnsupported
 	}
 	var doc executionEnvelope
@@ -79,10 +82,18 @@ func (s *ExecutionStore) read(fd int) (executionEnvelope, *unix.Stat_t, error) {
 	if decoder.Decode(&doc) != nil || !errors.Is(decoder.Decode(&struct{}{}), io.EOF) || doc.Revision == nil || doc.Profiles == nil || doc.Launches == nil {
 		return executionEnvelope{}, nil, domain.ErrInvalid
 	}
-	if len(doc.Profiles) > domain.MaxHostProfiles || len(doc.Launches) > domain.MaxLaunchRequests {
+	if !validRetention(doc.Version, doc.Retired, *doc.Revision) {
+		return executionEnvelope{}, nil, domain.ErrInvalid
+	}
+	if len(doc.Profiles) > domain.MaxHostProfiles || len(doc.Launches) > domain.MaxRetainedLaunchRecords {
 		return executionEnvelope{}, nil, domain.ErrLimit
 	}
-	if *doc.Revision < uint64(len(doc.Profiles)+len(doc.Launches)) {
+	// Every retained or retired launch consumed one reservation revision.
+	retired := uint64(0)
+	if doc.Retired != nil {
+		retired = doc.Retired.Retired
+	}
+	if *doc.Revision < uint64(len(doc.Profiles)+len(doc.Launches)) || *doc.Revision-uint64(len(doc.Profiles)+len(doc.Launches)) < retired {
 		return executionEnvelope{}, nil, domain.ErrInvalid
 	}
 	profiles := make(map[domain.ProfileID]domain.HostProfile, len(doc.Profiles))
@@ -115,6 +126,11 @@ func (s *ExecutionStore) read(fd int) (executionEnvelope, *unix.Stat_t, error) {
 	return doc, stamp, nil
 }
 func (s *ExecutionStore) update(ctx context.Context, mutate func(*executionEnvelope) error) error {
+	return s.updateLocked(ctx, func(_ int, doc *executionEnvelope) error { return mutate(doc) })
+}
+
+// updateLocked lets a mutation consult sibling documents under the same root lock.
+func (s *ExecutionStore) updateLocked(ctx context.Context, mutate func(int, *executionEnvelope) error) error {
 	return s.metadata.locked(ctx, func(fd int) error {
 		doc, stamp, err := s.read(fd)
 		if err != nil {
@@ -123,7 +139,7 @@ func (s *ExecutionStore) update(ctx context.Context, mutate func(*executionEnvel
 		if *doc.Revision == math.MaxUint64 {
 			return domain.ErrLimit
 		}
-		if err = mutate(&doc); err != nil {
+		if err = mutate(fd, &doc); err != nil {
 			return err
 		}
 		// A launch update must not invalidate durable recovery linkage. Reading
@@ -218,14 +234,11 @@ func (s *ExecutionStore) ReserveLaunch(ctx context.Context, snapshot domain.RunS
 	if checked, err := recordLaunch(snapshot).domainSnapshot(); err != nil || checked != snapshot {
 		return domain.ErrInvalid
 	}
-	return s.update(ctx, func(doc *executionEnvelope) error {
+	return s.updateLocked(ctx, func(fd int, doc *executionEnvelope) error {
 		for _, r := range doc.Launches {
 			if r.Identity.Run == snapshot.Identity.Run || r.Identity.Generation == snapshot.Identity.Generation {
 				return domain.ErrDuplicate
 			}
-		}
-		if len(doc.Launches) >= domain.MaxLaunchRequests {
-			return domain.ErrLimit
 		}
 		found := false
 		for _, p := range doc.Profiles {
@@ -236,6 +249,9 @@ func (s *ExecutionStore) ReserveLaunch(ctx context.Context, snapshot domain.RunS
 		}
 		if !found {
 			return domain.ErrChanged
+		}
+		if err := s.admitLaunch(fd, doc, recordLaunch(snapshot)); err != nil {
+			return err
 		}
 		doc.Launches = append(doc.Launches, recordLaunch(snapshot))
 		return nil
