@@ -106,6 +106,11 @@ Profiles and reserved/live/exited journal records are versioned 0600 metadata
 inside the pinned 0700 root, sharing the registry's OS lock and aggregate 128 MiB
 committed metadata budget. Writes use bounded temporary files, sync, rename and
 parent-directory sync. Raw environment, prompts and PTY bytes are not serialized.
+Temporary copies are created only under the lock and are charged to the budget.
+A copy left by a writer killed before rename is removed by the next lock holder
+only when it has the exact writer name, is a regular single-link 0600 file of
+the current UID and is not a symlink; any other matching entry fails closed and
+unknown formats are still never deleted.
 Lock first creation uses no-follow existing-open/exclusive-create, with bounded
 EEXIST reconciliation and no permission repair or pathname fallback. Same-UID
 hostile software, different-UID/ACL and real host behavior are not certified by
