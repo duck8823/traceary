@@ -21,7 +21,7 @@ func TestRootCLI_DoctorWarnsOnSyntheticStaleTracearyProcess(t *testing.T) {
 	now := time.Now()
 	cli.SetListTracearyProcessSnapshotsForTest(func() ([]cli.TracearyProcessSnapshot, error) {
 		return []cli.TracearyProcessSnapshot{{
-			PID:        7766,
+			PID:        5007766,
 			Executable: "/opt/homebrew/Cellar/traceary/0.33.0/bin/traceary",
 			Args:       []string{"/opt/homebrew/Cellar/traceary/0.33.0/bin/traceary", "mcp-server"},
 			StartedAt:  now.Add(-13 * 24 * time.Hour),
@@ -53,7 +53,7 @@ func TestRootCLI_DoctorWarnsOnSyntheticStaleTracearyProcess(t *testing.T) {
 	if found.Status != "warn" {
 		t.Fatalf("status = %q, want warn; msg=%q", found.Status, found.Message)
 	}
-	if !strings.Contains(found.Message, "pid=7766") || !strings.Contains(found.Message, "0.33.0") {
+	if !strings.Contains(found.Message, "pid=5007766") || !strings.Contains(found.Message, "0.33.0") {
 		t.Fatalf("message should name pid and version, got %q", found.Message)
 	}
 	if found.Section != "Environment" {
