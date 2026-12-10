@@ -134,6 +134,8 @@ func (s *ExecutionStore) updateControl(ctx context.Context, selection app.Output
 		if bindings[selection.Identity.Run] != selection {
 			return domain.ErrChanged
 		}
+		// Reject before mutate: writeRevisioned also refuses an exhausted
+		// revision, but only after mutate has run its side effects.
 		if *doc.Revision == math.MaxUint64 {
 			return domain.ErrLimit
 		}
