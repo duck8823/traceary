@@ -60,11 +60,26 @@ func recordRetirement(r **retentionRecord, count int, nextRevision uint64) {
 // records and resume attempts are recoverable state, control receipt groups keep
 // their exact binding, and interruptions describe a previous epoch.
 func (s *ExecutionStore) launchReferences(fd int, execution executionEnvelope) (map[string]bool, error) {
-	references := map[string]bool{}
 	recovery, _, err := s.readRecovery(fd, execution)
 	if err != nil {
 		return nil, err
 	}
+	controls, _, _, err := s.readControls(fd)
+	if err != nil {
+		return nil, err
+	}
+	lifecycle, _, err := s.readLifecycle(fd)
+	if err != nil {
+		return nil, err
+	}
+	return referencedLaunches(recovery, controls, lifecycle)
+}
+
+// referencedLaunches collects the run of every recovery record, both the bound
+// and the next run of every resume attempt, every control receipt group and
+// every interruption from already validated documents.
+func referencedLaunches(recovery recoveryEnvelope, controls controlEnvelope, lifecycle lifecycleEnvelope) (map[string]bool, error) {
+	references := map[string]bool{}
 	for _, row := range recovery.Records {
 		references[row.Binding.Identity.Run] = true
 	}
@@ -77,16 +92,8 @@ func (s *ExecutionStore) launchReferences(fd int, execution executionEnvelope) (
 		references[state.Binding.Snapshot().Identity.Run] = true
 		references[state.Next.Run] = true
 	}
-	controls, _, _, err := s.readControls(fd)
-	if err != nil {
-		return nil, err
-	}
 	for _, group := range controls.Runs {
 		references[group.Selection.Run] = true
-	}
-	lifecycle, _, err := s.readLifecycle(fd)
-	if err != nil {
-		return nil, err
 	}
 	for _, record := range lifecycle.Interrupted {
 		references[record.Selection.Run] = true

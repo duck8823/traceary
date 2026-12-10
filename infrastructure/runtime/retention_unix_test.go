@@ -185,6 +185,26 @@ func TestExecutionRetentionRetiresOnlySettledUnreferencedLaunches(t *testing.T) 
 			t.Fatalf("retirement touched an unsettled launch (-want +got):\n%s", diff)
 		}
 	})
+	t.Run("an exited but publication-uncertain launch is never retired", func(t *testing.T) {
+		f := newRetentionFixture(t)
+		total := domain.MaxRetainedLaunchRecords
+		f.seed(t, repeatState(domain.RunExited, total))
+		path := filepath.Join(f.root, "execution.json")
+		doc := readJSON(t, path)
+		doc["launches"].([]any)[0].(map[string]any)["publication_uncertain"] = true
+		writeJSON(t, path, doc)
+		if err := f.store.ReserveLaunch(ctx, f.next(t, total)); err != nil {
+			t.Fatal(err)
+		}
+		launches, err := f.store.ListLaunches(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := []any{launches[0].Identity.Run, launches[0].PublicationUncertain, launches[1].Identity.Run}
+		if diff := cmp.Diff([]any{seededRun(0), true, seededRun(2)}, got); diff != "" {
+			t.Fatalf("retirement touched a publication-uncertain launch (-want +got):\n%s", diff)
+		}
+	})
 	t.Run("a settled launch referenced by a control receipt group is kept", func(t *testing.T) {
 		f := newRetentionFixture(t)
 		total := domain.MaxRetainedLaunchRecords
@@ -297,15 +317,22 @@ func TestExecutionRetentionSummaryIsBoundToItsVersion(t *testing.T) {
 func TestControlRetentionRetiresOnlyTerminalGroupsOfSettledRuns(t *testing.T) {
 	ctx := context.Background()
 	for name, tc := range map[string]struct {
-		outcome domain.ControlOutcome
-		wantErr error
+		outcome   domain.ControlOutcome
+		liveFirst bool
+		wantErr   error
+		wantFirst []string
 	}{
-		"terminal groups are retired":     {outcome: domain.ControlDelivered},
-		"pending receipts are never lost": {outcome: domain.ControlPending, wantErr: domain.ErrLimit},
+		"terminal groups are retired":                     {outcome: domain.ControlDelivered, wantFirst: []string{seededRun(1), seededRun(2)}},
+		"pending receipts are never lost":                 {outcome: domain.ControlPending, wantErr: domain.ErrLimit},
+		"a terminal group of a live run is never retired": {outcome: domain.ControlDelivered, liveFirst: true, wantFirst: []string{seededRun(0), seededRun(2)}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newRetentionFixture(t)
-			f.seed(t, repeatState(domain.RunExited, domain.MaxLaunchRequests+1))
+			states := repeatState(domain.RunExited, domain.MaxLaunchRequests+1)
+			if tc.liveFirst {
+				states[0] = domain.RunLive
+			}
+			f.seed(t, states)
 			reserveDeliveredControl(t, f.store, f.next(t, 0), "template")
 			path := filepath.Join(f.root, "receipts.json")
 			doc := readJSON(t, path)
@@ -353,9 +380,13 @@ func TestControlRetentionRetiresOnlyTerminalGroupsOfSettledRuns(t *testing.T) {
 				}
 				return
 			}
-			first := after["runs"].([]any)[0].(map[string]any)["selection"].(map[string]any)["run"]
+			groups := after["runs"].([]any)
+			first := []string{}
+			for _, group := range groups[:2] {
+				first = append(first, group.(map[string]any)["selection"].(map[string]any)["run"].(string))
+			}
 			got := map[string]any{"version": after["version"], "retired": after["retired"].(map[string]any)["retired"], "first": first}
-			want := map[string]any{"version": json.Number("2"), "retired": json.Number("1"), "first": seededRun(1)}
+			want := map[string]any{"version": json.Number("2"), "retired": json.Number("1"), "first": tc.wantFirst}
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Fatalf("control retention mismatch (-want +got):\n%s", diff)
 			}
@@ -366,11 +397,13 @@ func TestControlRetentionRetiresOnlyTerminalGroupsOfSettledRuns(t *testing.T) {
 func TestLifecycleRetentionRetiresOnlyPreviousEpochTerminalShutdowns(t *testing.T) {
 	ctx := context.Background()
 	for name, tc := range map[string]struct {
-		outcome string
-		wantErr error
+		outcome      string
+		currentEpoch bool
+		wantErr      error
 	}{
-		"previous terminal shutdowns are retired": {outcome: "draining"},
-		"unknown outcomes are never lost":         {outcome: "unknown", wantErr: domain.ErrLimit},
+		"previous terminal shutdowns are retired":         {outcome: "draining"},
+		"unknown outcomes are never lost":                 {outcome: "unknown", wantErr: domain.ErrLimit},
+		"current-epoch terminal shutdowns are never lost": {outcome: "draining", currentEpoch: true, wantErr: domain.ErrLimit},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := daemonRoot(t)
@@ -403,6 +436,9 @@ func TestLifecycleRetentionRetiresOnlyPreviousEpochTerminalShutdowns(t *testing.
 					b[k] = v
 				}
 				b["preview_id"] = fmt.Sprintf("%032x", i+1)
+				if tc.currentEpoch {
+					b["epoch"] = current
+				}
 				record["binding"] = b
 				shutdowns = append(shutdowns, record)
 			}
