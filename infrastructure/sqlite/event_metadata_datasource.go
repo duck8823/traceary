@@ -522,6 +522,7 @@ func queryRecentEventMetadataWith(
 		}
 		return rows, nil
 	}
+	toValue = metadataSeekUpperBound(criteria.PageAnchor(), criteria.To(), toValue)
 	if sourceHook == "" {
 		queryText, args := scopedRecentEventMetadataQuery(criteria, failuresFlag, fromValue, toValue, limit, offset)
 		rows, err := query(
@@ -645,6 +646,20 @@ func metadataTimeRangeQuery(query, fromValue, toValue string) string {
 		query = strings.Replace(query, metadataOptionalToPredicate, "AND e.created_at_norm < ?", 1)
 	}
 	return query
+}
+
+// metadataSeekUpperBound drops the exclusive window upper bound when a page
+// anchor strictly before it already implies it: (created_at_norm, id) <
+// (anchor, id) gives created_at_norm <= anchor < to. SQLite seeks an index
+// range from only one upper bound, and given both it picks the window bound,
+// so a deep page of a wide window would scan every newer in-window row before
+// reaching the anchor. Results are unchanged; an anchor at or after the bound
+// keeps the bound because the bound is then the tighter seek.
+func metadataSeekUpperBound(anchor apptypes.EventPageAnchor, to time.Time, toValue string) string {
+	if toValue == "" || anchor.IsZero() || to.IsZero() || !anchor.CreatedAt().Before(to) {
+		return toValue
+	}
+	return ""
 }
 
 func metadataTimeRangeArgs(fromValue, toValue string) []any {
