@@ -77,6 +77,9 @@ type ownedRun struct {
 	child            OwnedChild
 	done             chan struct{}
 	waitErr          error
+	// The admitting request ticket, released once this run settles cleanly.
+	ticket *launchTicket
+	resume *resumeTicket
 }
 
 // Runtime owns bounded launch reservations, immutable outcomes and live child handles.
@@ -91,23 +94,26 @@ type Runtime struct {
 	shutdownPreparing, shutdownCommitted bool
 	lifecyclePending                     int
 	revisionExhausted                    bool
-	controlKey                           [32]byte
-	controlKeySet                        bool
-	controlsPending                      int
-	registry                             TargetRegistry
-	profiles                             ProfileCatalog
-	launcher                             ProcessLauncher
-	journal                              LaunchJournal
-	observationOrigin                    time.Time
-	resumes                              map[string]*resumeTicket
-	epoch                                string
-	mu                                   sync.Mutex
-	tickets                              map[string]*launchTicket
-	runs                                 map[string]*ownedRun
-	pending, active                      int
-	disabled                             bool
-	revision                             uint64
-	changed                              chan struct{}
+	// settledReleased latches that a released request ticket once existed, so
+	// releasing settled tickets never reopens late lifecycle enrollment.
+	settledReleased   bool
+	controlKey        [32]byte
+	controlKeySet     bool
+	controlsPending   int
+	registry          TargetRegistry
+	profiles          ProfileCatalog
+	launcher          ProcessLauncher
+	journal           LaunchJournal
+	observationOrigin time.Time
+	resumes           map[string]*resumeTicket
+	epoch             string
+	mu                sync.Mutex
+	tickets           map[string]*launchTicket
+	runs              map[string]*ownedRun
+	pending, active   int
+	disabled          bool
+	revision          uint64
+	changed           chan struct{}
 }
 
 // NewRuntime constructs an epoch-scoped launch owner with explicit ports.
@@ -266,7 +272,7 @@ func (s *Runtime) launch(t *launchTicket) {
 	if err != nil {
 		_ = descriptor.MarkUncertain()
 	}
-	run := &ownedRun{descriptor: descriptor, child: child, done: make(chan struct{})}
+	run := &ownedRun{descriptor: descriptor, child: child, done: make(chan struct{}), ticket: t}
 	s.mu.Lock()
 	s.pending--
 	s.active++
@@ -351,9 +357,30 @@ func (s *Runtime) reconcile(run *ownedRun) {
 	if exitKnown {
 		s.active--
 	}
+	if exitKnown && journalErr == nil {
+		s.releaseSettledTicketLocked(run)
+	}
 	s.changedLocked()
 	close(run.done)
 	s.mu.Unlock()
+}
+
+// releaseSettledTicketLocked frees the in-memory request slot of a SUCCESSFUL
+// launch/resume once its owned run has durably settled. Its request ID then no
+// longer deduplicates. Failed, aborted or uncertain requests keep their ticket:
+// they are never replayed or forgotten.
+func (s *Runtime) releaseSettledTicketLocked(run *ownedRun) {
+	if !run.descriptor.Snapshot().Settled() || run.waitErr != nil {
+		return
+	}
+	if t := run.ticket; t != nil && t.complete && t.err == nil && !t.result.PublicationUncertain && s.tickets[t.request.RequestID] == t {
+		delete(s.tickets, t.request.RequestID)
+		s.settledReleased = true
+	}
+	if t := run.resume; t != nil && t.complete && t.err == nil && !t.possibleChild && s.resumes[t.request.RequestID] == t {
+		delete(s.resumes, t.request.RequestID)
+		s.settledReleased = true
+	}
 }
 
 // List returns bounded independent snapshots, never terminal bytes or child handles.

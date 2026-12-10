@@ -498,7 +498,7 @@ func (s *Runtime) PublishCleanShutdown(ctx context.Context) error {
 // A failed/ambiguous startup permanently refuses new launch admission.
 func (s *Runtime) InitializeLifecycle(ctx context.Context) (LifecycleSnapshot, error) {
 	s.mu.Lock()
-	if s.lifecycleStarting || s.lifecycleBound || s.disabled || len(s.tickets) != 0 || len(s.resumes) != 0 || s.shutdownPreparing || s.shutdownCommitted {
+	if s.lifecycleStarting || s.lifecycleBound || s.disabled || len(s.tickets) != 0 || len(s.resumes) != 0 || s.settledReleased || s.shutdownPreparing || s.shutdownCommitted {
 		s.mu.Unlock()
 		return LifecycleSnapshot{}, ErrRuntimeBusy
 	}
