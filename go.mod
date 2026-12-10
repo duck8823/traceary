@@ -2,6 +2,8 @@ module github.com/duck8823/traceary
 
 go 1.26.1
 
+toolchain go1.26.12
+
 require (
 	github.com/anthropics/anthropic-sdk-go v1.78.0
 	github.com/charmbracelet/bubbles v1.0.0
