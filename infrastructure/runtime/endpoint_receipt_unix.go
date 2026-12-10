@@ -98,7 +98,13 @@ func (s *daemonServer) readEndpointReceipt(fd int) (*endpointReceipt, *unix.Stat
 }
 
 // preflightEndpoints performs pairwise READ-ONLY checks before any unlink,
-// RuntimeFactory/epoch mutation or binding. Receipt absence is never cleanup permission.
+// RuntimeFactory/epoch mutation or binding. A socket is admitted as stale only when it
+// is an owned private socket (uid, type, 0600, single link), this lifetime holds
+// daemon.lock and a connect probe is refused. The receipt narrows nothing further:
+// a daemon killed after binding but before publishing endpoints.json leaves sockets
+// that no receipt (or only an older receipt) describes, and those must not block
+// every later start. A live daemon holds daemon.lock, so it is refused before this
+// point; an answering listener is refused by the probe.
 func (s *daemonServer) preflightEndpoints(ctx context.Context) error {
 	metadata, err := OpenRegistryStore(s.root, MaxRegistryBytes)
 	if err != nil {
@@ -129,11 +135,12 @@ func (s *daemonServer) preflightEndpoints(ctx context.Context) error {
 		if err != nil || !runtimeSocketStat(current) {
 			return app.ErrUnsafeRuntime
 		}
-		if s.previousEndpoints == nil {
-			return app.ErrRuntimeBusy
-		}
-		if !s.previousEndpoints.Endpoints[i].matches(current) {
-			return app.ErrUnsafeRuntime
+		if s.previousEndpoints == nil || !s.previousEndpoints.Endpoints[i].matches(current) {
+			// Crash window between binding and receipt publication: ownership is proven
+			// by the stat above plus the held lease and refused probe below.
+			if !s.leaseCurrent() {
+				return app.ErrUnsafeRuntime
+			}
 		}
 		if err = s.proveRefusedEndpoint(ctx, name, current); err != nil {
 			return err

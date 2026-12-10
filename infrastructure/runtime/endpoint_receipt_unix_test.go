@@ -110,14 +110,17 @@ func TestEndpointReceiptOwnedStalePairRestartsAndRefusesForeignPairBeforeMutatio
 			if err != nil {
 				t.Fatal(err)
 			}
-			if mode == "owned-stale" {
+			// Owned, refused sockets are stale whether or not a receipt still describes
+			// them: a crash before receipt publication leaves exactly that state (#2510).
+			recovers := mode == "owned-stale" || mode == "missing-receipt" || mode == "changed-ctime"
+			if recovers {
 				d, err = NewLocalDaemon(nil, DaemonOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
 			}
 			next, err := prepareDaemon(context.Background(), d, root)
-			if mode == "owned-stale" {
+			if recovers {
 				if err != nil {
 					t.Fatal("proven owned stale pair refused", err)
 				}
@@ -138,11 +141,9 @@ func TestEndpointReceiptOwnedStalePairRestartsAndRefusesForeignPairBeforeMutatio
 			if err = unix.Lstat(filepath.Join(root, "daemon.sock"), &after); err != nil || after.Dev != before.Dev || after.Ino != before.Ino {
 				t.Fatal("pairwise refusal removed first socket")
 			}
-			if mode != "missing-receipt" {
-				afterReceipt, e := os.ReadFile(receiptPath)
-				if e != nil || !bytes.Equal(receipt, afterReceipt) {
-					t.Fatal("refusal changed endpoint receipt")
-				}
+			afterReceipt, err := os.ReadFile(receiptPath)
+			if err != nil || !bytes.Equal(receipt, afterReceipt) {
+				t.Fatal("refusal changed endpoint receipt")
 			}
 		})
 	}
