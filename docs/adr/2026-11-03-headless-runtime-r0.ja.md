@@ -314,8 +314,8 @@ Claude Codeはほぼ毎日releaseされるため、2026-12-11時点の導入済�
 
 - `domain/runtime`の`HostContract`はdataである。契約ID、version行の形式（prefix/suffix）、family範囲（同じmajorかつ最初に証跡を取ったrelease以降）、claim fieldの正確な名前、観測種別ごとのboundary event意味、product marker、capability（`hook_claims`、`managed_recovery`、`statusline_metadata`）を持つ。GrokとMuseには契約がなく`unknown`のままとする。
 - hook claim decoderはfield名とboundary意味を契約から読む。fieldの欠落・改名・alias・型変更、または期待boundary外のeventではclaimを返さない。誤った成功にはしない。
-- host固有の非公開形式を読むrecoveryとstatusline metadataは**形式検出**で制御する。Claude historyの各行は`managed_recovery`を持つ契約familyの素のversionを持つ必要があり、Antigravity statuslineは契約のproductとfamily内versionを持つ必要がある。同じfamily内で更新されたhostの行は引き続き読める。
-- native artifact digestは、登録executable witnessに束縛したnative実行形式検出（Mach-OまたはELF header、実行せずに読む）に置き換える。固定operator wrapperのdigest（`claude-print-wif`のentry、router、verifier）はwrapperの完全性確認として残し、host pinとしては扱わない。
+- host固有の非公開形式を読むrecoveryとstatusline metadataは**形式検出**で制御する。Claude historyの`user`・`assistant`・`system`行は`managed_recovery`を持つ契約familyの素のversionを持つ必要があり、Antigravity statuslineは契約のproductとfamily内versionを持つ必要がある。同じfamily内で更新されたhostの行は引き続き読める。
+- native artifact digestは、native実行形式検出（Mach-OまたはELF header、実行せずに読む）に置き換える。direct-native経路ではheaderを登録executable witnessと同じ読み取りで得る。operator wrapper経路で解決したnative artifactは、まだwitnessにもversionにも束縛していない（follow-up #2531）。固定operator wrapperのdigest（`claude-print-wif`のentry、router、verifier）はwrapperの完全性確認として残し、host pinとしては扱わない。
 - 検証済みversionは`docs/runtime/evidence/`と契約内のprovenanceとしてのみ残す。`traceary runtime profile list`は`version`、`contract`（不一致時は`unknown`）、`contract_verified_versions`を表示する。
 - `infrastructure/filesystem/testdata/host_contracts/`のfixtureは、各first-class hostについて証跡versionと導入済みversionを扱う。導入済みversionのfixtureは公開hook schemaから作成しており、live payloadでの確認が残っている。native認定の証跡ではない。
 

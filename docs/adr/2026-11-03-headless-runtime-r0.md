@@ -382,13 +382,15 @@ change.
   contract. A missing, renamed, aliased or retyped field, or an event outside
   the expected boundary, yields no claim. It is never a false success.
 - Recovery and statusline metadata that read host-private formats are gated by
-  **format detection**: each Claude history row must carry a bare version in a
-  contract family with `managed_recovery`, and the Antigravity statusline must
+  **format detection**: each Claude `user`, `assistant` and `system` history
+  row must carry a bare version in a contract family with `managed_recovery`, and the Antigravity statusline must
   carry the contract product and a family version. Rows from an upgraded host
   in the same family remain readable.
 - Native artifact digests become native executable format detection (Mach-O or
-  ELF header, read without executing), bound to the registered executable
-  witness. The fixed operator wrapper digests (`claude-print-wif` entry,
+  ELF header, read without executing). On the direct-native path the header is
+  read in the same pass as the registered executable witness; on the operator
+  wrapper path the resolved native artifact is not yet bound to a witness or
+  version (follow-up #2531). The fixed operator wrapper digests (`claude-print-wif` entry,
   router, verifier) remain integrity checks of that wrapper, not host pins.
 - Verified versions stay in `docs/runtime/evidence/` and in the contract as
   provenance only. `traceary runtime profile list` reports `version`,
