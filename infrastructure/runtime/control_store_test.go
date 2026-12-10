@@ -8,6 +8,8 @@ import (
 	app "github.com/duck8823/traceary/application/runtime"
 	domain "github.com/duck8823/traceary/domain/runtime"
 	infra "github.com/duck8823/traceary/infrastructure/runtime"
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"os"
 	"path/filepath"
 	"strings"
@@ -125,8 +127,17 @@ func TestControlJournalRejectsNullAndUnknownSchemaBeforeMutation(t *testing.T) {
 	_, descriptor, _ := ptyFixture(t)
 	snapshot := descriptor.Snapshot()
 	selection := app.OutputSelection{Identity: snapshot.Identity, Worktree: snapshot.Target.Worktree().ID(), Profile: snapshot.Profile.ID()}
-	for _, document := range []string{`{"version":1,"revision":0,"runs":null}`, `{"version":1,"revision":0,"runs":[],"payload":"forbidden"}`, `{"version":1,"version":1,"revision":0,"runs":[]}`} {
-		t.Run("strict", func(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		document string
+		want     error
+	}{
+		{name: "null runs", document: `{"version":1,"revision":0,"runs":null}`, want: domain.ErrInvalid},
+		{name: "unknown field", document: `{"version":1,"revision":0,"runs":[],"payload":"forbidden"}`, want: domain.ErrInvalid},
+		{name: "duplicate version", document: `{"version":1,"version":1,"revision":0,"runs":[]}`, want: domain.ErrInvalid},
+	} {
+		document := tc.document
+		t.Run(tc.name, func(t *testing.T) {
 			root := daemonRoot(t)
 			store, err := infra.NewExecutionStore(root, infra.MaxRegistryBytes)
 			if err != nil {
@@ -142,8 +153,9 @@ func TestControlJournalRejectsNullAndUnknownSchemaBeforeMutation(t *testing.T) {
 			if err = os.WriteFile(file, []byte(document), 0600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = store.ListControlReceipts(context.Background(), selection); err == nil {
-				t.Fatal("invalid control metadata accepted")
+			_, err = store.ListControlReceipts(context.Background(), selection)
+			if diff := cmp.Diff(tc.want, err, cmpopts.EquateErrors()); diff != "" {
+				t.Fatalf("invalid control metadata classification mismatch (-want +got):\n%s", diff)
 			}
 			after, err := os.ReadFile(file)
 			if err != nil || string(after) != document {

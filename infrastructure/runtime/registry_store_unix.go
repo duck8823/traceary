@@ -3,7 +3,6 @@
 package runtime
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -14,7 +13,6 @@ import (
 	"os"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 	"golang.org/x/xerrors"
@@ -375,33 +373,23 @@ func encodeRegistry(r *domain.Registry) ([]byte, error) {
 	}
 	return data, nil
 }
-func decodeRegistry(data []byte) (*domain.Registry, error) {
-	if !utf8.Valid(data) {
-		return nil, domain.ErrInvalid
-	}
-	strict := json.NewDecoder(bytes.NewReader(data))
-	if err := uniqueJSONValue(strict, 0); err != nil {
-		return nil, xerrors.Errorf("load runtime registry: %w", err)
-	}
-	// Discriminate versions before applying v1-specific required/unknown fields.
-	var header struct {
-		Version *int `json:"version"`
-	}
-	if err := json.Unmarshal(data, &header); err != nil || header.Version == nil {
-		return nil, domain.ErrInvalid
-	}
-	if *header.Version != 1 {
-		return nil, domain.ErrUnsupported
-	}
 
+// registryDocument admits registry.json version 1. A duplicate-key walk
+// failure keeps its load-context wrap.
+var registryDocument = strictDocument{
+	maxArray:    defaultUniqueArrayBound,
+	invalid:     domain.ErrInvalid,
+	unsupported: domain.ErrUnsupported,
+	uniqueErr:   func(err error) error { return xerrors.Errorf("load runtime registry: %w", err) },
+	version:     documentVersion,
+	accepts:     acceptVersions(1),
+}
+
+func decodeRegistry(data []byte) (*domain.Registry, error) {
+	// Discriminate versions before applying v1-specific required/unknown fields.
 	var doc registryEnvelope
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&doc); err != nil {
-		return nil, domain.ErrInvalid
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return nil, domain.ErrInvalid
+	if err := registryDocument.decode(data, &doc); err != nil {
+		return nil, err
 	}
 	if doc.Version != 1 {
 		return nil, domain.ErrUnsupported

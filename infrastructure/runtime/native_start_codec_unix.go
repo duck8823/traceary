@@ -3,11 +3,9 @@
 package runtime
 
 import (
-	"bytes"
 	"encoding/json"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 
 	domain "github.com/duck8823/traceary/domain/runtime"
 	"github.com/google/uuid"
@@ -49,6 +47,10 @@ func decodeNativeStart(data []byte, plan nativeStartPlan, environment map[string
 	return decodeNativeStartEvent(data, plan, environment, false)
 }
 
+// nativeStartEventDocument admits an unversioned host SessionStart payload; the
+// body is decoded field by field after the duplicate-key walk.
+var nativeStartEventDocument = strictDocument{maxArray: defaultUniqueArrayBound, invalid: domain.ErrInvalid}
+
 func decodeNativeStartEvent(data []byte, plan nativeStartPlan, environment map[string]string, allowCompact bool) (nativeStartEvent, error) {
 	if !plan.valid() {
 		return nativeStartEvent{}, domain.ErrInvalid
@@ -56,10 +58,7 @@ func decodeNativeStartEvent(data []byte, plan nativeStartPlan, environment map[s
 	if len(data) > maxNativeStartBytes {
 		return nativeStartEvent{}, domain.ErrLimit
 	}
-	if !utf8.Valid(data) {
-		return nativeStartEvent{}, domain.ErrInvalid
-	}
-	if err := uniqueJSONValue(json.NewDecoder(bytes.NewReader(data)), 0); err != nil {
+	if err := nativeStartEventDocument.check(data); err != nil {
 		return nativeStartEvent{}, err
 	}
 	var fields map[string]json.RawMessage

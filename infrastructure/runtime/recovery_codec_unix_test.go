@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"reflect"
 	"strings"
 	"testing"
@@ -85,25 +87,25 @@ func TestRecoveryCodecRejectsClosedSchemaAmbiguityAndMalformedLinks(t *testing.T
 	for _, tc := range []struct {
 		name  string
 		input []byte
+		want  error
 	}{
-		{"null revision", bytes.Replace(data, []byte(`"revision":1`), []byte(`"revision":null`), 1)},
-		{"missing revision", bytes.Replace(data, []byte(`"revision":1,`), nil, 1)},
-		{"duplicate revision", bytes.Replace(data, []byte(`"revision":1`), []byte(`"revision":1,"revision":1`), 1)},
-		{"case alias", bytes.Replace(data, []byte(`"records"`), []byte(`"Records"`), 1)},
-		{"unicode fold alias", bytes.Replace(data, []byte(`"native_session_id"`), []byte(`"native_ſession_id"`), 1)},
-		{"null attempts", bytes.Replace(data, []byte(`"attempts":[]`), []byte(`"attempts":null`), 1)},
-		{"unknown field", append(append([]byte{}, data[:len(data)-1]...), []byte(`,"payload":"forbidden"}`)...)},
-		{"trailing document", append(append([]byte{}, data...), []byte(` {}`)...)},
-		{"invalid utf8", append(append([]byte{}, data...), 0xff)},
+		{name: "null revision", input: bytes.Replace(data, []byte(`"revision":1`), []byte(`"revision":null`), 1), want: domain.ErrInvalid},
+		{name: "missing revision", input: bytes.Replace(data, []byte(`"revision":1,`), nil, 1), want: domain.ErrInvalid},
+		{name: "duplicate revision", input: bytes.Replace(data, []byte(`"revision":1`), []byte(`"revision":1,"revision":1`), 1), want: domain.ErrInvalid},
+		{name: "case alias", input: bytes.Replace(data, []byte(`"records"`), []byte(`"Records"`), 1), want: domain.ErrInvalid},
+		{name: "unicode fold alias", input: bytes.Replace(data, []byte(`"native_session_id"`), []byte(`"native_ſession_id"`), 1), want: domain.ErrInvalid},
+		{name: "null attempts", input: bytes.Replace(data, []byte(`"attempts":[]`), []byte(`"attempts":null`), 1), want: domain.ErrInvalid},
+		{name: "unknown field", input: append(append([]byte{}, data[:len(data)-1]...), []byte(`,"payload":"forbidden"}`)...), want: domain.ErrInvalid},
+		{name: "trailing document", input: append(append([]byte{}, data...), []byte(` {}`)...), want: domain.ErrInvalid},
+		{name: "invalid utf8", input: append(append([]byte{}, data...), 0xff), want: domain.ErrInvalid},
+		{name: "unknown version is unsupported", input: bytes.Replace(data, []byte(`"version":1`), []byte(`"version":2`), 1), want: domain.ErrUnsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := decodeRecovery(tc.input, execution); !errors.Is(err, domain.ErrInvalid) {
-				t.Fatalf("closed schema violation accepted: %v", err)
+			_, err := decodeRecovery(tc.input, execution)
+			if diff := cmp.Diff(tc.want, err, cmpopts.EquateErrors()); diff != "" {
+				t.Fatalf("closed schema classification mismatch (-want +got):\n%s", diff)
 			}
 		})
-	}
-	if _, err := decodeRecovery(bytes.Replace(data, []byte(`"version":1`), []byte(`"version":2`), 1), execution); !errors.Is(err, domain.ErrUnsupported) {
-		t.Fatalf("unknown version not distinguished: %v", err)
 	}
 	doc.Records = append(doc.Records, doc.Records[0])
 	if _, err := encodeRecovery(doc, execution); !errors.Is(err, domain.ErrInvalid) {

@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	app "github.com/duck8823/traceary/application/runtime"
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,23 +101,35 @@ func TestExecutionJournalRejectsCorruptionAndAggregateBudgetBeforeMutation(t *te
 			t.Fatal("overflow created metadata")
 		}
 	})
-	for _, body := range []string{`{"version":99}`, `{"version":1,"revision":0,"profiles":null,"launches":[]}`, `{"version":1,"revision":0,"profiles":[],"launches":[],"Profiles":[]}`, `{"version":1,"revision":null,"profiles":[],"launches":[]}`} {
-		root := daemonRoot(t)
-		store, err := infra.NewExecutionStore(root, infra.MaxRegistryBytes)
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(root, "execution.json")
-		if err = os.WriteFile(path, []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err = store.ListLaunches(ctx); err == nil {
-			t.Fatal("corrupt execution metadata accepted")
-		}
-		data, err := os.ReadFile(path)
-		if err != nil || string(data) != body {
-			t.Fatal("corruption was repaired or overwritten")
-		}
+	for _, tc := range []struct {
+		name string
+		body string
+		want error
+	}{
+		{name: "unknown version", body: `{"version":99}`, want: domain.ErrUnsupported},
+		{name: "null profiles", body: `{"version":1,"revision":0,"profiles":null,"launches":[]}`, want: domain.ErrInvalid},
+		{name: "case variant field", body: `{"version":1,"revision":0,"profiles":[],"launches":[],"Profiles":[]}`, want: domain.ErrInvalid},
+		{name: "null revision", body: `{"version":1,"revision":null,"profiles":[],"launches":[]}`, want: domain.ErrInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := daemonRoot(t)
+			store, err := infra.NewExecutionStore(root, infra.MaxRegistryBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(root, "execution.json")
+			if err = os.WriteFile(path, []byte(tc.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, err = store.ListLaunches(ctx)
+			if diff := cmp.Diff(tc.want, err, cmpopts.EquateErrors()); diff != "" {
+				t.Fatalf("corrupt execution metadata classification mismatch (-want +got):\n%s", diff)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != tc.body {
+				t.Fatal("corruption was repaired or overwritten")
+			}
+		})
 	}
 }
 

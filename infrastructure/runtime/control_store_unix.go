@@ -3,17 +3,13 @@
 package runtime
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	app "github.com/duck8823/traceary/application/runtime"
 	domain "github.com/duck8823/traceary/domain/runtime"
 	"golang.org/x/sys/unix"
 	"golang.org/x/xerrors"
-	"io"
 	"math"
-	"unicode/utf8"
 )
 
 const maxControlMetadataBytes int64 = 64 * 1024 * 1024
@@ -41,40 +37,11 @@ func decodeRetainedMetadata(data []byte, target any) error {
 	return decodeVersionedMetadata(data, target, retentionVersion, domain.MaxRetainedLaunchRecords)
 }
 func decodeVersionedMetadata(data []byte, target any, maxVersion, maxArray int) error {
-	if !utf8.Valid(data) {
-		return domain.ErrInvalid
-	}
-	if err := uniqueJSONValueBounded(json.NewDecoder(bytes.NewReader(data)), 0, maxArray); err != nil {
-		return err
-	}
-	// Discriminate a well-formed version before applying v1-only null/field
-	// constraints. A future schema is unsupported, not corrupt merely because
-	// it introduced fields that this reader cannot interpret safely.
-	var header struct {
-		Version *int `json:"version"`
-	}
-	if json.Unmarshal(data, &header) != nil || header.Version == nil {
-		return domain.ErrInvalid
-	}
-	if *header.Version < 1 || *header.Version > maxVersion {
-		return domain.ErrUnsupported
-	}
-	tokens := json.NewDecoder(bytes.NewReader(data))
-	for {
-		token, err := tokens.Token()
-		if err == io.EOF {
-			break
-		}
-		if err != nil || token == nil {
-			return domain.ErrInvalid
-		}
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(target) != nil || !errors.Is(decoder.Decode(&struct{}{}), io.EOF) {
-		return domain.ErrInvalid
-	}
-	return nil
+	// A future schema is unsupported, not corrupt merely because it introduced
+	// fields that this reader cannot interpret safely; v1-only null/field
+	// constraints apply only after the version is discriminated.
+	format := strictDocument{maxArray: maxArray, invalid: domain.ErrInvalid, unsupported: domain.ErrUnsupported, version: documentVersion, accepts: acceptVersionRange(1, maxVersion), rejectNull: true}
+	return format.decode(data, target)
 }
 func (s *ExecutionStore) readControls(fd int) (controlEnvelope, *unix.Stat_t, map[string]app.OutputSelection, error) {
 	data, stamp, err := s.metadata.readMetadata(fd, "receipts.json", min(maxControlMetadataBytes, s.metadata.budget))
@@ -167,6 +134,8 @@ func (s *ExecutionStore) updateControl(ctx context.Context, selection app.Output
 		if bindings[selection.Identity.Run] != selection {
 			return domain.ErrChanged
 		}
+		// Reject before mutate: writeRevisioned also refuses an exhausted
+		// revision, but only after mutate has run its side effects.
 		if *doc.Revision == math.MaxUint64 {
 			return domain.ErrLimit
 		}
@@ -235,15 +204,9 @@ func (s *ExecutionStore) updateControl(ctx context.Context, selection app.Output
 			}
 			group.Receipts[found] = recordControl(receipt)
 		}
-		*doc.Revision++
-		data, err := json.Marshal(doc)
-		if err != nil {
-			return domain.ErrInvalid
-		}
-		if int64(len(data)) > maxControlMetadataBytes {
-			return domain.ErrLimit
-		}
-		return s.metadata.writeMetadata(ctx, fd, "receipts.json", data, stamp)
+		return s.metadata.writeRevisioned(ctx, fd, "receipts.json", stamp, doc.Revision, func() ([]byte, error) {
+			return marshalBounded(doc, maxControlMetadataBytes)
+		})
 	})
 	if errors.Is(err, ErrCommitUncertain) {
 		return errors.Join(app.ErrControlCommitUncertain, err)

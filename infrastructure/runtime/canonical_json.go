@@ -6,14 +6,10 @@ import (
 	"strings"
 )
 
-// uniqueJSONValue rejects duplicate object keys before decoding into a Go struct,
-// whose normal JSON semantics would silently accept the last occurrence.
-func uniqueJSONValue(d *json.Decoder, depth int) error {
-	return uniqueJSONValueBounded(d, depth, domain.MaxWorktrees+domain.MaxProjects)
-}
-
-// uniqueJSONValueBounded is uniqueJSONValue with an explicit per-array element
-// bound, for documents whose own schema bound exceeds the registry default.
+// uniqueJSONValueBounded rejects duplicate object keys before decoding into a
+// Go struct, whose normal JSON semantics would silently accept the last
+// occurrence. maxArray bounds every array; strictDocument formats pass
+// defaultUniqueArrayBound unless their own schema bound exceeds it.
 func uniqueJSONValueBounded(d *json.Decoder, depth, maxArray int) error {
 	if depth > 8 {
 		return domain.ErrInvalid

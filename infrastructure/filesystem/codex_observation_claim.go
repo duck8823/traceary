@@ -3,9 +3,7 @@ package filesystem
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/duck8823/traceary/application"
 	domain "github.com/duck8823/traceary/domain/runtime"
@@ -31,7 +29,7 @@ func (codexObservationClaimDecoder) Decode(ctx context.Context, in application.C
 		return application.CodexObservationClaims{}, nil
 	}
 	fields := contract.ClaimFields()
-	if len(in.Payload) > application.MaxCodexObservationClaimPayloadBytes || !utf8.ValidString(in.Payload) {
+	if !claimPayloadAdmissible(in.Payload, application.MaxCodexObservationClaimPayloadBytes) {
 		return application.CodexObservationClaims{}, application.ErrInvalidCodexObservationClaim
 	}
 	decoder := json.NewDecoder(strings.NewReader(in.Payload))
@@ -58,15 +56,9 @@ func (codexObservationClaimDecoder) Decode(ctx context.Context, in application.C
 		if !ok {
 			return application.CodexObservationClaims{}, application.ErrInvalidCodexObservationClaim
 		}
-		selected := false
-		for _, name := range fields {
-			if strings.EqualFold(key, name) {
-				if key != name {
-					return application.CodexObservationClaims{}, application.ErrInvalidCodexObservationClaim
-				}
-				selected = true
-				break
-			}
+		selected, exact := claimField(key, fields)
+		if selected && !exact {
+			return application.CodexObservationClaims{}, application.ErrInvalidCodexObservationClaim
 		}
 		if !selected {
 			if e = skipCodexClaimValue(ctx, decoder, 0); e != nil {
@@ -94,7 +86,7 @@ func (codexObservationClaimDecoder) Decode(ctx context.Context, in application.C
 	if end != json.Delim('}') {
 		return application.CodexObservationClaims{}, application.ErrInvalidCodexObservationClaim
 	}
-	if _, err = decoder.Token(); err != io.EOF {
+	if !claimDocumentEnded(decoder) {
 		return application.CodexObservationClaims{}, application.ErrInvalidCodexObservationClaim
 	}
 	if err = ctx.Err(); err != nil {

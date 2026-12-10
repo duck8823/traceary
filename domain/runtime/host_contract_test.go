@@ -1,6 +1,7 @@
 package runtime_test
 
 import (
+	"strings"
 	"testing"
 
 	domain "github.com/duck8823/traceary/domain/runtime"
@@ -170,5 +171,35 @@ func TestHostContractHistoryAndProductVersionDetection(t *testing.T) {
 	}
 	if agy.Product() != "antigravity" || claude.Product() != "" {
 		t.Fatal("product marker changed")
+	}
+}
+
+// Claim decoding matches field names case-insensitively, so two claim fields of
+// one contract that differ only by case would make the decoded claim ambiguous.
+func TestHostContractClaimFieldsAreUniqueUnderCaseFolding(t *testing.T) {
+	lines := map[string]string{
+		"claude":      "2.1.341 (Claude Code)",
+		"codex":       "codex-cli 0.175.0",
+		"antigravity": "1.5.28",
+	}
+	for host, line := range lines {
+		t.Run(host, func(t *testing.T) {
+			contract, ok := domain.HostContractFor(host, line)
+			if !ok {
+				t.Fatalf("HostContractFor(%q, %q) found no contract", host, line)
+			}
+			fields := contract.ClaimFields()
+			if len(fields) == 0 {
+				t.Fatal("contract declares no claim fields")
+			}
+			seen := map[string]string{}
+			for _, field := range fields {
+				key := strings.ToLower(field)
+				if previous, dup := seen[key]; dup {
+					t.Fatalf("claim fields %q and %q collide under case folding", previous, field)
+				}
+				seen[key] = field
+			}
+		})
 	}
 }

@@ -3,23 +3,17 @@ package application
 import (
 	"context"
 	"errors"
-
-	domain "github.com/duck8823/traceary/domain/runtime"
 )
 
 // MaxCodexObservationClaimPayloadBytes bounds optional derivation, not primary capture.
-const MaxCodexObservationClaimPayloadBytes = 1 << 20
+const MaxCodexObservationClaimPayloadBytes = MaxObservationClaimPayloadBytes
 
 // ErrInvalidCodexObservationClaim omits every native input value and body.
 var ErrInvalidCodexObservationClaim = errors.New("invalid Codex observation claim")
 
 // CodexObservationClaimInput borrows the already acquired primary payload.
 // SourceVersion selects a format, never proves the installed source or binding.
-type CodexObservationClaimInput struct {
-	SourceVersion    string
-	ExpectedBoundary domain.ObservationKind
-	Payload          string
-}
+type CodexObservationClaimInput = ObservationClaimInput
 
 // CodexObservationClaims contains untrusted correlation only. Available means
 // decoded, never verified native provenance, freshness, readiness or permission.

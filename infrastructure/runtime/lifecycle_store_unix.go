@@ -4,13 +4,11 @@ package runtime
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	app "github.com/duck8823/traceary/application/runtime"
 	domain "github.com/duck8823/traceary/domain/runtime"
 	"github.com/duck8823/traceary/domain/types"
 	"golang.org/x/sys/unix"
-	"math"
 	"sort"
 )
 
@@ -135,18 +133,9 @@ func lifecycleSnapshot(doc lifecycleEnvelope) (app.LifecycleSnapshot, error) {
 	return snapshot, nil
 }
 func (s *ExecutionStore) writeLifecycle(ctx context.Context, fd int, doc lifecycleEnvelope, stamp *unix.Stat_t) error {
-	if *doc.Revision == math.MaxUint64 {
-		return domain.ErrLimit
-	}
-	*doc.Revision++
-	data, err := json.Marshal(doc)
-	if err != nil {
-		return domain.ErrInvalid
-	}
-	if int64(len(data)) > maxLifecycleBytes {
-		return domain.ErrLimit
-	}
-	return s.metadata.writeMetadata(ctx, fd, "lifecycle.json", data, stamp)
+	return s.metadata.writeRevisioned(ctx, fd, "lifecycle.json", stamp, doc.Revision, func() ([]byte, error) {
+		return marshalBounded(doc, maxLifecycleBytes)
+	})
 }
 func mapLifecycleCommit(err error) error {
 	if errors.Is(err, ErrCommitUncertain) {

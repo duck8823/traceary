@@ -3,13 +3,9 @@
 package runtime
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"math"
-	"unicode/utf8"
 
 	domain "github.com/duck8823/traceary/domain/runtime"
 	"golang.org/x/sys/unix"
@@ -50,6 +46,10 @@ type executionEnvelope struct {
 	Retired *retentionRecord `json:"retired,omitempty"`
 }
 
+// executionDocument admits execution.json in its retention-free and retained
+// versions.
+var executionDocument = strictDocument{maxArray: domain.MaxRetainedLaunchRecords, invalid: domain.ErrInvalid, unsupported: domain.ErrUnsupported, version: documentVersion, accepts: acceptVersions(retentionFreeVersion, retentionVersion)}
+
 func (s *ExecutionStore) read(fd int) (executionEnvelope, *unix.Stat_t, error) {
 	limit := min(maxExecutionBytes, s.metadata.budget)
 	data, stamp, err := s.metadata.readMetadata(fd, "execution.json", limit)
@@ -61,25 +61,11 @@ func (s *ExecutionStore) read(fd int) (executionEnvelope, *unix.Stat_t, error) {
 	if stamp == nil {
 		return empty, nil, nil
 	}
-	if !utf8.Valid(data) {
-		return executionEnvelope{}, nil, domain.ErrInvalid
-	}
-	if err = uniqueJSONValueBounded(json.NewDecoder(bytes.NewReader(data)), 0, domain.MaxRetainedLaunchRecords); err != nil {
+	var doc executionEnvelope
+	if err = executionDocument.decode(data, &doc); err != nil {
 		return executionEnvelope{}, nil, err
 	}
-	var header struct {
-		Version *int `json:"version"`
-	}
-	if json.Unmarshal(data, &header) != nil || header.Version == nil {
-		return executionEnvelope{}, nil, domain.ErrInvalid
-	}
-	if *header.Version != retentionFreeVersion && *header.Version != retentionVersion {
-		return executionEnvelope{}, nil, domain.ErrUnsupported
-	}
-	var doc executionEnvelope
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&doc) != nil || !errors.Is(decoder.Decode(&struct{}{}), io.EOF) || doc.Revision == nil || doc.Profiles == nil || doc.Launches == nil {
+	if doc.Revision == nil || doc.Profiles == nil || doc.Launches == nil {
 		return executionEnvelope{}, nil, domain.ErrInvalid
 	}
 	if !validRetention(doc.Version, doc.Retired, *doc.Revision) {
@@ -136,6 +122,8 @@ func (s *ExecutionStore) updateLocked(ctx context.Context, mutate func(int, *exe
 		if err != nil {
 			return err
 		}
+		// Reject before mutate: writeRevisioned also refuses an exhausted
+		// revision, but only after mutate has run its side effects.
 		if *doc.Revision == math.MaxUint64 {
 			return domain.ErrLimit
 		}
@@ -147,15 +135,9 @@ func (s *ExecutionStore) updateLocked(ctx context.Context, mutate func(int, *exe
 		if _, _, err = s.readRecovery(fd, doc); err != nil {
 			return err
 		}
-		*doc.Revision++
-		data, err := json.Marshal(doc)
-		if err != nil {
-			return domain.ErrInvalid
-		}
-		if int64(len(data)) > maxExecutionBytes {
-			return domain.ErrLimit
-		}
-		return s.metadata.writeMetadata(ctx, fd, "execution.json", data, stamp)
+		return s.metadata.writeRevisioned(ctx, fd, "execution.json", stamp, doc.Revision, func() ([]byte, error) {
+			return marshalBounded(doc, maxExecutionBytes)
+		})
 	})
 }
 

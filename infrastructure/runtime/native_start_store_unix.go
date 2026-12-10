@@ -3,7 +3,6 @@
 package runtime
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 
 	domain "github.com/duck8823/traceary/domain/runtime"
 	"golang.org/x/sys/unix"
@@ -66,17 +64,13 @@ func nativeStartRoot(root string) bool {
 	parent, err := nativeStartTempParent()
 	return err == nil && canonicalNativePath(root) && filepath.Dir(root) == parent && strings.HasPrefix(filepath.Base(root), nativeStartRootPrefix) && len(filepath.Base(root)) > len(nativeStartRootPrefix)
 }
+
+// nativePrivateDocument admits unversioned private native-start markers.
+var nativePrivateDocument = strictDocument{maxArray: defaultUniqueArrayBound, invalid: domain.ErrInvalid}
+
 func decodeNativePrivate(data []byte, out any) error {
-	if !utf8.Valid(data) {
-		return domain.ErrInvalid
-	}
-	if err := uniqueJSONValue(json.NewDecoder(bytes.NewReader(data)), 0); err != nil {
+	if err := nativePrivateDocument.decode(data, out); err != nil {
 		return err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(out) != nil || !errors.Is(decoder.Decode(&struct{}{}), io.EOF) {
-		return domain.ErrInvalid
 	}
 	canonical, err := json.Marshal(out)
 	if err != nil || !sameRecoveryJSON(data, canonical) {
