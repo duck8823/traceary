@@ -5,12 +5,9 @@ package runtime
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"golang.org/x/sys/unix"
 	"golang.org/x/xerrors"
-	"io"
 	"reflect"
-	"unicode/utf8"
 
 	domain "github.com/duck8823/traceary/domain/runtime"
 )
@@ -157,30 +154,16 @@ func encodeRecovery(doc recoveryEnvelope, execution executionEnvelope) ([]byte, 
 	return data, nil
 }
 
+// recoveryDocument admits recovery.json version 1.
+var recoveryDocument = strictDocument{maxArray: defaultUniqueArrayBound, invalid: domain.ErrInvalid, unsupported: domain.ErrUnsupported, version: documentVersion, accepts: acceptVersions(1)}
+
 func decodeRecovery(data []byte, execution executionEnvelope) (recoveryEnvelope, error) {
 	if len(data) > maxRecoveryMetadataBytes {
 		return recoveryEnvelope{}, domain.ErrLimit
 	}
-	if !utf8.Valid(data) {
-		return recoveryEnvelope{}, domain.ErrInvalid
-	}
-	if err := uniqueJSONValue(json.NewDecoder(bytes.NewReader(data)), 0); err != nil {
-		return recoveryEnvelope{}, err
-	}
-	var header struct {
-		Version *int `json:"version"`
-	}
-	if json.Unmarshal(data, &header) != nil || header.Version == nil {
-		return recoveryEnvelope{}, domain.ErrInvalid
-	}
-	if *header.Version != 1 {
-		return recoveryEnvelope{}, domain.ErrUnsupported
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
 	var doc recoveryEnvelope
-	if decoder.Decode(&doc) != nil || !errors.Is(decoder.Decode(&struct{}{}), io.EOF) {
-		return recoveryEnvelope{}, domain.ErrInvalid
+	if err := recoveryDocument.decode(data, &doc); err != nil {
+		return recoveryEnvelope{}, err
 	}
 	encoded, err := encodeRecovery(doc, execution)
 	if err != nil {

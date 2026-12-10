@@ -1,11 +1,9 @@
 package runtime
 
 import (
-	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"io"
-	"unicode/utf8"
 
 	app "github.com/duck8823/traceary/application/runtime"
 	domain "github.com/duck8823/traceary/domain/runtime"
@@ -114,44 +112,18 @@ func writeRuntimeFrame(w io.Writer, value any) error {
 	return nil
 }
 func decodeRuntimeJSON(data []byte, value any) error {
-	if !utf8.Valid(data) {
-		return app.ErrRuntimeProtocol
-	}
-	strict := json.NewDecoder(bytes.NewReader(data))
-	if err := uniqueJSONValue(strict, 0); err != nil {
-		return app.ErrRuntimeProtocol
-	}
-	var header struct {
-		Version *int `json:"protocol_version"`
-	}
-	if err := json.Unmarshal(data, &header); err != nil || header.Version == nil {
-		return app.ErrRuntimeProtocol
-	}
-	if *header.Version != RuntimeProtocolVersion {
-		return app.ErrRuntimeUnsupported
-	}
 	// V1 has optional omitted fields, not nullable values. JSON null must not
 	// silently become a zero value that bypasses role/type checks.
-	tokens := json.NewDecoder(bytes.NewReader(data))
-	for {
-		token, err := tokens.Token()
-		if err == io.EOF {
-			break
-		}
-		if err != nil || token == nil {
-			return app.ErrRuntimeProtocol
-		}
+	format := strictDocument{
+		maxArray:    defaultUniqueArrayBound,
+		invalid:     app.ErrRuntimeProtocol,
+		unsupported: app.ErrRuntimeUnsupported,
+		uniqueErr:   func(error) error { return app.ErrRuntimeProtocol },
+		version:     protocolVersion,
+		accepts:     acceptVersions(RuntimeProtocolVersion),
+		rejectNull:  true,
 	}
-
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(value); err != nil {
-		return app.ErrRuntimeProtocol
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		return app.ErrRuntimeProtocol
-	}
-	return nil
+	return format.decode(data, value)
 }
 func boundedRuntimeID(value string, optional bool) bool {
 	if len(value) == 0 {
