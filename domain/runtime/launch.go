@@ -17,6 +17,16 @@ const (
 	MaxLaunchRequests        = 1024
 	MaxRetainedLaunchRecords = 4 * MaxLaunchRequests
 	MaxHostProfiles          = 32
+	// MaxReleasedLaunchRequests bounds the in-memory idempotency window of
+	// released (settled) launch request IDs within one epoch. It matches the
+	// durable launch history bound so a duplicate is answered for as long as the
+	// store can still hold the record it names.
+	MaxReleasedLaunchRequests = MaxRetainedLaunchRecords
+	// MaxRetainedSettledRuns bounds settled, reconciled owned runs (child handle
+	// and output ring) kept in memory per epoch. It mirrors MaxActiveRuns, so the
+	// recently settled window is never smaller than the live one, while worst-case
+	// output memory stays MaxActiveRuns*2 MiB for live plus the same for settled.
+	MaxRetainedSettledRuns = MaxActiveRuns
 )
 
 // HostProfileState is safe operator metadata, never caller-supplied launch argv or environment.

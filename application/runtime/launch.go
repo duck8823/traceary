@@ -114,6 +114,10 @@ type Runtime struct {
 	disabled          bool
 	revision          uint64
 	changed           chan struct{}
+	// released answers duplicates of settled, released launch request IDs and
+	// settled bounds memory-held settled runs; see launch_retention.go.
+	released releasedLaunches
+	settled  []*ownedRun
 }
 
 // NewRuntime constructs an epoch-scoped launch owner with explicit ports.
@@ -156,6 +160,13 @@ func (s *Runtime) Launch(ctx context.Context, request LaunchRequest) (domain.Run
 			return domain.RunSnapshot{}, domain.ErrChanged
 		}
 		if !exists {
+			if tombstone, found := s.released.lookup(request.RequestID); found {
+				s.mu.Unlock()
+				if tombstone.request != request {
+					return domain.RunSnapshot{}, domain.ErrChanged
+				}
+				return tombstone.result, nil
+			}
 			if s.revisionExhausted || s.revision == math.MaxUint64 {
 				s.mu.Unlock()
 				return domain.RunSnapshot{}, domain.ErrLimit
@@ -357,8 +368,8 @@ func (s *Runtime) reconcile(run *ownedRun) {
 	if exitKnown {
 		s.active--
 	}
-	if exitKnown && journalErr == nil {
-		s.releaseSettledTicketLocked(run)
+	if exitKnown && journalErr == nil && s.releaseSettledTicketLocked(run) {
+		s.retainSettledRunLocked(run)
 	}
 	s.changedLocked()
 	close(run.done)
@@ -366,21 +377,26 @@ func (s *Runtime) reconcile(run *ownedRun) {
 }
 
 // releaseSettledTicketLocked frees the in-memory request slot of a SUCCESSFUL
-// launch/resume once its owned run has durably settled. Its request ID then no
-// longer deduplicates. Failed, aborted or uncertain requests keep their ticket:
-// they are never replayed or forgotten.
-func (s *Runtime) releaseSettledTicketLocked(run *ownedRun) {
+// launch/resume once its owned run has durably settled. A released launch
+// request ID keeps deduplicating through a small bounded tombstone; a released
+// resume deduplicates through its durable attempt. Failed, aborted or uncertain
+// requests keep their ticket: they are never replayed or forgotten. It reports
+// whether the run no longer has any admitting ticket in memory.
+func (s *Runtime) releaseSettledTicketLocked(run *ownedRun) bool {
 	if !run.descriptor.Snapshot().Settled() || run.waitErr != nil {
-		return
+		return false
 	}
 	if t := run.ticket; t != nil && t.complete && t.err == nil && !t.result.PublicationUncertain && s.tickets[t.request.RequestID] == t {
 		delete(s.tickets, t.request.RequestID)
+		s.released.add(t.request, run.descriptor.Snapshot())
 		s.settledReleased = true
 	}
 	if t := run.resume; t != nil && t.complete && t.err == nil && !t.possibleChild && s.resumes[t.request.RequestID] == t {
 		delete(s.resumes, t.request.RequestID)
 		s.settledReleased = true
 	}
+	return (run.ticket == nil || s.tickets[run.ticket.request.RequestID] != run.ticket) &&
+		(run.resume == nil || s.resumes[run.resume.request.RequestID] != run.resume)
 }
 
 // List returns bounded independent snapshots, never terminal bytes or child handles.
