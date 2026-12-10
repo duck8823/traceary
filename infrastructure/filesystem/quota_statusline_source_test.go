@@ -27,18 +27,38 @@ func TestClaudeQuotaSource_Decode(t *testing.T) {
 		want    []application.QuotaReading
 	}{
 		{
-			name: "seven day window only, five hour ignored",
+			name: "five hour and seven day windows are separate rows",
 			payload: `{"session_id":"s","model":{"id":"m"},"email":"private@example.com",
 			  "rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1738425600},
 			  "seven_day":{"used_percentage":41.2,"resets_at":1738857600}}}`,
-			want: []application.QuotaReading{{
-				Bucket: "seven_day", Window: types.QuotaWindowWeekly,
-				RemainingPercent: types.Some(100 - 41.2),
-				ResetsAt:         types.Some(time.Unix(1738857600, 0).UTC()),
-			}},
+			want: []application.QuotaReading{
+				{
+					Bucket: "five_hour", Window: types.QuotaWindowFiveHour,
+					RemainingPercent: types.Some(100 - 23.5),
+					ResetsAt:         types.Some(time.Unix(1738425600, 0).UTC()),
+				},
+				{
+					Bucket: "seven_day", Window: types.QuotaWindowWeekly,
+					RemainingPercent: types.Some(100 - 41.2),
+					ResetsAt:         types.Some(time.Unix(1738857600, 0).UTC()),
+				},
+			},
 		},
 		{name: "rate limits absent", payload: `{"session_id":"s"}`},
-		{name: "only five hour window present is not substituted", payload: `{"rate_limits":{"five_hour":{"used_percentage":10,"resets_at":1738425600}}}`},
+		{name: "rate limits empty", payload: `{"rate_limits":{}}`},
+		{
+			name:    "only five hour window present is not reported as weekly",
+			payload: `{"rate_limits":{"five_hour":{"used_percentage":10,"resets_at":1738425600}}}`,
+			want: []application.QuotaReading{{
+				Bucket: "five_hour", Window: types.QuotaWindowFiveHour,
+				RemainingPercent: types.Some(90.0),
+				ResetsAt:         types.Some(time.Unix(1738425600, 0).UTC()),
+			}},
+		},
+		{
+			name:    "unknown window names are ignored",
+			payload: `{"rate_limits":{"one_day":{"used_percentage":10,"resets_at":1738425600}}}`,
+		},
 		{
 			name:    "null percentage is partial",
 			payload: `{"rate_limits":{"seven_day":{"used_percentage":null,"resets_at":1738857600}}}`,
@@ -46,6 +66,15 @@ func TestClaudeQuotaSource_Decode(t *testing.T) {
 				Bucket: "seven_day", Window: types.QuotaWindowWeekly,
 				RemainingPercent: types.None[float64](),
 				ResetsAt:         types.Some(time.Unix(1738857600, 0).UTC()),
+			}},
+		},
+		{
+			name:    "missing reset time is partial",
+			payload: `{"rate_limits":{"five_hour":{"used_percentage":50}}}`,
+			want: []application.QuotaReading{{
+				Bucket: "five_hour", Window: types.QuotaWindowFiveHour,
+				RemainingPercent: types.Some(50.0),
+				ResetsAt:         types.None[time.Time](),
 			}},
 		},
 		{
@@ -72,6 +101,8 @@ func TestClaudeQuotaSource_Decode(t *testing.T) {
 	}
 }
 
+// Antigravity buckets carry no window length, so every bucket (even one
+// whose ID mentions "weekly") stays unclassified.
 func TestAntigravityQuotaSource_Decode(t *testing.T) {
 	t.Parallel()
 	payload := `{"version":"1.5.0","product":"antigravity","email":"private@example.com",
@@ -86,7 +117,7 @@ func TestAntigravityQuotaSource_Decode(t *testing.T) {
 		t.Fatalf("Decode() error = %v", err)
 	}
 	want := []application.QuotaReading{
-		{Bucket: "gemini-weekly", Window: types.QuotaWindowWeekly, RemainingPercent: types.Some(93.78), ResetsAt: types.Some(time.Date(2026, 12, 17, 7, 50, 32, 0, time.UTC))},
+		{Bucket: "gemini-weekly", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(93.78), ResetsAt: types.Some(time.Date(2026, 12, 17, 7, 50, 32, 0, time.UTC))},
 		{Bucket: "off-bucket", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(100.0), ResetsAt: types.None[time.Time](), Disabled: true},
 		{Bucket: "unknown-shared", Window: types.QuotaWindowUnclassified, RemainingPercent: types.None[float64](), ResetsAt: types.Some(quotaNow.Add(time.Hour))},
 	}

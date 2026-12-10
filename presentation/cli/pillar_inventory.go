@@ -75,7 +75,7 @@ var pillarInventory = []pillarInventoryEntry{
 	{Path: "session refine", Pillar: pillarRecord, Reason: "store the L2 session summary"},
 	{Path: "hooks install", Pillar: pillarRecord, Reason: "enable automatic capture; --dry-run absorbs the former hooks print preview and names the expected config path on stderr"},
 	{Path: "report", Pillar: pillarRecord, Reason: "period digest of recorded work"},
-	{Path: "report quota", Pillar: pillarRecord, Reason: "latest host-reported weekly quota; extends report instead of a new top-level command (#2512)"},
+	{Path: "report quota", Pillar: pillarRecord, Reason: "latest host-reported quota windows; extends report instead of a new top-level command (#2512)"},
 	{Path: "bundle export", Pillar: pillarKeep, Reason: "export the store (both pillars' data) for transfer"},
 	{Path: "bundle import", Pillar: pillarKeep, Reason: "import a transferred store"},
 	{Path: "completion", Pillar: pillarKeep, Reason: "shell-completion parent; not a product pillar"},

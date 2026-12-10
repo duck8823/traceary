@@ -20,11 +20,11 @@ import (
 // explicit, so an older value is shown as stale instead of current.
 const QuotaStaleAfter = 6 * time.Hour
 
-// QuotaUsecase captures host-owned weekly quota and reads the latest snapshot.
+// QuotaUsecase captures host-owned quota windows and reads the latest snapshot.
 type QuotaUsecase interface {
 	// CaptureStatusline records quota from one host statusline payload.
 	CaptureStatusline(ctx context.Context, host types.QuotaHost, input io.Reader) (int, error)
-	// RefreshCodex asks the Codex app-server for its weekly windows.
+	// RefreshCodex asks the Codex app-server for its rate-limit windows.
 	RefreshCodex(ctx context.Context) (int, error)
 	// Report evaluates the latest snapshot. refreshErrors attaches explicit
 	// refresh failures to their host without hiding stored values.
@@ -71,7 +71,7 @@ func (u *quotaUsecase) RefreshCodex(ctx context.Context) (int, error) {
 	if u.deps.Repository == nil || u.deps.Codex == nil {
 		return 0, xerrors.Errorf("codex quota dependencies are not configured")
 	}
-	readings, err := u.deps.Codex.ReadWeekly(ctx)
+	readings, err := u.deps.Codex.ReadWindows(ctx)
 	if err != nil {
 		return 0, xerrors.Errorf("failed to read codex rate limits: %w", err)
 	}
@@ -122,43 +122,59 @@ func (u *quotaUsecase) Report(ctx context.Context, refreshErrors map[types.Quota
 		if snapshots[i].Host() != snapshots[j].Host() {
 			return snapshots[i].Host() < snapshots[j].Host()
 		}
+		if a, b := quotaWindowOrder(snapshots[i].Window()), quotaWindowOrder(snapshots[j].Window()); a != b {
+			return a < b
+		}
 		return snapshots[i].Bucket() < snapshots[j].Bucket()
 	})
 	report := apptypes.QuotaReport{
 		GeneratedAt:       now.Format(time.RFC3339),
 		StaleAfterSeconds: int64(QuotaStaleAfter / time.Second),
 		Hosts:             []apptypes.QuotaHostView{},
-		Unclassified:      []apptypes.QuotaBucketRow{},
 	}
-	weekly := map[types.QuotaHost][]apptypes.QuotaBucketRow{}
+	byHost := map[types.QuotaHost][]model.QuotaSnapshot{}
 	for _, snapshot := range snapshots {
-		row := quotaBucketRow(snapshot, now)
-		if snapshot.Window() == types.QuotaWindowWeekly {
-			weekly[snapshot.Host()] = append(weekly[snapshot.Host()], row)
-			continue
-		}
-		report.Unclassified = append(report.Unclassified, row)
+		byHost[snapshot.Host()] = append(byHost[snapshot.Host()], snapshot)
 	}
 	for _, host := range types.QuotaHosts() {
-		buckets := weekly[host]
-		if buckets == nil {
-			buckets = []apptypes.QuotaBucketRow{}
+		hostSnapshots := byHost[host]
+		windows := make([]apptypes.QuotaWindowRow, 0, len(hostSnapshots))
+		for _, snapshot := range hostSnapshots {
+			windows = append(windows, quotaWindowRow(snapshot, now))
 		}
-		report.Hosts = append(report.Hosts, apptypes.QuotaHostView{
+		view := apptypes.QuotaHostView{
 			Host:         host.String(),
-			Status:       quotaHostStatus(buckets),
+			Status:       quotaHostStatus(windows),
 			RefreshError: refreshErrors[host],
-			Buckets:      buckets,
-		})
+			Windows:      windows,
+		}
+		if binding, ok := model.BindingQuotaSnapshot(hostSnapshots, now, QuotaStaleAfter); ok {
+			row := quotaWindowRow(binding, now)
+			view.Binding = &row
+		}
+		report.Hosts = append(report.Hosts, view)
 	}
 	return report, nil
 }
 
-func quotaBucketRow(snapshot model.QuotaSnapshot, now time.Time) apptypes.QuotaBucketRow {
-	row := apptypes.QuotaBucketRow{
+// quotaWindowOrder lists the shorter documented window first, then the
+// weekly window, then windows the host does not classify.
+func quotaWindowOrder(window types.QuotaWindow) int {
+	switch window {
+	case types.QuotaWindowFiveHour:
+		return 0
+	case types.QuotaWindowWeekly:
+		return 1
+	default:
+		return 2
+	}
+}
+
+func quotaWindowRow(snapshot model.QuotaSnapshot, now time.Time) apptypes.QuotaWindowRow {
+	row := apptypes.QuotaWindowRow{
 		Host:       snapshot.Host().String(),
 		Bucket:     snapshot.Bucket().String(),
-		Window:     snapshot.Window().String(),
+		WindowKind: snapshot.Window().String(),
 		Status:     snapshot.StatusAt(now, QuotaStaleAfter).String(),
 		CapturedAt: snapshot.CapturedAt().Format(time.RFC3339),
 		AgeSeconds: int64(math.Max(0, now.Sub(snapshot.CapturedAt()).Seconds())),
@@ -175,13 +191,13 @@ func quotaBucketRow(snapshot model.QuotaSnapshot, now time.Time) apptypes.QuotaB
 	return row
 }
 
-func quotaHostStatus(buckets []apptypes.QuotaBucketRow) string {
-	if len(buckets) == 0 {
+func quotaHostStatus(windows []apptypes.QuotaWindowRow) string {
+	if len(windows) == 0 {
 		return types.QuotaStatusMissing.String()
 	}
-	status := buckets[0].Status
-	for _, bucket := range buckets[1:] {
-		if bucket.Status != status {
+	status := windows[0].Status
+	for _, window := range windows[1:] {
+		if window.Status != status {
 			return "mixed"
 		}
 	}

@@ -215,7 +215,7 @@ func WithAntigravityUsage(usage usecase.AntigravityUsageCaptureUsecase) RootCLIO
 	return func(c *RootCLI) { c.antigravityUsage = usage }
 }
 
-// WithQuota injects the host-owned weekly quota capture/read use case.
+// WithQuota injects the host-owned quota window capture/read use case.
 func WithQuota(quota usecase.QuotaUsecase) RootCLIOption {
 	return func(c *RootCLI) { c.quota = quota }
 }

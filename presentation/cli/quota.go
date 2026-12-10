@@ -28,7 +28,7 @@ func (c *RootCLI) newHookQuotaCommand() *cobra.Command {
 	var dbPath string
 	cmd := &cobra.Command{
 		Use:    "quota <claude|antigravity>",
-		Short:  "Record weekly quota from host statusline stdin",
+		Short:  "Record host quota windows from statusline stdin",
 		Hidden: true,
 		Args:   exactArgsLocalized(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -65,8 +65,8 @@ func (c *RootCLI) runHookQuota(ctx context.Context, input io.Reader, hostName, d
 	return nil
 }
 
-// newReportQuotaCommand extends `traceary report` with the latest weekly
-// quota snapshot instead of adding a top-level command.
+// newReportQuotaCommand extends `traceary report` with the latest host quota
+// windows instead of adding a top-level command.
 func (c *RootCLI) newReportQuotaCommand() *cobra.Command {
 	var (
 		dbPath       string
@@ -76,15 +76,19 @@ func (c *RootCLI) newReportQuotaCommand() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "quota",
-		Short: Localize("Latest weekly quota and reset time per host", "ホストごとの最新の週次クォータとリセット時刻"),
+		Short: Localize("Latest quota windows and reset times per host", "ホストごとの最新の利用枠とリセット時刻"),
 		Long: Localize(
-			"Show the latest weekly quota (remaining %, next reset) captured from host-owned sources: "+
-				"Claude Code and Antigravity statusline stdin (opt-in), and Codex app-server.\n\n"+
-				"Values are never estimated. Each row reports current, stale, partial or disabled; a host without a weekly value is missing. "+
+			"Show the latest quota windows (remaining %, next reset) captured from host-owned sources: "+
+				"Claude Code and Antigravity statusline stdin (opt-in), and Codex app-server. "+
+				"Each host reports its own windows (for example five_hour and weekly); a window whose length the host does not document is unclassified.\n\n"+
+				"Per host, the binding window is the current window with the lowest remaining percent; it is listed first. "+
+				"Values are never estimated. Each window reports current, stale, partial or disabled; a host without any window is missing. "+
 				"--refresh-codex runs the host's own `codex app-server` (Codex keeps its own login) with a timeout before reading.",
-			"ホスト自身の情報源から取得した最新の週次クォータ（残量 %・次回リセット）を表示します。"+
-				"Claude Code と Antigravity は statusline stdin（opt-in）、Codex は app-server から取得します。\n\n"+
-				"値を推測しません。各行は current / stale / partial / disabled のいずれかで、週次の値が無いホストは missing です。"+
+			"ホスト自身の情報源から取得した最新の利用枠（残量 %・次回リセット）を表示します。"+
+				"Claude Code と Antigravity は statusline stdin（opt-in）、Codex は app-server から取得します。"+
+				"利用枠の期間はホストごとに異なり（例: five_hour と weekly）、ホストが期間を文書化していない枠は unclassified です。\n\n"+
+				"ホストごとに、current な枠のうち残量 % が最も少ない枠を binding として先頭に表示します。"+
+				"値を推測しません。各枠は current / stale / partial / disabled のいずれかで、枠が 1 つも無いホストは missing です。"+
 				"--refresh-codex はタイムアウト付きでホスト自身の `codex app-server` を起動してから読み取ります（ログインは Codex が管理します）。"),
 		Args: noArgsLocalized(),
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -93,7 +97,7 @@ func (c *RootCLI) newReportQuotaCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&dbPath, "db-path", "", dbPathFlagUsage())
 	cmd.Flags().BoolVar(&asJSON, "json", false, Localize("emit JSON", "JSON で出力する"))
-	cmd.Flags().BoolVar(&refreshCodex, "refresh-codex", false, Localize("query `codex app-server` for its weekly window before reading", "読み取り前に `codex app-server` へ週次ウィンドウを問い合わせる"))
+	cmd.Flags().BoolVar(&refreshCodex, "refresh-codex", false, Localize("query `codex app-server` for its quota windows before reading", "読み取り前に `codex app-server` へ利用枠を問い合わせる"))
 	cmd.Flags().DurationVar(&codexTimeout, "codex-timeout", application.DefaultCodexRateLimitTimeout, Localize("timeout for --refresh-codex", "--refresh-codex のタイムアウト"))
 	return cmd
 }
@@ -125,7 +129,7 @@ func (c *RootCLI) runReportQuota(ctx context.Context, output io.Writer, dbPath s
 	}
 	report, err := c.quota.Report(ctx, refreshErrors)
 	if err != nil {
-		return xerrors.Errorf("%s: %w", Localize("failed to read quota", "クォータの読み取りに失敗しました"), err)
+		return xerrors.Errorf("%s: %w", Localize("failed to read quota", "利用枠の読み取りに失敗しました"), err)
 	}
 	if asJSON {
 		enc := json.NewEncoder(output)
@@ -138,33 +142,80 @@ func (c *RootCLI) runReportQuota(ctx context.Context, output io.Writer, dbPath s
 	return writeQuotaText(output, report)
 }
 
+// writeQuotaText lists each host's binding window first, then its other
+// windows. Unknown values print as "-", never as 0% or 100%.
 func writeQuotaText(output io.Writer, report apptypes.QuotaReport) error {
+	generatedAt, _ := time.Parse(time.RFC3339, report.GeneratedAt)
 	w := tabwriter.NewWriter(output, 0, 2, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "HOST\tBUCKET\tSTATUS\tREMAINING\tRESETS_AT\tCAPTURED_AT\tNOTE")
+	_, _ = fmt.Fprintln(w, "HOST\tWINDOW\tBUCKET\tSTATUS\tREMAINING\tRESETS_IN\tRESETS_AT\tCAPTURED_AT\tNOTE")
 	for _, host := range report.Hosts {
-		note := ""
+		refreshNote := ""
 		if host.RefreshError != "" {
-			note = "refresh: " + host.RefreshError
+			refreshNote = "refresh: " + host.RefreshError
 		}
-		if len(host.Buckets) == 0 {
-			_, _ = fmt.Fprintf(w, "%s\t-\t%s\t-\t-\t-\t%s\n", host.Host, host.Status, note)
+		if len(host.Windows) == 0 {
+			_, _ = fmt.Fprintf(w, "%s\t-\t-\t%s\t-\t-\t-\t-\t%s\n", host.Host, host.Status, refreshNote)
 			continue
 		}
-		for _, bucket := range host.Buckets {
-			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", host.Host, bucket.Bucket, bucket.Status,
-				quotaPercentText(bucket.RemainingPercent), quotaStringText(bucket.ResetsAt), bucket.CapturedAt, note)
+		for _, window := range quotaTextOrder(host) {
+			notes := []string{}
+			if host.Binding != nil && window.Bucket == host.Binding.Bucket {
+				notes = append(notes, "binding")
+			}
+			if refreshNote != "" {
+				notes = append(notes, refreshNote)
+			}
+			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", host.Host, window.WindowKind, window.Bucket, window.Status,
+				quotaPercentText(window.RemainingPercent), quotaResetsInText(window.ResetsAt, generatedAt),
+				quotaStringText(window.ResetsAt), window.CapturedAt, strings.Join(notes, "; "))
 		}
 	}
 	if err := w.Flush(); err != nil {
 		return xerrors.Errorf("failed to write quota table: %w", err)
 	}
-	for _, row := range report.Unclassified {
-		_, _ = fmt.Fprintf(output, "%s\n", Localizef(
-			"unclassified: %s/%s %s remaining=%s (window not documented by the host; not shown as weekly)",
-			"未分類: %s/%s %s 残量=%s（ホストが期間を文書化していないため週次としては表示しません）",
-			row.Host, row.Bucket, row.Status, quotaPercentText(row.RemainingPercent)))
-	}
 	return nil
+}
+
+// quotaTextOrder puts the binding window first and keeps the rest in report
+// order.
+func quotaTextOrder(host apptypes.QuotaHostView) []apptypes.QuotaWindowRow {
+	if host.Binding == nil {
+		return host.Windows
+	}
+	ordered := make([]apptypes.QuotaWindowRow, 0, len(host.Windows))
+	rest := make([]apptypes.QuotaWindowRow, 0, len(host.Windows))
+	for _, window := range host.Windows {
+		if window.Bucket == host.Binding.Bucket {
+			ordered = append(ordered, window)
+			continue
+		}
+		rest = append(rest, window)
+	}
+	return append(ordered, rest...)
+}
+
+// quotaResetsInText renders the time until reset, or "-" when the reset time
+// is unknown or already passed.
+func quotaResetsInText(resetsAt *string, now time.Time) string {
+	if resetsAt == nil || now.IsZero() {
+		return "-"
+	}
+	reset, err := time.Parse(time.RFC3339, *resetsAt)
+	if err != nil || !reset.After(now) {
+		return "-"
+	}
+	remaining := reset.Sub(now).Truncate(time.Minute)
+	days := remaining / (24 * time.Hour)
+	hours := (remaining % (24 * time.Hour)) / time.Hour
+	minutes := (remaining % time.Hour) / time.Minute
+	switch {
+	case days > 0:
+		return fmt.Sprintf("%dd%dh", days, hours)
+	case hours > 0:
+		return fmt.Sprintf("%dh%dm", hours, minutes)
+	default:
+		return fmt.Sprintf("%dm", minutes)
+	}
 }
 
 func quotaPercentText(value *float64) string {

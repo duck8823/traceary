@@ -9,15 +9,19 @@ import (
 	"io"
 	"os/exec"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/duck8823/traceary/application"
 	"github.com/duck8823/traceary/domain/types"
 )
 
-// codexWeeklyWindowMinutes identifies the weekly window by duration, never by
-// its primary/secondary position.
-const codexWeeklyWindowMinutes = 7 * 24 * 60
+// Codex windows are classified by windowDurationMins, never by their
+// primary/secondary position.
+const (
+	codexWeeklyWindowMinutes   = 7 * 24 * 60
+	codexFiveHourWindowMinutes = 5 * 60
+)
 
 const (
 	maxCodexAppServerLineBytes = 1 << 20
@@ -49,9 +53,9 @@ func NewCodexAppServerRateLimitReaderWithCommand(command string, args []string, 
 
 func quotaReadError(code string) error { return &application.QuotaReadError{Code: code} }
 
-// ReadWeekly returns one reading per rate-limit bucket that has a weekly
-// window. Account identifiers, plan type and credits are never decoded.
-func (r *CodexAppServerRateLimitReader) ReadWeekly(ctx context.Context) ([]application.QuotaReading, error) {
+// ReadWindows returns one reading per rate-limit window the app-server
+// reports. Account identifiers, plan type and credits are never decoded.
+func (r *CodexAppServerRateLimitReader) ReadWindows(ctx context.Context) ([]application.QuotaReading, error) {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, application.DefaultCodexRateLimitTimeout)
@@ -92,7 +96,7 @@ func (r *CodexAppServerRateLimitReader) ReadWeekly(ctx context.Context) ([]appli
 		}
 		return nil, err
 	}
-	return codexWeeklyReadings(result)
+	return codexWindowReadings(result)
 }
 
 func (r *CodexAppServerRateLimitReader) exchange(ctx context.Context, stdin io.Writer, messages <-chan codexRPCMessage) (json.RawMessage, error) {
@@ -227,7 +231,12 @@ type codexRateLimitsResult struct {
 	RateLimitsByLimitID map[string]*codexRateLimitSnapshot `json:"rateLimitsByLimitId"`
 }
 
-func codexWeeklyReadings(raw json.RawMessage) ([]application.QuotaReading, error) {
+// codexWindowReadings turns the rateLimits result into one reading per
+// window. The bucket is "<limitId>:<window>" ("weekly", "five_hour", or
+// "<minutes>m" for an undocumented duration) so two windows of the same limit
+// never collide. A window without windowDurationMins cannot be identified
+// and is skipped, as is a second window with a duplicate duration.
+func codexWindowReadings(raw json.RawMessage) ([]application.QuotaReading, error) {
 	var result codexRateLimitsResult
 	if json.Unmarshal(raw, &result) != nil {
 		return nil, quotaReadError(application.QuotaReadErrorProtocol)
@@ -252,22 +261,39 @@ func codexWeeklyReadings(raw json.RawMessage) ([]application.QuotaReading, error
 	readings := []application.QuotaReading{}
 	for _, key := range keys {
 		snapshot := snapshots[key]
-		bucket, err := types.QuotaBucketOf(key)
-		if err != nil || snapshot == nil {
+		if snapshot == nil {
 			continue
 		}
+		seen := map[string]bool{}
 		for _, window := range []*codexRateLimitWindow{snapshot.Primary, snapshot.Secondary} {
-			if window == nil || window.WindowDurationMins == nil || *window.WindowDurationMins != codexWeeklyWindowMinutes {
+			if window == nil || window.WindowDurationMins == nil || *window.WindowDurationMins <= 0 {
 				continue
 			}
+			kind, label := classifyCodexWindow(*window.WindowDurationMins)
+			bucket, err := types.QuotaBucketOf(key + ":" + label)
+			if err != nil || seen[label] {
+				continue
+			}
+			seen[label] = true
 			readings = append(readings, application.QuotaReading{
 				Bucket:           bucket,
-				Window:           types.QuotaWindowWeekly,
+				Window:           kind,
 				RemainingPercent: remainingFromUsed(window.UsedPercent),
 				ResetsAt:         unixSecondsTime(window.ResetsAt),
 			})
-			break
 		}
 	}
 	return readings, nil
+}
+
+// classifyCodexWindow maps a window duration to its kind and bucket label.
+func classifyCodexWindow(minutes int64) (types.QuotaWindow, string) {
+	switch minutes {
+	case codexWeeklyWindowMinutes:
+		return types.QuotaWindowWeekly, string(types.QuotaWindowWeekly)
+	case codexFiveHourWindowMinutes:
+		return types.QuotaWindowFiveHour, string(types.QuotaWindowFiveHour)
+	default:
+		return types.QuotaWindowUnclassified, strconv.FormatInt(minutes, 10) + "m"
+	}
 }

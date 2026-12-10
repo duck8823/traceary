@@ -6,7 +6,6 @@ import (
 	"io"
 	"math"
 	"sort"
-	"strings"
 	"time"
 
 	"golang.org/x/xerrors"
@@ -39,9 +38,10 @@ func readQuotaStatusline(input io.Reader, target any) error {
 	return nil
 }
 
-// ClaudeQuotaSource decodes only rate_limits.seven_day from Claude Code
-// statusline stdin. Every other field, including the five-hour window, is
-// ignored, so a missing weekly window is never substituted.
+// ClaudeQuotaSource decodes only rate_limits.five_hour and
+// rate_limits.seven_day from Claude Code statusline stdin. Each window is its
+// own row (buckets "five_hour" and "seven_day"); a missing window is never
+// substituted by the other one, and every other field is ignored.
 type ClaudeQuotaSource struct{}
 
 // NewClaudeQuotaSource creates the Claude Code statusline quota decoder.
@@ -54,35 +54,49 @@ type claudeQuotaWindow struct {
 
 type claudeQuotaPayload struct {
 	RateLimits *struct {
+		FiveHour *claudeQuotaWindow `json:"five_hour"`
 		SevenDay *claudeQuotaWindow `json:"seven_day"`
 	} `json:"rate_limits"`
 }
 
-// Decode returns the weekly reading, or nothing when Claude Code has not
-// reported rate limits (non-subscriber, before the first API response, or
-// after the window reset).
+// Decode returns one reading per reported window, or nothing when Claude Code
+// has not reported rate limits (non-subscriber, before the first API
+// response, or after the window reset).
 func (ClaudeQuotaSource) Decode(_ context.Context, input io.Reader, _ time.Time) ([]application.QuotaReading, error) {
 	var payload claudeQuotaPayload
 	if err := readQuotaStatusline(input, &payload); err != nil {
 		return nil, err
 	}
-	if payload.RateLimits == nil || payload.RateLimits.SevenDay == nil {
+	if payload.RateLimits == nil {
 		return nil, nil
 	}
-	window := payload.RateLimits.SevenDay
-	reading := application.QuotaReading{
-		Bucket:           "seven_day",
-		Window:           types.QuotaWindowWeekly,
-		RemainingPercent: remainingFromUsed(window.UsedPercentage),
-		ResetsAt:         unixSecondsTime(window.ResetsAt),
+	windows := []struct {
+		bucket types.QuotaBucket
+		kind   types.QuotaWindow
+		value  *claudeQuotaWindow
+	}{
+		{bucket: "five_hour", kind: types.QuotaWindowFiveHour, value: payload.RateLimits.FiveHour},
+		{bucket: "seven_day", kind: types.QuotaWindowWeekly, value: payload.RateLimits.SevenDay},
 	}
-	return []application.QuotaReading{reading}, nil
+	var readings []application.QuotaReading
+	for _, window := range windows {
+		if window.value == nil {
+			continue
+		}
+		readings = append(readings, application.QuotaReading{
+			Bucket:           window.bucket,
+			Window:           window.kind,
+			RemainingPercent: remainingFromUsed(window.value.UsedPercentage),
+			ResetsAt:         unixSecondsTime(window.value.ResetsAt),
+		})
+	}
+	return readings, nil
 }
 
 // AntigravityQuotaSource decodes the agy CLI statusline quota map. Each map
-// key becomes its own row. Only buckets whose ID names a weekly window are
-// classified weekly; every other bucket (including the undocumented
-// Claude/GPT shared bucket) is kept as a separately labeled unclassified row.
+// key becomes its own row. The payload carries no window length and the
+// buckets do not follow a weekly cadence, so every bucket is unclassified;
+// its own reset time is what the read surface shows.
 type AntigravityQuotaSource struct{}
 
 // NewAntigravityQuotaSource creates the Antigravity statusline quota decoder.
@@ -127,7 +141,7 @@ func (AntigravityQuotaSource) Decode(_ context.Context, input io.Reader, now tim
 		}
 		reading := application.QuotaReading{
 			Bucket:           bucket,
-			Window:           antigravityQuotaWindow(key),
+			Window:           types.QuotaWindowUnclassified,
 			RemainingPercent: remainingFromFraction(value.RemainingFraction),
 			ResetsAt:         antigravityResetTime(value, now),
 			Disabled:         value.Disabled != nil && *value.Disabled,
@@ -135,21 +149,6 @@ func (AntigravityQuotaSource) Decode(_ context.Context, input io.Reader, now tim
 		readings = append(readings, reading)
 	}
 	return readings, nil
-}
-
-// antigravityQuotaWindow classifies a bucket as weekly only when its ID
-// contains a "weekly" token. The documented example is "gemini-weekly"; the
-// payload has no window-duration field, so nothing else is inferred.
-func antigravityQuotaWindow(key string) types.QuotaWindow {
-	tokens := strings.FieldsFunc(strings.ToLower(key), func(r rune) bool {
-		return r == '-' || r == '_' || r == '.' || r == ':'
-	})
-	for _, token := range tokens {
-		if token == "weekly" {
-			return types.QuotaWindowWeekly
-		}
-	}
-	return types.QuotaWindowUnclassified
 }
 
 func antigravityResetTime(value *antigravityQuotaBucket, now time.Time) types.Optional[time.Time] {

@@ -40,21 +40,26 @@ func QuotaHostOf(value string) (QuotaHost, error) {
 // String returns the stored host name.
 func (h QuotaHost) String() string { return string(h) }
 
-// QuotaWindow classifies a bucket's reset window.
+// QuotaWindow classifies a bucket's reset window. Hosts report different
+// windows (Claude and Codex have both a five-hour and a weekly window;
+// Antigravity buckets do not document a window length), so the kind is kept
+// per row and never assumed.
 type QuotaWindow string
 
 const (
 	// QuotaWindowWeekly is a window the host identifies as seven days.
 	QuotaWindowWeekly QuotaWindow = "weekly"
-	// QuotaWindowUnclassified is a bucket whose window is not documented.
-	// It is kept as a separate labeled row and never displayed as weekly.
+	// QuotaWindowFiveHour is a window the host identifies as five hours.
+	QuotaWindowFiveHour QuotaWindow = "five_hour"
+	// QuotaWindowUnclassified is a bucket whose window length the host does
+	// not document. It is kept as its own labeled row and never relabeled.
 	QuotaWindowUnclassified QuotaWindow = "unclassified"
 )
 
 // QuotaWindowOf validates a window kind.
 func QuotaWindowOf(value string) (QuotaWindow, error) {
 	switch QuotaWindow(value) {
-	case QuotaWindowWeekly, QuotaWindowUnclassified:
+	case QuotaWindowWeekly, QuotaWindowFiveHour, QuotaWindowUnclassified:
 		return QuotaWindow(value), nil
 	default:
 		return "", xerrors.Errorf("unsupported quota window %q: %w", value, ErrInvalidQuota)
@@ -105,7 +110,7 @@ func (s QuotaSource) String() string { return string(s) }
 
 // QuotaBucket is a host-provided bucket identifier. Unknown identifiers are
 // accepted as long as they are short, printable labels; they are never
-// interpreted beyond the explicit weekly classification rules.
+// interpreted beyond the explicit window classification rules.
 type QuotaBucket string
 
 const maxQuotaBucketLength = 64

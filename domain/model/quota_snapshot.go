@@ -131,3 +131,42 @@ type QuotaSnapshotRepository interface {
 	// ListLatest returns every stored snapshot.
 	ListLatest(ctx context.Context) ([]QuotaSnapshot, error)
 }
+
+// BindingQuotaSnapshot returns the window that limits the host first: among
+// the current snapshots (known remaining value, future reset, fresh, not
+// disabled) the one with the lowest remaining percent. Ties go to the earliest
+// reset, then to the bucket name so the choice is deterministic. Stale,
+// partial and disabled windows never bind, so an unknown value is never shown
+// as the host's remaining quota; ok is false when no window is current.
+func BindingQuotaSnapshot(snapshots []QuotaSnapshot, now time.Time, maxAge time.Duration) (QuotaSnapshot, bool) {
+	var (
+		binding QuotaSnapshot
+		found   bool
+	)
+	for _, snapshot := range snapshots {
+		if snapshot.StatusAt(now, maxAge) != types.QuotaStatusCurrent {
+			continue
+		}
+		if !found || bindsBefore(snapshot, binding) {
+			binding = snapshot
+			found = true
+		}
+	}
+	return binding, found
+}
+
+// bindsBefore reports whether a limits the host before b. Both are current,
+// so the remaining percent and reset time are known.
+func bindsBefore(a, b QuotaSnapshot) bool {
+	aRemaining, _ := a.remainingPercent.Value()
+	bRemaining, _ := b.remainingPercent.Value()
+	if aRemaining != bRemaining {
+		return aRemaining < bRemaining
+	}
+	aReset, _ := a.resetsAt.Value()
+	bReset, _ := b.resetsAt.Value()
+	if !aReset.Equal(bReset) {
+		return aReset.Before(bReset)
+	}
+	return a.bucket < b.bucket
+}

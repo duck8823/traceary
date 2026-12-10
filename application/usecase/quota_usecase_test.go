@@ -52,7 +52,7 @@ type stubCodexReader struct {
 	err      error
 }
 
-func (s stubCodexReader) ReadWeekly(context.Context) ([]application.QuotaReading, error) {
+func (s stubCodexReader) ReadWindows(context.Context) ([]application.QuotaReading, error) {
 	return s.readings, s.err
 }
 
@@ -67,12 +67,12 @@ func TestQuotaUsecase_CaptureAndReportKeepsHostsIndependent(t *testing.T) {
 	reset := start.Add(72 * time.Hour)
 	uc := usecase.NewQuotaUsecase(usecase.QuotaUsecaseDependencies{
 		Statusline: map[types.QuotaHost]application.QuotaStatuslineSource{
-			types.QuotaHostClaude: stubStatuslineSource{readings: []application.QuotaReading{{
-				Bucket: "seven_day", Window: types.QuotaWindowWeekly,
-				RemainingPercent: types.Some(58.8), ResetsAt: types.Some(reset),
-			}}},
+			types.QuotaHostClaude: stubStatuslineSource{readings: []application.QuotaReading{
+				{Bucket: "seven_day", Window: types.QuotaWindowWeekly, RemainingPercent: types.Some(58.8), ResetsAt: types.Some(reset)},
+				{Bucket: "five_hour", Window: types.QuotaWindowFiveHour, RemainingPercent: types.Some(77.0), ResetsAt: types.Some(start.Add(4 * time.Hour))},
+			}},
 			types.QuotaHostAntigravity: stubStatuslineSource{readings: []application.QuotaReading{
-				{Bucket: "gemini-weekly", Window: types.QuotaWindowWeekly, RemainingPercent: types.Some(93.78)},
+				{Bucket: "gemini-pool", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(93.78)},
 				{Bucket: "shared-pool", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(40.0)},
 			}},
 		},
@@ -81,7 +81,7 @@ func TestQuotaUsecase_CaptureAndReportKeepsHostsIndependent(t *testing.T) {
 		Clock:      clock,
 	})
 	ctx := context.Background()
-	if n, err := uc.CaptureStatusline(ctx, types.QuotaHostClaude, strings.NewReader("{}")); err != nil || n != 1 {
+	if n, err := uc.CaptureStatusline(ctx, types.QuotaHostClaude, strings.NewReader("{}")); err != nil || n != 2 {
 		t.Fatalf("CaptureStatusline(claude) = %d, %v", n, err)
 	}
 	if n, err := uc.CaptureStatusline(ctx, types.QuotaHostAntigravity, strings.NewReader("{}")); err != nil || n != 2 {
@@ -96,27 +96,37 @@ func TestQuotaUsecase_CaptureAndReportKeepsHostsIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	claudeWeekly := apptypes.QuotaWindowRow{
+		Host: "claude", Bucket: "seven_day", WindowKind: "weekly", Status: "current",
+		RemainingPercent: floatPtr(58.8), ResetsAt: stringPtr("2026-12-14T00:00:00Z"),
+		CapturedAt: "2026-12-11T00:00:00Z", AgeSeconds: 60, Source: "claude_statusline",
+	}
 	want := apptypes.QuotaReport{
 		GeneratedAt:       "2026-12-11T00:01:00Z",
 		StaleAfterSeconds: 21600,
 		Hosts: []apptypes.QuotaHostView{
-			{Host: "claude", Status: "current", Buckets: []apptypes.QuotaBucketRow{{
-				Host: "claude", Bucket: "seven_day", Window: "weekly", Status: "current",
-				RemainingPercent: floatPtr(58.8), ResetsAt: stringPtr("2026-12-14T00:00:00Z"),
-				CapturedAt: "2026-12-11T00:00:00Z", AgeSeconds: 60, Source: "claude_statusline",
-			}}},
-			{Host: "codex", Status: "missing", RefreshError: "timeout", Buckets: []apptypes.QuotaBucketRow{}},
-			{Host: "antigravity", Status: "partial", Buckets: []apptypes.QuotaBucketRow{{
-				Host: "antigravity", Bucket: "gemini-weekly", Window: "weekly", Status: "partial",
-				RemainingPercent: floatPtr(93.78),
-				CapturedAt:       "2026-12-11T00:00:00Z", AgeSeconds: 60, Source: "antigravity_statusline",
-			}}},
+			{Host: "claude", Status: "current", Binding: &claudeWeekly, Windows: []apptypes.QuotaWindowRow{
+				{
+					Host: "claude", Bucket: "five_hour", WindowKind: "five_hour", Status: "current",
+					RemainingPercent: floatPtr(77), ResetsAt: stringPtr("2026-12-11T04:00:00Z"),
+					CapturedAt: "2026-12-11T00:00:00Z", AgeSeconds: 60, Source: "claude_statusline",
+				},
+				claudeWeekly,
+			}},
+			{Host: "codex", Status: "missing", RefreshError: "timeout", Windows: []apptypes.QuotaWindowRow{}},
+			{Host: "antigravity", Status: "partial", Windows: []apptypes.QuotaWindowRow{
+				{
+					Host: "antigravity", Bucket: "gemini-pool", WindowKind: "unclassified", Status: "partial",
+					RemainingPercent: floatPtr(93.78),
+					CapturedAt:       "2026-12-11T00:00:00Z", AgeSeconds: 60, Source: "antigravity_statusline",
+				},
+				{
+					Host: "antigravity", Bucket: "shared-pool", WindowKind: "unclassified", Status: "partial",
+					RemainingPercent: floatPtr(40),
+					CapturedAt:       "2026-12-11T00:00:00Z", AgeSeconds: 60, Source: "antigravity_statusline",
+				},
+			}},
 		},
-		Unclassified: []apptypes.QuotaBucketRow{{
-			Host: "antigravity", Bucket: "shared-pool", Window: "unclassified", Status: "partial",
-			RemainingPercent: floatPtr(40),
-			CapturedAt:       "2026-12-11T00:00:00Z", AgeSeconds: 60, Source: "antigravity_statusline",
-		}},
 	}
 	if diff := cmp.Diff(want, report); diff != "" {
 		t.Fatalf("Report() mismatch (-want +got):\n%s", diff)
@@ -127,8 +137,11 @@ func TestQuotaUsecase_CaptureAndReportKeepsHostsIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := report.Hosts[0].Buckets[0].Status; got != "stale" {
-		t.Fatalf("claude status after reset = %q, want stale", got)
+	if got := report.Hosts[0].Windows[1].Status; got != "stale" {
+		t.Fatalf("claude weekly status after reset = %q, want stale", got)
+	}
+	if report.Hosts[0].Binding != nil {
+		t.Fatalf("claude binding after every window went stale = %+v, want nil", report.Hosts[0].Binding)
 	}
 }
 

@@ -72,9 +72,11 @@ func TestQuotaSnapshotDatasource_SaveLatestKeepsNewestPerBucket(t *testing.T) {
 	ds := sqlite.NewQuotaSnapshotDatasource(database)
 	t0 := time.Date(2026, 12, 11, 1, 0, 0, 0, time.UTC)
 	reset := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
+	fiveHourReset := time.Date(2026, 12, 11, 5, 0, 0, 0, time.UTC)
 
 	if err := ds.SaveLatest(ctx, []model.QuotaSnapshot{
 		mustQuotaSnapshot(t, types.QuotaHostClaude, "seven_day", types.QuotaWindowWeekly, types.Some(60.0), types.Some(reset), t0),
+		mustQuotaSnapshot(t, types.QuotaHostClaude, "five_hour", types.QuotaWindowFiveHour, types.Some(20.0), types.Some(fiveHourReset), t0),
 		mustQuotaSnapshot(t, types.QuotaHostAntigravity, "shared-x", types.QuotaWindowUnclassified, types.None[float64](), types.None[time.Time](), t0),
 	}); err != nil {
 		t.Fatal(err)
@@ -96,8 +98,13 @@ func TestQuotaSnapshotDatasource_SaveLatestKeepsNewestPerBucket(t *testing.T) {
 	}
 	remaining := 55.5
 	resetText := "2026-12-14T00:00:00Z"
+	fiveHourRemaining := 20.0
+	fiveHourResetText := "2026-12-11T05:00:00Z"
+	// Two windows of one host are kept as separate rows; updating the weekly
+	// window never touches the five-hour row.
 	want := []quotaRow{
 		{Host: "antigravity", Bucket: "shared-x", Window: "unclassified", Captured: "2026-12-11T01:00:00Z", Source: "antigravity_statusline"},
+		{Host: "claude", Bucket: "five_hour", Window: "five_hour", Remaining: &fiveHourRemaining, ResetsAt: &fiveHourResetText, Captured: "2026-12-11T01:00:00Z", Source: "claude_statusline"},
 		{Host: "claude", Bucket: "seven_day", Window: "weekly", Remaining: &remaining, ResetsAt: &resetText, Captured: "2026-12-11T01:01:00Z", Source: "claude_statusline"},
 	}
 	if diff := cmp.Diff(want, quotaRows(t, got)); diff != "" {

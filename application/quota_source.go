@@ -29,10 +29,10 @@ type QuotaStatuslineSource interface {
 // caller supplies no deadline.
 const DefaultCodexRateLimitTimeout = 10 * time.Second
 
-// CodexRateLimitReader asks the host-owned Codex app-server for the weekly
-// windows. Authentication stays inside the Codex process.
+// CodexRateLimitReader asks the host-owned Codex app-server for every
+// rate-limit window it reports. Authentication stays inside the Codex process.
 type CodexRateLimitReader interface {
-	ReadWeekly(ctx context.Context) ([]QuotaReading, error)
+	ReadWindows(ctx context.Context) ([]QuotaReading, error)
 }
 
 // QuotaReadError is a body-free failure classification for a host read.
