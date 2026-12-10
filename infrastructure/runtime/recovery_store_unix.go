@@ -4,7 +4,6 @@ package runtime
 
 import (
 	"context"
-	"math"
 
 	domain "github.com/duck8823/traceary/domain/runtime"
 	"golang.org/x/xerrors"
@@ -30,15 +29,9 @@ func (s *ExecutionStore) updateRecovery(ctx context.Context, mutate func(*recove
 		if !changed {
 			return s.metadata.verifyRoot(fd)
 		}
-		if *doc.Revision == math.MaxUint64 {
-			return domain.ErrLimit
-		}
-		*doc.Revision++
-		data, err := encodeRecovery(doc, execution)
-		if err != nil {
-			return err
-		}
-		return s.metadata.writeMetadata(ctx, fd, "recovery.json", data, stamp)
+		return s.metadata.writeRevisioned(ctx, fd, "recovery.json", stamp, doc.Revision, func() ([]byte, error) {
+			return encodeRecovery(doc, execution)
+		})
 	})
 }
 

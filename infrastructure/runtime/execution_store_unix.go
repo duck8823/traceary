@@ -133,15 +133,9 @@ func (s *ExecutionStore) updateLocked(ctx context.Context, mutate func(int, *exe
 		if _, _, err = s.readRecovery(fd, doc); err != nil {
 			return err
 		}
-		*doc.Revision++
-		data, err := json.Marshal(doc)
-		if err != nil {
-			return domain.ErrInvalid
-		}
-		if int64(len(data)) > maxExecutionBytes {
-			return domain.ErrLimit
-		}
-		return s.metadata.writeMetadata(ctx, fd, "execution.json", data, stamp)
+		return s.metadata.writeRevisioned(ctx, fd, "execution.json", stamp, doc.Revision, func() ([]byte, error) {
+			return marshalBounded(doc, maxExecutionBytes)
+		})
 	})
 }
 

@@ -144,14 +144,7 @@ func encodeRecovery(doc recoveryEnvelope, execution executionEnvelope) ([]byte, 
 	if err := validateRecovery(doc, execution); err != nil {
 		return nil, err
 	}
-	data, err := json.Marshal(doc)
-	if err != nil {
-		return nil, domain.ErrInvalid
-	}
-	if len(data) > maxRecoveryMetadataBytes {
-		return nil, domain.ErrLimit
-	}
-	return data, nil
+	return marshalBounded(doc, maxRecoveryMetadataBytes)
 }
 
 // recoveryDocument admits recovery.json version 1.

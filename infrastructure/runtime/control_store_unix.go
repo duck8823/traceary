@@ -4,7 +4,6 @@ package runtime
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	app "github.com/duck8823/traceary/application/runtime"
 	domain "github.com/duck8823/traceary/domain/runtime"
@@ -203,15 +202,9 @@ func (s *ExecutionStore) updateControl(ctx context.Context, selection app.Output
 			}
 			group.Receipts[found] = recordControl(receipt)
 		}
-		*doc.Revision++
-		data, err := json.Marshal(doc)
-		if err != nil {
-			return domain.ErrInvalid
-		}
-		if int64(len(data)) > maxControlMetadataBytes {
-			return domain.ErrLimit
-		}
-		return s.metadata.writeMetadata(ctx, fd, "receipts.json", data, stamp)
+		return s.metadata.writeRevisioned(ctx, fd, "receipts.json", stamp, doc.Revision, func() ([]byte, error) {
+			return marshalBounded(doc, maxControlMetadataBytes)
+		})
 	})
 	if errors.Is(err, ErrCommitUncertain) {
 		return errors.Join(app.ErrControlCommitUncertain, err)
