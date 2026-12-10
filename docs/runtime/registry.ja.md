@@ -28,6 +28,11 @@ registry metadataはinput/stop認可ではなく、spawn/controlのfilesystem ra
 runtime所有者が操作境界を維持する。
 record削除で既存Target値や実行中processを変更しない。
 
+Revalidateは毎回、worktree root・Git common directory・storeのcanonical path、current UID所有、mode、device/inode identityを再検査する。
+process内でmemo化するのは`git rev-parse`の回答（worktree rootとcommon directory）だけで、最長5秒とする。
+memoのkeyはGitが読むon-disk入力のfingerprintである：`.git`のidentityまたはpointer本文、gitdirの`HEAD`・`config`・`config.worktree`・`gitdir`・`commondir`本文、common directory・`objects`・`refs`・`config`。
+これらの入力が変わった場合や想定外のlayoutではGitを再実行するため、移動・削除・置換されたworktreeは引き続き拒否する。
+
 ## 永続化と失敗時の挙動
 
 metadata rootはcomponentごとにsymlinkを辿らずopenする。

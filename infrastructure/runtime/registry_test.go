@@ -22,7 +22,7 @@ import (
 	infra "github.com/duck8823/traceary/infrastructure/runtime"
 )
 
-func fixture(t *testing.T) (string, string, string) {
+func fixture(t testing.TB) (string, string, string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -40,7 +40,7 @@ func fixture(t *testing.T) (string, string, string) {
 	}
 	return root, repo, store
 }
-func git(t *testing.T, dir string, args ...string) {
+func git(t testing.TB, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
 	for _, e := range os.Environ() {
@@ -54,7 +54,7 @@ func git(t *testing.T, dir string, args ...string) {
 		t.Fatalf("git fixture: %v %s", err, output)
 	}
 }
-func service(t *testing.T, root string) (*app.Registry, *infra.RegistryStore) {
+func service(t testing.TB, root string) (*app.Registry, *infra.RegistryStore) {
 	t.Helper()
 	store, err := infra.NewRegistryStore(filepath.Join(root, "metadata"), infra.MaxRegistryBytes)
 	if err != nil {
