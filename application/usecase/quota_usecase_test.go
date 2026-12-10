@@ -1,0 +1,165 @@
+package usecase_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/duck8823/traceary/application"
+	apptypes "github.com/duck8823/traceary/application/types"
+	"github.com/duck8823/traceary/application/usecase"
+	"github.com/duck8823/traceary/domain/model"
+	"github.com/duck8823/traceary/domain/types"
+)
+
+type quotaClock struct{ now time.Time }
+
+func (c *quotaClock) Now() time.Time { return c.now }
+
+type memoryQuotaRepository struct {
+	saved   []model.QuotaSnapshot
+	saveErr error
+}
+
+func (r *memoryQuotaRepository) SaveLatest(_ context.Context, snapshots []model.QuotaSnapshot) error {
+	if r.saveErr != nil {
+		return r.saveErr
+	}
+	r.saved = append(r.saved, snapshots...)
+	return nil
+}
+
+func (r *memoryQuotaRepository) ListLatest(context.Context) ([]model.QuotaSnapshot, error) {
+	return append([]model.QuotaSnapshot(nil), r.saved...), nil
+}
+
+type stubStatuslineSource struct {
+	readings []application.QuotaReading
+	err      error
+}
+
+func (s stubStatuslineSource) Decode(context.Context, io.Reader, time.Time) ([]application.QuotaReading, error) {
+	return s.readings, s.err
+}
+
+type stubCodexReader struct {
+	readings []application.QuotaReading
+	err      error
+}
+
+func (s stubCodexReader) ReadWeekly(context.Context) ([]application.QuotaReading, error) {
+	return s.readings, s.err
+}
+
+func floatPtr(v float64) *float64 { return &v }
+func stringPtr(v string) *string  { return &v }
+
+func TestQuotaUsecase_CaptureAndReportKeepsHostsIndependent(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	clock := &quotaClock{now: start}
+	repo := &memoryQuotaRepository{}
+	reset := start.Add(72 * time.Hour)
+	uc := usecase.NewQuotaUsecase(usecase.QuotaUsecaseDependencies{
+		Statusline: map[types.QuotaHost]application.QuotaStatuslineSource{
+			types.QuotaHostClaude: stubStatuslineSource{readings: []application.QuotaReading{{
+				Bucket: "seven_day", Window: types.QuotaWindowWeekly,
+				RemainingPercent: types.Some(58.8), ResetsAt: types.Some(reset),
+			}}},
+			types.QuotaHostAntigravity: stubStatuslineSource{readings: []application.QuotaReading{
+				{Bucket: "gemini-weekly", Window: types.QuotaWindowWeekly, RemainingPercent: types.Some(93.78)},
+				{Bucket: "shared-pool", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(40.0)},
+			}},
+		},
+		Codex:      stubCodexReader{err: &application.QuotaReadError{Code: application.QuotaReadErrorTimeout}},
+		Repository: repo,
+		Clock:      clock,
+	})
+	ctx := context.Background()
+	if n, err := uc.CaptureStatusline(ctx, types.QuotaHostClaude, strings.NewReader("{}")); err != nil || n != 1 {
+		t.Fatalf("CaptureStatusline(claude) = %d, %v", n, err)
+	}
+	if n, err := uc.CaptureStatusline(ctx, types.QuotaHostAntigravity, strings.NewReader("{}")); err != nil || n != 2 {
+		t.Fatalf("CaptureStatusline(antigravity) = %d, %v", n, err)
+	}
+	_, refreshErr := uc.RefreshCodex(ctx)
+	if application.QuotaReadErrorCode(refreshErr) != application.QuotaReadErrorTimeout {
+		t.Fatalf("RefreshCodex() error = %v", refreshErr)
+	}
+	clock.now = start.Add(time.Minute)
+	report, err := uc.Report(ctx, map[types.QuotaHost]string{types.QuotaHostCodex: application.QuotaReadErrorTimeout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := apptypes.QuotaReport{
+		GeneratedAt:       "2026-12-11T00:01:00Z",
+		StaleAfterSeconds: 21600,
+		Hosts: []apptypes.QuotaHostView{
+			{Host: "claude", Status: "current", Buckets: []apptypes.QuotaBucketRow{{
+				Host: "claude", Bucket: "seven_day", Window: "weekly", Status: "current",
+				RemainingPercent: floatPtr(58.8), ResetsAt: stringPtr("2026-12-14T00:00:00Z"),
+				CapturedAt: "2026-12-11T00:00:00Z", AgeSeconds: 60, Source: "claude_statusline",
+			}}},
+			{Host: "codex", Status: "missing", RefreshError: "timeout", Buckets: []apptypes.QuotaBucketRow{}},
+			{Host: "antigravity", Status: "partial", Buckets: []apptypes.QuotaBucketRow{{
+				Host: "antigravity", Bucket: "gemini-weekly", Window: "weekly", Status: "partial",
+				RemainingPercent: floatPtr(93.78),
+				CapturedAt:       "2026-12-11T00:00:00Z", AgeSeconds: 60, Source: "antigravity_statusline",
+			}}},
+		},
+		Unclassified: []apptypes.QuotaBucketRow{{
+			Host: "antigravity", Bucket: "shared-pool", Window: "unclassified", Status: "partial",
+			RemainingPercent: floatPtr(40),
+			CapturedAt:       "2026-12-11T00:00:00Z", AgeSeconds: 60, Source: "antigravity_statusline",
+		}},
+	}
+	if diff := cmp.Diff(want, report); diff != "" {
+		t.Fatalf("Report() mismatch (-want +got):\n%s", diff)
+	}
+
+	clock.now = reset.Add(time.Second)
+	report, err = uc.Report(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := report.Hosts[0].Buckets[0].Status; got != "stale" {
+		t.Fatalf("claude status after reset = %q, want stale", got)
+	}
+}
+
+func TestQuotaUsecase_CaptureStatuslineFailures(t *testing.T) {
+	t.Parallel()
+	decodeErr := errors.New("decode")
+	tests := []struct {
+		name   string
+		host   types.QuotaHost
+		source application.QuotaStatuslineSource
+		repo   *memoryQuotaRepository
+		want   int
+		fails  bool
+	}{
+		{name: "host without statusline source", host: types.QuotaHostCodex, repo: &memoryQuotaRepository{}, fails: true},
+		{name: "decode error", host: types.QuotaHostClaude, source: stubStatuslineSource{err: decodeErr}, repo: &memoryQuotaRepository{}, fails: true},
+		{name: "no quota yet writes nothing", host: types.QuotaHostClaude, source: stubStatuslineSource{}, repo: &memoryQuotaRepository{saveErr: errors.New("must not save")}},
+		{name: "invalid bucket rejected", host: types.QuotaHostClaude, source: stubStatuslineSource{readings: []application.QuotaReading{{Bucket: "bad bucket", Window: types.QuotaWindowWeekly}}}, repo: &memoryQuotaRepository{}, fails: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			sources := map[types.QuotaHost]application.QuotaStatuslineSource{}
+			if tt.source != nil {
+				sources[tt.host] = tt.source
+			}
+			uc := usecase.NewQuotaUsecase(usecase.QuotaUsecaseDependencies{Statusline: sources, Repository: tt.repo, Clock: &quotaClock{now: time.Unix(1, 0)}})
+			n, err := uc.CaptureStatusline(context.Background(), tt.host, strings.NewReader(""))
+			if tt.fails != (err != nil) || n != tt.want {
+				t.Fatalf("CaptureStatusline() = %d, %v", n, err)
+			}
+		})
+	}
+}
