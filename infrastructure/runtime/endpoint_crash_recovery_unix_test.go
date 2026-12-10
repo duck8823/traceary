@@ -366,6 +366,7 @@ func TestStaleSocketStatRequiresOwnedSingleLinkSocket(t *testing.T) {
 		{name: "foreign owner", stat: unix.Stat_t{Uid: uid + 1, Mode: unix.S_IFSOCK | 0o755, Nlink: 1}, want: false},
 		{name: "regular file", stat: unix.Stat_t{Uid: uid, Mode: unix.S_IFREG | 0o600, Nlink: 1}, want: false},
 		{name: "hard linked socket", stat: unix.Stat_t{Uid: uid, Mode: unix.S_IFSOCK | 0o755, Nlink: 2}, want: false},
+		{name: "setgid bit", stat: unix.Stat_t{Uid: uid, Mode: unix.S_IFSOCK | unix.S_ISGID | 0o755, Nlink: 1}, want: false},
 		{name: "setuid bit", stat: unix.Stat_t{Uid: uid, Mode: unix.S_IFSOCK | unix.S_ISUID | 0o755, Nlink: 1}, want: false},
 		{name: "sticky bit", stat: unix.Stat_t{Uid: uid, Mode: unix.S_IFSOCK | unix.S_ISVTX | 0o755, Nlink: 1}, want: false},
 	}
@@ -375,5 +376,62 @@ func TestStaleSocketStatRequiresOwnedSingleLinkSocket(t *testing.T) {
 				t.Fatalf("staleSocketStat = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// listenUnnarrowedForTest binds an answering socket and widens it the way a crash
+// between bind and chmod would leave it.
+func listenUnnarrowedForTest(t *testing.T, root, name string) {
+	t.Helper()
+	path := filepath.Join(root, name)
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	if err = os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClientRefusesUnnarrowedSocket(t *testing.T) {
+	root := receiptRoot(t)
+	listenUnnarrowedForTest(t, root, "daemon.sock")
+	d, err := NewLocalDaemon(nil, DaemonOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, _, err := d.openRuntime(context.Background(), root, "status")
+	if err == nil {
+		_ = conn.Close()
+		t.Fatal("client connected to a socket that is not 0600")
+	}
+	if !errors.Is(err, app.ErrUnsafeRuntime) {
+		t.Fatal("unnarrowed socket reported as wrong failure", err)
+	}
+}
+
+func TestReceiptNeverMatchesUnnarrowedSocket(t *testing.T) {
+	root := receiptRoot(t)
+	listenUnnarrowedForTest(t, root, "daemon.sock")
+	var st unix.Stat_t
+	if err := unix.Lstat(filepath.Join(root, "daemon.sock"), &st); err != nil {
+		t.Fatal(err)
+	}
+	if endpointRecord("daemon.sock", "management", st).matches(st) {
+		t.Fatal("receipt matched a socket that is not 0600")
+	}
+}
+
+func TestMetadataInventoryAdmitsLeftoverUnnarrowedSocket(t *testing.T) {
+	root := receiptRoot(t)
+	listenUnnarrowedForTest(t, root, "daemon.sock")
+	fd, err := unix.Open(root, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+	if err = auditMetadataInventory(fd); err != nil {
+		t.Fatal("leftover unnarrowed socket made the metadata inventory unreadable", err)
 	}
 }

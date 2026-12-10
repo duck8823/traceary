@@ -49,7 +49,8 @@ func runtimeSocketStat(s unix.Stat_t) bool {
 // staleSocketStat admits a leftover socket for read-only inventory and reclaim.
 // Besides the published 0600 mode it accepts the umask-derived permissions that
 // bind leaves before chmod, so a crash between the two does not make the runtime
-// permanently unstartable. Ownership rests on the current UID, a single link and
+// permanently unstartable (a mode that denies the owner write access still fails
+// the probe and stays refused). Ownership rests on the current UID, a single link and
 // the verified private root, not on the permission bits; reclaim additionally
 // needs the daemon lease and a refused probe. Clients still require 0600.
 func staleSocketStat(s unix.Stat_t) bool {
