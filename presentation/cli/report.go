@@ -82,6 +82,7 @@ func (c *RootCLI) newReportCommand() *cobra.Command {
 	// --json output. The stderr warning in runReport carries the notice.
 	_ = cmd.Flags().MarkHidden("limit")
 	cmd.Flags().BoolVar(&asJSON, "json", false, Localize("emit JSON", "JSON で出力する"))
+	cmd.AddCommand(c.newReportQuotaCommand())
 	return cmd
 }
 

@@ -226,6 +226,16 @@ func run() error {
 	antigravityUsageUsecase := usecase.NewAntigravityUsageCaptureUsecase(
 		filesystem.NewAntigravityUsageSource(), usageObservationDatasource,
 	)
+	resolvedVersion, _, _ := resolveBuildMetadata(version, commit, date, readBuildInfo)
+	quotaUsecase := usecase.NewQuotaUsecase(usecase.QuotaUsecaseDependencies{
+		Statusline: map[types.QuotaHost]application.QuotaStatuslineSource{
+			types.QuotaHostClaude:      filesystem.NewClaudeQuotaSource(),
+			types.QuotaHostAntigravity: filesystem.NewAntigravityQuotaSource(),
+		},
+		Codex:      filesystem.NewCodexAppServerRateLimitReader(resolvedVersion),
+		Repository: sqlite.NewQuotaSnapshotDatasource(db),
+		Clock:      types.SystemClock{},
+	})
 	contextUsecase := usecase.NewContextUsecase(sessionDatasource, eventDatasource, memoryDatasource)
 	storeManagementUsecase := usecase.NewStoreManagementUsecase(storeManagementDatasource)
 	workspaceIdentityUsecase := usecase.NewWorkspaceIdentityUsecase(workspaceIdentityDatasource, workspaceIdentityDatasource, types.SystemClock{})
@@ -270,6 +280,7 @@ func run() error {
 		cli.WithGeminiUsage(geminiUsageUsecase),
 		cli.WithGeminiHeadlessUsage(filesystem.NewGeminiHeadlessUsageStreamFactory()),
 		cli.WithAntigravityUsage(antigravityUsageUsecase),
+		cli.WithQuota(quotaUsecase),
 		cli.WithGrokUsage(grokUsageUsecase),
 		cli.WithGrokHeadlessUsage(filesystem.NewGrokHeadlessUsageStreamFactory()),
 		cli.WithKimiUsage(kimiUsageUsecase),

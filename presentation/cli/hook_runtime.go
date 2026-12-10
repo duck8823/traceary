@@ -78,6 +78,7 @@ func (c *RootCLI) newHookCommand() *cobra.Command {
 	hookCmd.AddCommand(c.newHookPromptCommand())
 	hookCmd.AddCommand(c.newHookTranscriptCommand())
 	hookCmd.AddCommand(c.newHookUsageCommand())
+	hookCmd.AddCommand(c.newHookQuotaCommand())
 	hookCmd.AddCommand(c.newHookAntigravityCommand())
 	hookCmd.AddCommand(c.newHookGrokCommand())
 	hookCmd.AddCommand(c.newHookKimiCommand())
