@@ -168,6 +168,8 @@ do not introduce a competing spool drain without claim/lease design.
 
 ## Host capability matrix and evidence classification
 
+Host/version cells below record what was observed at that time. Since #2516 (2026-12-11), binding selects an observed host contract rather than an exact installed version; see the headless runtime ADR section "Contract-based host binding".
+
 `D` means an official moving documentation source; `N` means an observed native
 binary result; `F` means synthetic/local echo fixture. None of these classes alone certifies
 interactive behavior. Each cell cites the source key below; unknown is deliberate.

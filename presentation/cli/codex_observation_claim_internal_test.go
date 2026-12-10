@@ -53,7 +53,7 @@ func TestCodexObservationClaimsPreservePrimaryIdentityAndSpoolReceipt(t *testing
 			root.hookObservation = hookObservationFixture()
 			root.hookObservation.flags.version = "codex-cli 0.166.0"
 			if mode == "unknown_version" {
-				root.hookObservation.flags.version = "codex-cli 0.166.1"
+				root.hookObservation.flags.version = "codex-cli 1.0.0"
 			}
 			primary := 0
 			err := root.runHookDurably(context.Background(), "prompt", hookInvocationSpec{Command: "prompt", Client: "codex"}, strings.NewReader(payload), func(input io.Reader) error {

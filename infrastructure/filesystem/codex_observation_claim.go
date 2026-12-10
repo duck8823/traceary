@@ -15,7 +15,7 @@ import (
 type codexObservationClaimDecoder struct{}
 
 // NewCodexObservationClaimDecoder creates a pure, bounded format decoder. Its
-// literal version selection is not native qualification or executable proof.
+// contract selection is not native qualification or executable proof.
 func NewCodexObservationClaimDecoder() application.CodexObservationClaimDecoder {
 	return codexObservationClaimDecoder{}
 }
@@ -24,9 +24,13 @@ func (codexObservationClaimDecoder) Decode(ctx context.Context, in application.C
 	if err := ctx.Err(); err != nil {
 		return application.CodexObservationClaims{}, xerrors.Errorf("decode Codex claims: %w", err)
 	}
-	if in.SourceVersion != "codex-cli 0.166.0" {
+	// The version line selects an observed contract family; it is not an
+	// equality pin. Unknown families stay unavailable (fail closed).
+	contract, ok := domain.HostContractFor("codex", in.SourceVersion)
+	if !ok || !contract.Supports(domain.HostCapabilityHookClaims) {
 		return application.CodexObservationClaims{}, nil
 	}
+	fields := contract.ClaimFields()
 	if len(in.Payload) > application.MaxCodexObservationClaimPayloadBytes || !utf8.ValidString(in.Payload) {
 		return application.CodexObservationClaims{}, application.ErrInvalidCodexObservationClaim
 	}
@@ -39,7 +43,7 @@ func (codexObservationClaimDecoder) Decode(ctx context.Context, in application.C
 	if first != json.Delim('{') {
 		return application.CodexObservationClaims{}, application.ErrInvalidCodexObservationClaim
 	}
-	values := make(map[string]string, 4)
+	values := make(map[string]string, len(fields))
 	count := 0
 	for decoder.More() {
 		count++
@@ -55,7 +59,7 @@ func (codexObservationClaimDecoder) Decode(ctx context.Context, in application.C
 			return application.CodexObservationClaims{}, application.ErrInvalidCodexObservationClaim
 		}
 		selected := false
-		for _, name := range []string{"session_id", "thread_id", "turn_id", "hook_event_name"} {
+		for _, name := range fields {
 			if strings.EqualFold(key, name) {
 				if key != name {
 					return application.CodexObservationClaims{}, application.ErrInvalidCodexObservationClaim
@@ -97,7 +101,7 @@ func (codexObservationClaimDecoder) Decode(ctx context.Context, in application.C
 		return application.CodexObservationClaims{}, xerrors.Errorf("decode Codex claims: %w", err)
 	}
 	session := values["session_id"]
-	if session == "" || !codexClaimBoundary(values["hook_event_name"], in.ExpectedBoundary) {
+	if session == "" || !contract.BoundaryEvent(in.ExpectedBoundary, values["hook_event_name"]) {
 		return application.CodexObservationClaims{}, application.ErrInvalidCodexObservationClaim
 	}
 	if legacy, exists := values["thread_id"]; exists && legacy != session {
@@ -109,21 +113,6 @@ func (codexObservationClaimDecoder) Decode(ctx context.Context, in application.C
 		return application.CodexObservationClaims{}, application.ErrInvalidCodexObservationClaim
 	}
 	return application.CodexObservationClaims{SessionID: session, TurnID: values["turn_id"], Available: true}, nil
-}
-
-func codexClaimBoundary(event string, expected domain.ObservationKind) bool {
-	switch expected {
-	case domain.ObservationSessionBoundary:
-		return event == "SessionStart" || event == "SessionEnd"
-	case domain.ObservationPromptBoundary:
-		return event == "UserPromptSubmit"
-	case domain.ObservationToolBoundary:
-		return event == "PreToolUse" || event == "PostToolUse"
-	case domain.ObservationTurnBoundary:
-		return event == "Stop" || event == "Interrupt"
-	default:
-		return false
-	}
 }
 
 func codexClaimToken(ctx context.Context, decoder *json.Decoder) (json.Token, error) {

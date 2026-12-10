@@ -2,6 +2,8 @@
 
 [English](antigravity-1.5.0.md)
 
+**契約ベースのbinding（#2516、2026-12-11）:** `1.5.0`は証跡を取ったreleaseで、provenanceとしてのみ残します。対応可否はこのreleaseとの等価比較ではなく、観測した契約`antigravity-hooks.v1`（version行のfamily、claim field、boundaryの意味、非公開形式の検出）で決めます。同じfamilyの後続releaseも同じ契約に一致し、不一致は`unknown`のままです。詳細は[headless runtime ADR](../adr/2026-11-03-headless-runtime-r0.ja.md)の「契約ベースのhost binding」を参照してください。
+
 **承認済みの delivery 分離（2026-11-05）:** 安全な [実装・証跡 #2476](https://github.com/duck8823/traceary/issues/2476) と [未完了の native 認定 #2496](https://github.com/duck8823/traceary/issues/2496) は別です。実装の merge を native binding・状態・復旧の合格にせず、未認定機能は fail-closed/unknown のままです。
 
 **状態：通常 native の文脈・増分 capture・metadata を実測。実 owner は回収済みですが、復旧は未認定です。** [#2476](https://github.com/duck8823/traceary/issues/2476) を追跡します。

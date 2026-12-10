@@ -268,11 +268,20 @@ type runtimeProfileView struct {
 	Host       string `json:"host"`
 	Executable string `json:"executable"`
 	Version    string `json:"version"`
+	// Contract is the observed host contract selected for Version, or
+	// "unknown" (fail closed). Verified versions are provenance only.
+	Contract                 string   `json:"contract"`
+	ContractVerifiedVersions []string `json:"contract_verified_versions"`
 }
 
 func profileView(p domain.HostProfile) runtimeProfileView {
 	s := p.Snapshot()
-	return runtimeProfileView{s.ID, s.Host, s.Executable, s.Version}
+	view := runtimeProfileView{ID: s.ID, Host: s.Host, Executable: s.Executable, Version: s.Version, Contract: domain.HostContractUnknown, ContractVerifiedVersions: []string{}}
+	if contract, ok := domain.HostContractFor(s.Host, s.Version); ok {
+		view.Contract = contract.ID()
+		view.ContractVerifiedVersions = contract.VerifiedVersions()
+	}
+	return view
 }
 
 type runtimeRunView struct {

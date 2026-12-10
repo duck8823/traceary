@@ -14,13 +14,18 @@ import (
 	domain "github.com/duck8823/traceary/domain/runtime"
 )
 
-const agyMetadataNativeDigest = "e61679b8ba54abae9a56534208e21f65e1dede6e4eb0144dbd64535f42d07724"
+// antigravityMetadataContract reports whether the host/version line matches an
+// observed contract with statusline metadata. Unknown fails closed.
+func antigravityMetadataContract(host, version string) bool {
+	contract, ok := domain.HostContractFor(host, version)
+	return ok && contract.Host() == "antigravity" && contract.Supports(domain.HostCapabilityStatuslineMetadata)
+}
 
 // This static guard qualifies only metadata instrumentation, NOT auth/history,
 // model routing, live state or native recovery. Never rewrite the environment.
 func inspectAntigravityMetadataSource(ctx context.Context, profile domain.HostProfile, environment []string) error {
 	p := profile.Snapshot()
-	if p.Host != "antigravity" || p.Version != "1.5.0" {
+	if !antigravityMetadataContract(p.Host, p.Version) {
 		return domain.ErrUnsupported
 	}
 	seen := make(map[string]struct{}, len(environment))
@@ -56,7 +61,8 @@ func inspectAntigravityMetadataSource(ctx context.Context, profile domain.HostPr
 	if source.Witness != p.ExecutableWitness {
 		return domain.ErrChanged
 	}
-	if source.Digest != agyMetadataNativeDigest {
+	// Native format detection replaces the former single-release digest pin.
+	if !source.Native {
 		return domain.ErrUnsupported
 	}
 	return nil

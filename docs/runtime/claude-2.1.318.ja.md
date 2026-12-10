@@ -2,6 +2,8 @@
 
 [English](claude-2.1.318.md)
 
+**契約ベースのbinding（#2516、2026-12-11）:** `2.1.318 (Claude Code)`は証跡を取ったreleaseで、provenanceとしてのみ残します。対応可否はこのreleaseとの等価比較ではなく、観測した契約`claude-code-hooks.v1`（version行のfamily、claim field、boundaryの意味、非公開形式の検出）で決めます。同じfamilyの後続releaseも同じ契約に一致し、不一致は`unknown`のままです。詳細は[headless runtime ADR](../adr/2026-11-03-headless-runtime-r0.ja.md)の「契約ベースのhost binding」を参照してください。
+
 **認定範囲：完全一致 version の session 相関と管理内復旧。native の live 状態は未対応・unknown です。** [#2475](https://github.com/duck8823/traceary/issues/2475) を追跡し、native-host の親や runtime 復旧 service の完了を意味しない。[本文を含まない証拠](evidence/claude-2.1.318.json) に実測・失敗・未認定を分けて記録する。この fixture で native 現在状態を有効にしません。独立して認定した製品の復旧実装は #2478 で merge 済みです。本 leaf の最終 delivery 状態は PR で追跡します。
 
 ## Source と認証

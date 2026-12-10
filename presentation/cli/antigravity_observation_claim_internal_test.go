@@ -47,7 +47,7 @@ func TestAntigravityOptionalClaimsPreservePrimaryReceiptAndBoundaryRestrictions(
 				c.hookObservation = hookObservationFixture()
 				c.hookObservation.flags.version = "1.5.0"
 				if mode == "unknown_version" {
-					c.hookObservation.flags.version = "1.5.1"
+					c.hookObservation.flags.version = "2.0.0"
 				}
 				err := c.runHookDurably(context.Background(), "AGY native claim fixture", hookInvocationSpec{Command: "antigravity", Action: action, Client: "antigravity"}, strings.NewReader(payload), func(input io.Reader) error {
 					primary++

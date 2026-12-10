@@ -345,7 +345,8 @@ past its total optional budget. Global and per-run native hooks must compose
 without replacing user handlers; untested composition is unknown. No global
 config overwrite or host trust/auth changes are authorized.
 
-Adapters are exact-host-version contracts. A launch descriptor is a correlation
+Adapters are observed-contract bindings (see "Contract-based host binding" below),
+not exact-version pins. A launch descriptor is a correlation
 hint; accept live observations only when the adapter can verify independent
 native session/turn/generation evidence. Env propagation, callback arrival time,
 PID parentage and matching cwd alone are insufficient. Ambiguous causality is
@@ -361,6 +362,48 @@ limit. Muse native testing and capture additions remain deferred; Gemini/Kimi
 are outside initial native certification. Unsupported states do not block IPC/PTY
 foundation work or become certified by a synthetic fixture. No hidden engine or
 billing fallback is allowed after host authentication failure.
+
+### Contract-based host binding (#2516)
+
+Decision (2026-12-11): host support is selected by the **observed contract**, not
+by equality with one verified release. The earlier adapters compared the
+registered version line with `2.1.318 (Claude Code)`, `codex-cli 0.166.0` and
+`1.5.0`, and pinned single-release native artifact digests. Claude Code ships
+almost daily, so every installed host (Claude 2.1.341, Codex 0.175.0,
+Antigravity 1.5.28 on 2026-12-11) failed closed and each release needed a code
+change.
+
+- `domain/runtime` `HostContract` is data: contract ID, version-line format
+  (prefix/suffix), family window (same major, at or after the first evidenced
+  release), exact claim field names, boundary event semantics per observation
+  kind, product marker and capabilities (`hook_claims`, `managed_recovery`,
+  `statusline_metadata`). Grok and Muse have no contract and stay `unknown`.
+- Hook claim decoders read the field names and boundary semantics from the
+  contract. A missing, renamed, aliased or retyped field, or an event outside
+  the expected boundary, yields no claim. It is never a false success.
+- Recovery and statusline metadata that read host-private formats are gated by
+  **format detection**: each Claude `user`, `assistant` and `system` history
+  row must carry a bare version in a contract family with `managed_recovery`, and the Antigravity statusline must
+  carry the contract product and a family version. Rows from an upgraded host
+  in the same family remain readable.
+- Native artifact digests become native executable format detection (Mach-O or
+  ELF header, read without executing). On the direct-native path the header is
+  read in the same pass as the registered executable witness; on the operator
+  wrapper path the resolved native artifact is not yet bound to a witness or
+  version (follow-up #2531). The fixed operator wrapper digests (`claude-print-wif` entry,
+  router, verifier) remain integrity checks of that wrapper, not host pins.
+- Verified versions stay in `docs/runtime/evidence/` and in the contract as
+  provenance only. `traceary runtime profile list` reports `version`,
+  `contract` (`unknown` when unmatched) and `contract_verified_versions`.
+- Fixtures under `infrastructure/filesystem/testdata/host_contracts/` cover the
+  evidenced and the installed version of each first-class host. Fixtures for
+  installed versions are built from the documented hook schema and still need
+  live payload confirmation. They are not native qualification evidence.
+
+Rollback: revert the change. The evidence files and stored registry are
+unchanged, so earlier exact pins come back without migration. A host whose
+contract really changes gets a new contract entry with fresh evidence, never a
+widened match.
 
 ## Registry, history and maintenance
 

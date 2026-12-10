@@ -290,7 +290,7 @@ historyは既存CLI pipelineが保存する。
 global/per-run native hookはユーザーhandlerを置換せず合成し、未検証の合成はunknownとする。
 global設定上書きやhost trust/auth変更は許可しない。
 
-adapterはhostと正確なversion単位とする。
+adapterは正確なversion pinではなく観測した契約に束縛する（後述「契約ベースのhost binding」）。
 launch descriptorは相関hintで、adapterが独立したnative session/turn/generation証拠を検証できる場合のみlive観測を受け入れる。
 env伝播、callback受信時刻、PID親子関係、cwd一致だけでは足りない。
 受信直後でも因果関係が曖昧ならunknownとする。
@@ -305,6 +305,22 @@ Codex/Claude Code/Antigravity/Grokは#2468配下のhost別leafで独立認定す
 Muse native検証・capture追加は保留し、Gemini/Kimiも初期認定対象外とする。
 未対応状態はIPC/PTY基盤を止めず、合成fixtureで認定済みにしない。
 host auth失敗後にengineや課金経路を暗黙変更しない。
+
+### 契約ベースのhost binding（#2516）
+
+判断（2026-12-11）: hostの対応可否は、検証済みの1 releaseとの等価比較ではなく**観測した契約**で決める。
+従来のadapterは登録version行を`2.1.318 (Claude Code)`、`codex-cli 0.166.0`、`1.5.0`と比較し、単一releaseのnative artifact digestも固定していた。
+Claude Codeはほぼ毎日releaseされるため、2026-12-11時点の導入済みhost（Claude 2.1.341、Codex 0.175.0、Antigravity 1.5.28）はすべてfail closedになり、releaseごとにコード変更が必要だった。
+
+- `domain/runtime`の`HostContract`はdataである。契約ID、version行の形式（prefix/suffix）、family範囲（同じmajorかつ最初に証跡を取ったrelease以降）、claim fieldの正確な名前、観測種別ごとのboundary event意味、product marker、capability（`hook_claims`、`managed_recovery`、`statusline_metadata`）を持つ。GrokとMuseには契約がなく`unknown`のままとする。
+- hook claim decoderはfield名とboundary意味を契約から読む。fieldの欠落・改名・alias・型変更、または期待boundary外のeventではclaimを返さない。誤った成功にはしない。
+- host固有の非公開形式を読むrecoveryとstatusline metadataは**形式検出**で制御する。Claude historyの`user`・`assistant`・`system`行は`managed_recovery`を持つ契約familyの素のversionを持つ必要があり、Antigravity statuslineは契約のproductとfamily内versionを持つ必要がある。同じfamily内で更新されたhostの行は引き続き読める。
+- native artifact digestは、native実行形式検出（Mach-OまたはELF header、実行せずに読む）に置き換える。direct-native経路ではheaderを登録executable witnessと同じ読み取りで得る。operator wrapper経路で解決したnative artifactは、まだwitnessにもversionにも束縛していない（follow-up #2531）。固定operator wrapperのdigest（`claude-print-wif`のentry、router、verifier）はwrapperの完全性確認として残し、host pinとしては扱わない。
+- 検証済みversionは`docs/runtime/evidence/`と契約内のprovenanceとしてのみ残す。`traceary runtime profile list`は`version`、`contract`（不一致時は`unknown`）、`contract_verified_versions`を表示する。
+- `infrastructure/filesystem/testdata/host_contracts/`のfixtureは、各first-class hostについて証跡versionと導入済みversionを扱う。導入済みversionのfixtureは公開hook schemaから作成しており、live payloadでの確認が残っている。native認定の証跡ではない。
+
+Rollback: この変更をrevertする。証跡fileと保存済みregistryは変わらないため、移行なしで従来のexact pinに戻る。
+契約が実際に変わったhostには新しい証跡付きの新しい契約entryを追加し、既存の一致範囲を広げない。
 
 ## Registry、history、maintenance
 

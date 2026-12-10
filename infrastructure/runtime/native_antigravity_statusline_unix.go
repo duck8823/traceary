@@ -52,7 +52,10 @@ func decodeAntigravityStatusline(data []byte) (antigravityStatuslineSnapshot, er
 	if err != nil {
 		return empty, err
 	}
-	if version != "1.5.0" || product != "antigravity" {
+	// Payload version/product are format detection against the observed
+	// statusline contract, not an equality pin on one verified release.
+	contract, ok := domain.HostContractForBareVersion("antigravity", version)
+	if !ok || !contract.Supports(domain.HostCapabilityStatuslineMetadata) || product != contract.Product() {
 		return empty, domain.ErrUnsupported
 	}
 	var ids [2]string

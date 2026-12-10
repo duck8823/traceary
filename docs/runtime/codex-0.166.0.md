@@ -2,6 +2,8 @@
 
 [日本語](codex-0.166.0.ja.md)
 
+**Contract-based binding (#2516, 2026-12-11):** `codex-cli 0.166.0` is the evidenced release and is kept as provenance only. Support is selected by the observed contract `codex-cli-hooks.v1` (version-line family, claim fields, boundary semantics and private-format detection), not by equality with this release. A later release in the same family matches the same contract. A mismatch stays `unknown`. See the [headless runtime ADR](../adr/2026-11-03-headless-runtime-r0.md#contract-based-host-binding-2516).
+
 **Approved delivery split (2026-11-05):** Safe [implementation/evidence #2474](https://github.com/duck8823/traceary/issues/2474) may integrate separately from [unfinished native qualification #2495](https://github.com/duck8823/traceary/issues/2495). Implementation merge is not native binding/state/recovery certification; unqualified functionality stays fail-closed/unknown.
 
 **Status: optional decoder implemented; ordinary native TUI completed-context resume passed. Command-hook / managed-PTY recovery qualification remains incomplete.** This page tracks [#2474](https://github.com/duck8823/traceary/issues/2474), a child of native qualification #2468. Safe runtime recovery remains #2478.

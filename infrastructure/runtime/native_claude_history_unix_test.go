@@ -26,7 +26,7 @@ func nativeHistoryFixture(t *testing.T) (nativeStartEvent, []byte) {
 	plan.Namespace = namespace
 	event := nativeStartEvent{Plan: plan, TranscriptPath: filepath.Join(namespace, "project", plan.SessionID+".jsonl")}
 	message := map[string]any{"model": "claude-opus-5-5", "content": []any{map[string]any{"type": "text", "text": "synthetic private body"}}}
-	row := map[string]any{"type": "assistant", "sessionId": plan.SessionID, "cwd": plan.CWD, "version": claudeRecoveryVersion, "message": message}
+	row := map[string]any{"type": "assistant", "sessionId": plan.SessionID, "cwd": plan.CWD, "version": "2.1.318", "message": message}
 	data, err := json.Marshal(row)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,11 @@ func TestClaudeRecoveryHistoryRejectsAmbiguousOrChangedMetadata(t *testing.T) {
 	for _, tc := range []struct{ name, old, new string }{
 		{"session", "12345678-1234-4234-8234-123456789abc", "12345678-1234-4234-8234-123456789def"},
 		{"cwd", "/project", "/other"},
-		{"version", "2.1.318", "2.1.319"},
+		{"version outside contract family", "2.1.318", "3.0.0"},
+		{"version older than evidence", "2.1.318", "2.1.317"},
+		{"decorated version", "\"2.1.318\"", "\"2.1.318 (Claude Code)\""},
+		{"version type changed", "\"2.1.318\"", "2"},
+		{"decorated version", "\"2.1.318\"", "\"2.1.318 (Claude Code)\""},
 		{"model", "claude-opus-5-5", "foreign-model"},
 		{"null model", "\"model\":\"claude-opus-5-5\"", "\"model\":null"},
 		{"duplicate session", "\"sessionId\":", "\"sessionId\":\"foreign\",\"sessionId\":"},
@@ -180,5 +184,28 @@ func TestClaudeRecoveryHistoryIsBoundedAndRequiresRecordedAssistantModel(t *test
 	model, err = parseClaudeRecoveryHistory(context.Background(), bytes.NewReader(append(data, synthetic...)), event.Plan)
 	if err != nil || model != "claude-opus-5-5" {
 		t.Fatalf("native local synthetic message replaced actual model: %q %v", model, err)
+	}
+}
+
+// Recovery is gated by history format detection, not one pinned release: rows
+// written by the evidenced and the installed release of one family both parse.
+func TestClaudeRecoveryHistoryDetectsFormatAcrossContractVersions(t *testing.T) {
+	event, data := nativeHistoryFixture(t)
+	for _, tc := range []struct{ name, version string }{
+		{"evidenced release", "2.1.318"},
+		{"installed release", "2.1.341"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := bytes.Replace(data, []byte("\"2.1.318\""), []byte("\""+tc.version+"\""), 1)
+			model, err := parseClaudeRecoveryHistory(context.Background(), bytes.NewReader(changed), event.Plan)
+			if err != nil || model != "claude-opus-5-5" {
+				t.Fatalf("model=%q err=%v", model, err)
+			}
+		})
+	}
+	upgraded := bytes.Replace(data, []byte("\"2.1.318\""), []byte("\"2.1.341\""), 1)
+	model, err := parseClaudeRecoveryHistory(context.Background(), bytes.NewReader(append(append([]byte{}, data...), upgraded...)), event.Plan)
+	if err != nil || model != "claude-opus-5-5" {
+		t.Fatalf("same-family upgrade rows rejected: %q %v", model, err)
 	}
 }

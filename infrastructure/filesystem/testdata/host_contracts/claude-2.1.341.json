@@ -1,0 +1,105 @@
+{
+  "host": "claude",
+  "version": "2.1.341 (Claude Code)",
+  "provenance": "documented schema: https://code.claude.com/docs/en/hooks common and event fields; installed --version observed 2026-12-11; needs live payload confirmation",
+  "cases": [
+    {
+      "boundary": "session_boundary",
+      "payload": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "/synthetic/t.jsonl",
+        "cwd": "/synthetic",
+        "hook_event_name": "SessionStart",
+        "source": "startup",
+        "model": "claude-synthetic",
+        "agent_id": "a",
+        "agent_type": "Explore"
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": ""
+    },
+    {
+      "boundary": "session_boundary",
+      "payload": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "/synthetic/t.jsonl",
+        "cwd": "/synthetic",
+        "hook_event_name": "SessionEnd",
+        "reason": "other",
+        "agent_id": "a",
+        "agent_type": "Explore"
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": ""
+    },
+    {
+      "boundary": "prompt_boundary",
+      "payload": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "/synthetic/t.jsonl",
+        "cwd": "/synthetic",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt_id": "p",
+        "permission_mode": "default",
+        "prompt": "SYNTHETIC",
+        "agent_id": "a",
+        "agent_type": "Explore"
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": ""
+    },
+    {
+      "boundary": "tool_boundary",
+      "payload": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "/synthetic/t.jsonl",
+        "cwd": "/synthetic",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Read",
+        "tool_input": {
+          "session_id": "foreign"
+        },
+        "tool_use_id": "t",
+        "agent_id": "a",
+        "agent_type": "Explore"
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": ""
+    },
+    {
+      "boundary": "tool_boundary",
+      "payload": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "/synthetic/t.jsonl",
+        "cwd": "/synthetic",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Read",
+        "tool_input": {},
+        "tool_response": {},
+        "tool_use_id": "t",
+        "agent_id": "a",
+        "agent_type": "Explore"
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": ""
+    },
+    {
+      "boundary": "turn_boundary",
+      "payload": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "/synthetic/t.jsonl",
+        "cwd": "/synthetic",
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "last_assistant_message": "SYNTHETIC",
+        "effort": {
+          "level": "high"
+        },
+        "agent_id": "a",
+        "agent_type": "Explore"
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": ""
+    }
+  ]
+}

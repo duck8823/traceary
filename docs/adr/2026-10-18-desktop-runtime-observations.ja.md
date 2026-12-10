@@ -148,6 +148,8 @@ daemon は idle、upgrade、compaction をまたいで shared store lease を保
 
 ## ホスト対応表と証拠の区分
 
+以下のhost/version欄はその時点の観測を記録したものです。#2516（2026-12-11）以降、bindingは導入済みversionの完全一致ではなく観測したhost契約で選択します。headless runtime ADRの「契約ベースのhost binding」を参照してください。
+
 D は公式の可変な文書、N は native binary の観測、F は local echo/合成 fixture を表す。
 いずれも、それだけで対話実行が認定済みという意味ではない。
 各セルの出典番号は末尾に示す。
