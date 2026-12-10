@@ -22,6 +22,7 @@ import (
 	infra "github.com/duck8823/traceary/infrastructure/runtime"
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
+	"golang.org/x/xerrors"
 )
 
 // TestMain is the explicitly selected fixture executable, not a real AI CLI.
@@ -30,9 +31,9 @@ func TestMain(m *testing.M) {
 		if len(os.Args) == 2 && os.Args[1] == "--fixture-scope-descendant" {
 			role := os.Getenv("FIXTURE_DESC_ROLE")
 			base := os.Getenv("FIXTURE_RESULT")
-			_ = os.WriteFile(base+"."+role+".ready", []byte("ready"), 0600)
+			_ = publishFixtureFile(base+"."+role+".ready", []byte("ready"))
 			time.Sleep(1500 * time.Millisecond)
-			_ = os.WriteFile(base+"."+role+".survived", []byte("survived"), 0600)
+			_ = publishFixtureFile(base+"."+role+".survived", []byte("survived"))
 			os.Exit(0)
 		}
 		if len(os.Args) == 2 && os.Args[1] == "--fixture-hold-pty" {
@@ -42,7 +43,7 @@ func TestMain(m *testing.M) {
 
 		if len(os.Args) == 2 && os.Args[1] == "--version" {
 			if path := os.Getenv("FIXTURE_VERSION_ENV_RESULT"); path != "" {
-				_ = os.WriteFile(path, []byte(os.Getenv("TRACEARY_RUNTIME_DIR")), 0600)
+				_ = publishFixtureFile(path, []byte(os.Getenv("TRACEARY_RUNTIME_DIR")))
 			}
 			if delay, err := time.ParseDuration(os.Getenv("FIXTURE_VERSION_DELAY")); err == nil && delay > 0 && delay < 2*time.Second {
 				time.Sleep(delay)
@@ -67,14 +68,14 @@ func TestMain(m *testing.M) {
 			CWD, Store, Run, Generation, Epoch, GitOverride, RuntimeRoot string
 		}{term.IsTerminal(0) && term.IsTerminal(1) && term.IsTerminal(2), err == nil, unix.Getpgrp() == os.Getpid(), cwd, os.Getenv("TRACEARY_DB_PATH"), os.Getenv("TRACEARY_RUNTIME_RUN_ID"), os.Getenv("TRACEARY_RUNTIME_GENERATION"), os.Getenv("TRACEARY_RUNTIME_EPOCH"), os.Getenv("GIT_DIR"), os.Getenv("TRACEARY_RUNTIME_DIR")}
 		data, _ := json.Marshal(result)
-		if os.WriteFile(os.Getenv("FIXTURE_RESULT"), data, 0600) != nil {
+		if publishFixtureFile(os.Getenv("FIXTURE_RESULT"), data) != nil {
 			os.Exit(90)
 		}
 		if os.Getenv("FIXTURE_OUTPUT_MODE") == "maintenance" {
 			if _, e := io.WriteString(os.Stdout, "BEFORE\n"); e != nil {
 				os.Exit(91)
 			}
-			if os.WriteFile(os.Getenv("FIXTURE_RESULT")+".maintenance-ready", []byte("ready"), 0600) != nil {
+			if publishFixtureFile(os.Getenv("FIXTURE_RESULT")+".maintenance-ready", []byte("ready")) != nil {
 				os.Exit(90)
 			}
 			deadline := time.Now().Add(45 * time.Second)
@@ -94,7 +95,7 @@ func TestMain(m *testing.M) {
 		}
 		if os.Getenv("FIXTURE_OUTPUT_MODE") == "ignore_hup" {
 			signal.Ignore(syscall.SIGHUP)
-			_ = os.WriteFile(os.Getenv("FIXTURE_RESULT")+".ready", []byte("ready"), 0600)
+			_ = publishFixtureFile(os.Getenv("FIXTURE_RESULT")+".ready", []byte("ready"))
 			time.Sleep(15 * time.Second)
 			os.Exit(92)
 		}
@@ -126,7 +127,7 @@ func TestMain(m *testing.M) {
 					time.Sleep(time.Millisecond)
 				}
 			}
-			_ = os.WriteFile(os.Getenv("FIXTURE_RESULT")+".ready", []byte("ready"), 0600)
+			_ = publishFixtureFile(os.Getenv("FIXTURE_RESULT")+".ready", []byte("ready"))
 			time.Sleep(15 * time.Second)
 			os.Exit(92)
 		}
@@ -134,12 +135,12 @@ func TestMain(m *testing.M) {
 			if _, e := term.MakeRaw(0); e != nil {
 				os.Exit(97)
 			}
-			_ = os.WriteFile(os.Getenv("FIXTURE_RESULT")+".ready", []byte("ready"), 0600)
+			_ = publishFixtureFile(os.Getenv("FIXTURE_RESULT")+".ready", []byte("ready"))
 			input := make([]byte, 5)
 			if _, e := io.ReadFull(os.Stdin, input); e != nil {
 				os.Exit(98)
 			}
-			if os.WriteFile(os.Getenv("FIXTURE_RESULT")+".input", input, 0600) != nil {
+			if publishFixtureFile(os.Getenv("FIXTURE_RESULT")+".input", input) != nil {
 				os.Exit(99)
 			}
 			marker := make([]byte, 1)
@@ -151,7 +152,7 @@ func TestMain(m *testing.M) {
 				os.Exit(99)
 			}
 			geometry, _ := json.Marshal([]uint16{size.Row, size.Col})
-			_ = os.WriteFile(os.Getenv("FIXTURE_RESULT")+".geometry", geometry, 0600)
+			_ = publishFixtureFile(os.Getenv("FIXTURE_RESULT")+".geometry", geometry)
 			time.Sleep(15 * time.Second)
 			os.Exit(92)
 		}
@@ -188,7 +189,7 @@ func TestMain(m *testing.M) {
 		if _, err = os.Stdout.Write(bytes.Repeat([]byte("x"), 2*1024*1024)); err != nil {
 			os.Exit(91)
 		}
-		_ = os.WriteFile(os.Getenv("FIXTURE_RESULT")+".output-ready", []byte("ready"), 0600)
+		_ = publishFixtureFile(os.Getenv("FIXTURE_RESULT")+".output-ready", []byte("ready"))
 		if release := os.Getenv("FIXTURE_RELEASE"); release != "" {
 			deadline := time.Now().Add(15 * time.Second)
 			for {
@@ -713,4 +714,18 @@ func TestPTYControlChangedExecutableWitnessRefusesBeforeEffect(t *testing.T) {
 		t.Fatal("refused executable witness lost master")
 	}
 
+}
+
+// publishFixtureFile writes the fixture result under a temporary name and renames
+// it into place, so a polling test either sees no file or the complete contents,
+// never a partially written one.
+func publishFixtureFile(path string, data []byte) error {
+	temp := path + ".tmp"
+	if err := os.WriteFile(temp, data, 0600); err != nil {
+		return xerrors.Errorf("write fixture file: %w", err)
+	}
+	if err := os.Rename(temp, path); err != nil {
+		return xerrors.Errorf("publish fixture file: %w", err)
+	}
+	return nil
 }
