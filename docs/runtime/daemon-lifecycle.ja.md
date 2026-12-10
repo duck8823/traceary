@@ -53,7 +53,7 @@ history は既存 private metadata だけを開きます。daemon の起動、co
 
 ## crash/restart と endpoint 所有権
 
-`endpoints.json` は固定 2 socket だけの owner-private・versioned な receipt で、最大 4 KiB です。両 endpoint を組として mutation 前に検証し、再 bind と durable receipt publication を lifecycle epoch の記録・readiness より先に完了します。reclaim には実際の daemon 排他 lease、同じ物理 private root、現在 UID・`0600`・単一 link の socket、期限付き Unix dial の `ECONNREFUSED`、unlink 直前の root/lease/stat 再検証が必要です。接続成功は active/busy であり cleanup 許可ではありません。稼働中 daemon は lease を保持しているため probe より前に拒否されます。bind 後・receipt publication 前の crash では、receipt に記述されない（または古い receipt しかない）socket が残りますが、同じ lease/stat/probe の証明で reclaim するため、手動削除なしで次回起動が回復します。receipt の破損・未知 version、foreign file、symlink、不正 mode、その他の probe error では socket や lifecycle history を変更せず拒否します。
+`endpoints.json` は固定 2 socket だけの owner-private・versioned な receipt で、最大 4 KiB です。両 endpoint を組として mutation 前に検証し、再 bind と durable receipt publication を lifecycle epoch の記録・readiness より先に完了します。reclaim には実際の daemon 排他 lease、同じ物理 private root、現在 UID・単一 link の socket（`0600`、または bind と `chmod` の間の crash で残る umask 由来の権限）、期限付き Unix dial の `ECONNREFUSED`、unlink 直前の root/lease/stat 再検証が必要です。接続成功は active/busy であり cleanup 許可ではありません。稼働中 daemon は lease を保持しているため probe より前に拒否されます。socket 作成から receipt publication までのどの時点の crash でも（新しい socket を `0600` に絞る前を含む）、receipt に記述されない（または古い receipt しかない）socket が残りますが、同じ lease/stat/probe の証明で reclaim するため、手動削除なしで次回起動が回復します。client は引き続き `0600` の socket にだけ接続し、process の umask は変更しません。receipt の破損・未知 version、foreign file、symlink、setuid/setgid/sticky bit、追加の hard link、その他の probe error では socket や lifecycle history を変更せず拒否します。
 
 復旧するのは所有権を確認できた socket path だけです。旧 child の kill/adoption や session resume 許可は行いません。receipt は共有 private metadata 128 MiB 予算に含め、publication 失敗時は ready daemon を公開しません。悪意ある同一 UID との競合に対する完全分離は主張しません。
 
@@ -87,7 +87,7 @@ status は通知を消費しません。attempt は notice と現在 owner の m
 
 ## 残る検証
 
-実 CLI の shutdown/cancel/history、有限 agent fixture による crash/restart、read-only native power API 参照、合成した causal queue/wake test は実装検証であり、実 AI/native-session や物理 macOS sleep/wake の認定ではありません。endpoint receipt publication 前の crash を含め、daemon は crash 後に再起動できますが、foreign・unsafe・応答する socket は変更しません。許可済み環境での物理 macOS sleep/wake、host 固有 binding/reduction、更新延期・通知、正確な opt-in host descriptor、認定用の最終独立 review/native/full CI/wave gate は後続認定で引き続き必須です。実装統合にも独立 review・fresh CI/security・実装限定 wave を要求します。これらの command は host の login settings、launchd job、workstation sleep、配布を変更しません。
+実 CLI の shutdown/cancel/history、有限 agent fixture による crash/restart、read-only native power API 参照、合成した causal queue/wake test は実装検証であり、実 AI/native-session や物理 macOS sleep/wake の認定ではありません。socket の bind と `chmod` の間や endpoint receipt publication 前の crash を含め、daemon は crash 後に再起動できますが、foreign・unsafe・応答する socket は変更しません。許可済み環境での物理 macOS sleep/wake、host 固有 binding/reduction、更新延期・通知、正確な opt-in host descriptor、認定用の最終独立 review/native/full CI/wave gate は後続認定で引き続き必須です。実装統合にも独立 review・fresh CI/security・実装限定 wave を要求します。これらの command は host の login settings、launchd job、workstation sleep、配布を変更しません。
 
 ## ログイン時自動起動のローカル設定（インストールなし）
 

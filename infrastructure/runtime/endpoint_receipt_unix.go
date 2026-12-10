@@ -99,7 +99,8 @@ func (s *daemonServer) readEndpointReceipt(fd int) (*endpointReceipt, *unix.Stat
 
 // preflightEndpoints performs pairwise READ-ONLY checks before any unlink,
 // RuntimeFactory/epoch mutation or binding. A socket is admitted as stale only when it
-// is an owned private socket (uid, type, 0600, single link), this lifetime holds
+// is an owned private socket (uid, type, single link; 0600 or the umask-derived mode
+// left by a crash between bind and chmod), this lifetime holds
 // daemon.lock and a connect probe is refused. The receipt narrows nothing further:
 // a daemon killed after binding but before publishing endpoints.json leaves sockets
 // that no receipt (or only an older receipt) describes, and those must not block
@@ -132,7 +133,7 @@ func (s *daemonServer) preflightEndpoints(ctx context.Context) error {
 		if errors.Is(err, unix.ENOENT) {
 			continue
 		}
-		if err != nil || !runtimeSocketStat(current) {
+		if err != nil || !staleSocketStat(current) {
 			return app.ErrUnsafeRuntime
 		}
 		if s.previousEndpoints == nil || !s.previousEndpoints.Endpoints[i].matches(current) {
@@ -164,14 +165,14 @@ func (s *daemonServer) proveRefusedEndpoint(parent context.Context, name string,
 		return app.ErrUnsafeRuntime
 	}
 	var current unix.Stat_t
-	if !s.leaseCurrent() || verifyRuntimeRoot(s.root, s.witness, s.rootFD) != nil || unix.Fstatat(s.rootFD, name, &current, unix.AT_SYMLINK_NOFOLLOW) != nil || !sameSocket(current, expected) {
+	if !s.leaseCurrent() || verifyRuntimeRoot(s.root, s.witness, s.rootFD) != nil || unix.Fstatat(s.rootFD, name, &current, unix.AT_SYMLINK_NOFOLLOW) != nil || !sameStaleSocket(current, expected) {
 		return app.ErrUnsafeRuntime
 	}
 	return nil
 }
 func (s *daemonServer) reclaimEndpoint(ctx context.Context, name string, current unix.Stat_t) error {
 	expected, ok := s.staleEndpoints[name]
-	if !ok || !sameSocket(current, expected) {
+	if !ok || !sameStaleSocket(current, expected) {
 		return app.ErrRuntimeBusy
 	}
 	// Reprobe and revalidate immediately before unlink; no saved PID is consulted.

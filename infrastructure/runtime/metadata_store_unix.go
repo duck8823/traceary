@@ -235,7 +235,7 @@ func auditMetadataInventory(fd int) error {
 			return domain.ErrUnsafe
 		}
 		if name == "daemon.sock" || name == "observations.sock" {
-			if !runtimeSocketStat(stamp) {
+			if !staleSocketStat(stamp) {
 				return domain.ErrUnsafe
 			}
 		} else if !privateRegular(stamp) {

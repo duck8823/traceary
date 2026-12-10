@@ -45,6 +45,19 @@ func validRuntimeRoot(root string) bool {
 func runtimeSocketStat(s unix.Stat_t) bool {
 	return s.Uid == uint32(os.Geteuid()) && s.Mode&unix.S_IFMT == unix.S_IFSOCK && s.Mode&0777 == 0600 && s.Nlink == 1
 }
+
+// staleSocketStat admits a leftover socket for read-only inventory and reclaim.
+// Besides the published 0600 mode it accepts the umask-derived permissions that
+// bind leaves before chmod, so a crash between the two does not make the runtime
+// permanently unstartable. Ownership rests on the current UID, a single link and
+// the verified private root, not on the permission bits; reclaim additionally
+// needs the daemon lease and a refused probe. Clients still require 0600.
+func staleSocketStat(s unix.Stat_t) bool {
+	return s.Uid == uint32(os.Geteuid()) && s.Mode&unix.S_IFMT == unix.S_IFSOCK && s.Mode&^(unix.S_IFMT|0777) == 0 && s.Nlink == 1
+}
+func sameStaleSocket(a, b unix.Stat_t) bool {
+	return staleSocketStat(a) && staleSocketStat(b) && sameSocketIdentity(a, b)
+}
 func sameSocket(a, b unix.Stat_t) bool {
 	return runtimeSocketStat(a) && runtimeSocketStat(b) && sameSocketIdentity(a, b)
 }
@@ -171,6 +184,10 @@ func (d *LocalDaemon) Serve(ctx context.Context, root string) error {
 // both endpoints and publishing endpoints.json. It is always nil outside tests.
 var beforeEndpointPublication func()
 
+// betweenSocketBindAndChmod is a fault-injection seam for the window in which a
+// freshly bound socket still has its umask-derived mode. Nil in production.
+var betweenSocketBindAndChmod func(name string)
+
 func prepareDaemon(parent context.Context, d *LocalDaemon, root string) (*daemonServer, error) {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	s := &daemonServer{daemon: d, ctx: ctx, cancel: cancel, root: root, rootFD: -1, leaseFD: -1, connections: make(map[*net.UnixConn]struct{}), failure: make(chan error, 1), notify: make(chan struct{}, 1), workerDone: make(chan struct{})}
@@ -276,7 +293,7 @@ func (s *daemonServer) listen(ctx context.Context, name, role string, limit int)
 	var existing unix.Stat_t
 	err := unix.Fstatat(s.rootFD, name, &existing, unix.AT_SYMLINK_NOFOLLOW)
 	if err == nil {
-		if !runtimeSocketStat(existing) {
+		if !staleSocketStat(existing) {
 			return nil, app.ErrUnsafeRuntime
 		}
 		if err = s.reclaimEndpoint(ctx, name, existing); err != nil {
@@ -295,6 +312,9 @@ func (s *daemonServer) listen(ctx context.Context, name, role string, limit int)
 		return nil, app.ErrDaemonUnavailable
 	}
 	listener.SetUnlinkOnClose(false)
+	if betweenSocketBindAndChmod != nil {
+		betweenSocketBindAndChmod(name)
+	}
 	endpoint := &daemonSocket{name: name, role: role, listener: listener, slots: make(chan struct{}, limit)}
 	// Only a successfully observed socket in the pinned directory becomes owned.
 	if unix.Fstatat(s.rootFD, name, &endpoint.stamp, unix.AT_SYMLINK_NOFOLLOW) != nil || endpoint.stamp.Mode&unix.S_IFMT != unix.S_IFSOCK || endpoint.stamp.Uid != uint32(os.Geteuid()) {
