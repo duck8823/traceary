@@ -60,7 +60,7 @@ tee >(traceary hook antigravity statusline >/dev/null 2>&1) |
 
 この設定は任意であり、`traceary hooks install` は変更しません。
 
-Traceary は `idle` payload だけを受け入れ、`total_input_tokens` と `total_output_tokens` を conversation / model source の最新 immutable snapshot として保存します。古い snapshot は加算せず、後続 snapshot で置き換えます。`current_usage`、cache counter、quota、email、account field、cost は無視します。週次クォータは、別の opt-in コマンド `traceary hook quota antigravity` だけが取得します（[週次クォータの取得](./weekly-quota.ja.md) を参照）。同じ snapshot の再配信は冪等で、累積値の減少は安全側に倒して拒否します。`Stop` transcript から安定した完了 turn step を取得できた場合、その provider call と対応付けられない境界を usage **unavailable** として別に保存します。安定した step が無い場合は call identity を作りません。transcript の長さや command 回数から usage を推測することもありません。
+Traceary は `idle` payload だけを受け入れ、`total_input_tokens` と `total_output_tokens` を conversation / model source の最新 immutable snapshot として保存します。古い snapshot は加算せず、後続 snapshot で置き換えます。`current_usage`、cache counter、quota、email、account field、cost は無視します。利用枠は、別の opt-in コマンド `traceary hook quota antigravity` だけが取得します（[ホストの利用枠](./quota.ja.md) を参照）。同じ snapshot の再配信は冪等で、累積値の減少は安全側に倒して拒否します。`Stop` transcript から安定した完了 turn step を取得できた場合、その provider call と対応付けられない境界を usage **unavailable** として別に保存します。安定した step が無い場合は call identity を作りません。transcript の長さや command 回数から usage を推測することもありません。
 
 ## 制限事項
 

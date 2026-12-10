@@ -50,7 +50,7 @@ Current automatic fixes cover Traceary-managed hook config installation/upgrade 
 - [Kimi Code plugin](./kimi.md)
 - [Muse Code plugin](./muse.md)
 - [Shared skills](./skills.md)
-- [Weekly quota capture](./weekly-quota.md)
+- [Host quota windows](./quota.md)
 - [Anthropic native memory tool (experimental)](./anthropic-memory-tool.md)
 
 ## Validation and smoke tests

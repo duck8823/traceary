@@ -937,9 +937,9 @@ sessions、events、commands、usage は、1つの読み取り専用トランザ
 
 ### `traceary report quota`
 
-ホスト自身の情報源から取得した、ホストごとの最新の週次クォータ（残量 %・次回リセット）を表示します。Claude Code と Antigravity は statusline stdin（`traceary hook quota <claude|antigravity>` による opt-in）、Codex は `app-server` から取得します。各バケットは `current` / `stale` / `partial` / `disabled` のいずれかで、週次の値が無いホストは `missing` です。値を推測せず、不明な値は `null` です。ホストが期間を文書化していないバケットは `unclassified` に別掲します。
+ホスト自身の情報源から取得した、ホストごとの最新の利用枠（残量 %・次回リセット）を表示します。Claude Code と Antigravity は statusline stdin（`traceary hook quota <claude|antigravity>` による opt-in）、Codex は `app-server` から取得します。利用枠とリセット時刻はホストごとに異なり、各行の `window_kind` は `five_hour`・`weekly`・`unclassified`（ホストが期間を文書化していない枠）のいずれかです。ホストごとに、`current` な枠のうち残量 % が最も少ない枠（同じ値ならリセットが早い枠）を `binding` とし、テキスト出力では先頭に表示します。各枠は `current` / `stale` / `partial` / `disabled` のいずれかで、枠が 1 つも無いホストは `missing` です。値を推測せず、不明な値は `null` です。
 
-`--refresh-codex` は、`--codex-timeout`（既定 `10s`）付きでホスト自身の `codex app-server` を先に実行します。失敗は `codex` エントリの `refresh_error` として表示し、他のホストは隠しません。Traceary は認証情報を読みません。[週次クォータの取得](../integrations/weekly-quota.ja.md) を参照してください。
+`--refresh-codex` は、`--codex-timeout`（既定 `10s`）付きでホスト自身の `codex app-server` を先に実行します。失敗は `codex` エントリの `refresh_error` として表示し、他のホストは隠しません。Traceary は認証情報を読みません。[ホストの利用枠](../integrations/quota.ja.md) を参照してください。
 
 主なフラグ: `--json`、`--refresh-codex`、`--codex-timeout`、`--db-path`。
 
