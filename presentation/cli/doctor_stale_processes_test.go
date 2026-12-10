@@ -9,6 +9,9 @@ import (
 	"time"
 )
 
+// Fixture PIDs are above every real PID range (Linux pid_max <= 4194304,
+// macOS <= 99999): the classifier skips its own PID, so a fixture equal to
+// the test process PID would silently drop the expected finding.
 func TestInspectStaleTracearyProcesses(t *testing.T) {
 	now := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 	origExecutable := osExecutableFunc
@@ -37,7 +40,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		}
 		SetListTracearyProcessSnapshotsForTest(func() ([]tracearyProcessSnapshot, error) {
 			return []tracearyProcessSnapshot{{
-				PID:        7766,
+				PID:        5007766,
 				Executable: "/opt/homebrew/Cellar/traceary/0.33.0/bin/traceary",
 				Args:       []string{"/opt/homebrew/Cellar/traceary/0.33.0/bin/traceary", "mcp-server"},
 				StartedAt:  now.Add(-13 * 24 * time.Hour),
@@ -47,7 +50,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		if got.Status != doctorStatusWarn {
 			t.Fatalf("status = %q, want warn; msg=%q", got.Status, got.Message)
 		}
-		if !strings.Contains(got.Message, "pid=7766") || !strings.Contains(got.Message, "version=0.33.0") {
+		if !strings.Contains(got.Message, "pid=5007766") || !strings.Contains(got.Message, "version=0.33.0") {
 			t.Fatalf("message should name pid and version, got %q", got.Message)
 		}
 		if !strings.Contains(got.Message, "age=13d") {
@@ -56,7 +59,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		if !strings.Contains(got.Message, "retired-mcp-server") {
 			t.Fatalf("message should name retired mcp reason, got %q", got.Message)
 		}
-		if got.FixCommand != "ps -p 7766" {
+		if got.FixCommand != "ps -p 5007766" {
 			t.Fatalf("FixCommand = %q", got.FixCommand)
 		}
 		if !strings.Contains(got.Hint, "kill") {
@@ -69,7 +72,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		osExecutableFunc = func() (string, error) { return current, nil }
 		SetListTracearyProcessSnapshotsForTest(func() ([]tracearyProcessSnapshot, error) {
 			return []tracearyProcessSnapshot{{
-				PID:        4242,
+				PID:        5004242,
 				Executable: current,
 				Args:       []string{current, "mcp-server"},
 				StartedAt:  now.Add(-8 * 24 * time.Hour),
@@ -79,7 +82,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		if got.Status != doctorStatusWarn {
 			t.Fatalf("status = %q, want warn; msg=%q", got.Status, got.Message)
 		}
-		if !strings.Contains(got.Message, "pid=4242") || !strings.Contains(got.Message, "retired-mcp-server") {
+		if !strings.Contains(got.Message, "pid=5004242") || !strings.Contains(got.Message, "retired-mcp-server") {
 			t.Fatalf("message = %q", got.Message)
 		}
 		if !strings.Contains(got.Message, "version=0.44.1") {
@@ -92,7 +95,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		osExecutableFunc = func() (string, error) { return current, nil }
 		SetListTracearyProcessSnapshotsForTest(func() ([]tracearyProcessSnapshot, error) {
 			return []tracearyProcessSnapshot{{
-				PID:        99999,
+				PID:        5099999,
 				Executable: current,
 				Args:       []string{current, "doctor", "--json"},
 				StartedAt:  now.Add(-time.Minute),
@@ -109,7 +112,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		osExecutableFunc = func() (string, error) { return current, nil }
 		SetListTracearyProcessSnapshotsForTest(func() ([]tracearyProcessSnapshot, error) {
 			return []tracearyProcessSnapshot{{
-				PID:        8800,
+				PID:        5008800,
 				Executable: current,
 				Args:       []string{current, "hook", "session", "claude", "start"},
 				StartedAt:  now.Add(-2 * 24 * time.Hour),
@@ -120,7 +123,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		if got.Status != doctorStatusWarn {
 			t.Fatalf("status = %q, want warn; msg=%q", got.Status, got.Message)
 		}
-		if !strings.Contains(got.Message, "pid=8800") || !strings.Contains(got.Message, "stale-binary") {
+		if !strings.Contains(got.Message, "pid=5008800") || !strings.Contains(got.Message, "stale-binary") {
 			t.Fatalf("message = %q", got.Message)
 		}
 		if !strings.Contains(got.Message, "version=unknown") {
@@ -140,7 +143,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		}
 		SetListTracearyProcessSnapshotsForTest(func() ([]tracearyProcessSnapshot, error) {
 			return []tracearyProcessSnapshot{{
-				PID:        9100,
+				PID:        5009100,
 				Executable: other,
 				Args:       []string{other, "hook", "session", "claude", "start"},
 				StartedAt:  now.Add(-4 * time.Second),
@@ -157,7 +160,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		osExecutableFunc = func() (string, error) { return current, nil }
 		SetListTracearyProcessSnapshotsForTest(func() ([]tracearyProcessSnapshot, error) {
 			return []tracearyProcessSnapshot{{
-				PID:        9200,
+				PID:        5009200,
 				Executable: current,
 				Args:       []string{current, "hook", "session", "claude", "start"},
 				StartedAt:  now.Add(-4 * time.Second),
@@ -176,7 +179,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		}
 		SetListTracearyProcessSnapshotsForTest(func() ([]tracearyProcessSnapshot, error) {
 			return []tracearyProcessSnapshot{{
-				PID:        7767,
+				PID:        5007767,
 				Executable: "/opt/homebrew/Cellar/traceary/0.33.0/bin/traceary",
 				Args:       []string{"/opt/homebrew/Cellar/traceary/0.33.0/bin/traceary", "serve"},
 				StartedAt:  now.Add(-2 * time.Hour),
@@ -186,7 +189,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		if got.Status != doctorStatusWarn {
 			t.Fatalf("status = %q, want warn; msg=%q", got.Status, got.Message)
 		}
-		if !strings.Contains(got.Message, "pid=7767") || !strings.Contains(got.Message, "version=0.33.0") {
+		if !strings.Contains(got.Message, "pid=5007767") || !strings.Contains(got.Message, "version=0.33.0") {
 			t.Fatalf("message should name pid and version, got %q", got.Message)
 		}
 		if !strings.Contains(got.Message, "age=2h") || !strings.Contains(got.Message, "stale-binary") {
@@ -200,7 +203,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		}
 		SetListTracearyProcessSnapshotsForTest(func() ([]tracearyProcessSnapshot, error) {
 			return []tracearyProcessSnapshot{{
-				PID:        9300,
+				PID:        5009300,
 				Executable: "/opt/homebrew/Cellar/traceary/0.44.1/bin/traceary",
 				Args:       []string{"/opt/homebrew/Cellar/traceary/0.44.1/bin/traceary", "mcp-server"},
 				StartedAt:  now.Add(-4 * time.Second),
@@ -210,7 +213,7 @@ func TestInspectStaleTracearyProcesses(t *testing.T) {
 		if got.Status != doctorStatusWarn {
 			t.Fatalf("status = %q, want warn; msg=%q", got.Status, got.Message)
 		}
-		if !strings.Contains(got.Message, "pid=9300") || !strings.Contains(got.Message, "retired-mcp-server") {
+		if !strings.Contains(got.Message, "pid=5009300") || !strings.Contains(got.Message, "retired-mcp-server") {
 			t.Fatalf("message = %q", got.Message)
 		}
 	})
