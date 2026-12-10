@@ -119,6 +119,9 @@ func TestListRecentMetadataKeepsResultsForRangeAndAnchorCombinations(t *testing.
 		{"anchor before to", apptypes.NewEventListCriteriaBuilder(7).Workspace(workspace).From(at(2)).To(at(25)).PageAnchor(anchor(12, "event-024")).Build()},
 		{"anchor tie before to", apptypes.NewEventListCriteriaBuilder(7).Workspace(workspace).From(at(2)).To(at(25)).PageAnchor(anchor(12, "event-025")).Build()},
 		{"anchor equal to", apptypes.NewEventListCriteriaBuilder(7).Workspace(workspace).From(at(2)).To(at(12)).PageAnchor(anchor(12, "event-024")).Build()},
+		// A same-timestamp row with a smaller ID (event-024) sits below this anchor
+		// but at the bound, so dropping the bound for anchor == to would leak it.
+		{"anchor tie equal to across workspaces", apptypes.NewEventListCriteriaBuilder(7).From(at(2)).To(at(12)).PageAnchor(anchor(12, "event-025")).Build()},
 		{"anchor after to", apptypes.NewEventListCriteriaBuilder(7).Workspace(workspace).From(at(2)).To(at(8)).PageAnchor(anchor(12, "event-024")).Build()},
 		{"anchor below from", apptypes.NewEventListCriteriaBuilder(7).Workspace(workspace).From(at(20)).To(at(25)).PageAnchor(anchor(12, "event-024")).Build()},
 		{"anchor with to only", apptypes.NewEventListCriteriaBuilder(7).Workspace(workspace).To(at(25)).PageAnchor(anchor(12, "event-024")).Build()},
