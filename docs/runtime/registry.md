@@ -36,6 +36,15 @@ metadata is not input/stop authorization and does not close the spawn/control
 filesystem race by itself; the runtime owner must preserve its operation boundary.
 Deleting a record cannot mutate an existing target value or a running process.
 
+Each revalidation re-checks canonical paths, current-UID ownership, permissions and
+device/inode identity of the worktree root, Git common directory and store. Only
+the `git rev-parse` answer (worktree root and common directory) is memoized per
+process, for at most 5 seconds, keyed by a fingerprint of the on-disk inputs Git
+reads: the `.git` entry identity or pointer bytes, the gitdir `HEAD`, `config`,
+`config.worktree`, `gitdir` and `commondir` bytes, and the common directory,
+`objects`, `refs` and `config`. Any change to those inputs, or an unrecognized
+layout, asks Git again, so moved, removed or replaced worktrees are still rejected.
+
 ## Persistence and failure behavior
 
 The metadata root is opened component-by-component without following symlinks.

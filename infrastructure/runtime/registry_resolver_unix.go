@@ -104,6 +104,29 @@ func gitIdentity(ctx context.Context, path string) (string, string, error) {
 	if _, err = ownedIdentity(canonicalPath, true); err != nil {
 		return "", "", err
 	}
+	before, cacheable := gitIdentityEvidence(canonicalPath)
+	if cacheable {
+		if top, common, ok := gitIdentities.lookup(canonicalPath, before); ok {
+			return top, common, nil
+		}
+	}
+	top, common, err := probeGitIdentity(ctx, canonicalPath)
+	if err != nil {
+		return "", "", err
+	}
+	if cacheable {
+		after, stable := gitIdentityEvidence(canonicalPath)
+		if stable && after == before && gitIdentityEvidenceMatches(after, common) {
+			gitIdentities.store(canonicalPath, after, top, common)
+		}
+	}
+	return top, common, nil
+}
+
+// probeGitIdentity asks Git for the worktree root and common directory of an
+// already canonical, owned path. It is the only place that spawns Git.
+func probeGitIdentity(ctx context.Context, canonicalPath string) (string, string, error) {
+	gitIdentityProbes.Add(1)
 	// Fixed local plumbing only; no hooks, network, inherited repository selection or config.
 	git := func(args ...string) (string, error) {
 		bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
