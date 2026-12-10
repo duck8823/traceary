@@ -1,0 +1,89 @@
+{
+  "host": "codex",
+  "version": "codex-cli 0.166.0",
+  "provenance": "evidenced: docs/runtime/codex-0.166.0.md decoder contract (synthetic values)",
+  "cases": [
+    {
+      "boundary": "session_boundary",
+      "payload": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": null,
+        "cwd": "/synthetic",
+        "hook_event_name": "SessionStart",
+        "model": "synthetic",
+        "permission_mode": "default",
+        "source": "startup"
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": ""
+    },
+    {
+      "boundary": "prompt_boundary",
+      "payload": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": null,
+        "cwd": "/synthetic",
+        "hook_event_name": "UserPromptSubmit",
+        "model": "synthetic",
+        "permission_mode": "default",
+        "turn_id": "turn-1",
+        "prompt": "SYNTHETIC"
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": "turn-1"
+    },
+    {
+      "boundary": "tool_boundary",
+      "payload": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": null,
+        "cwd": "/synthetic",
+        "hook_event_name": "PreToolUse",
+        "model": "synthetic",
+        "permission_mode": "default",
+        "turn_id": "turn-1",
+        "tool_name": "shell",
+        "tool_use_id": "c",
+        "tool_input": {
+          "session_id": "foreign"
+        }
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": "turn-1"
+    },
+    {
+      "boundary": "tool_boundary",
+      "payload": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": null,
+        "cwd": "/synthetic",
+        "hook_event_name": "PostToolUse",
+        "model": "synthetic",
+        "permission_mode": "default",
+        "turn_id": "turn-1",
+        "tool_name": "shell",
+        "tool_use_id": "c",
+        "tool_input": {},
+        "tool_response": {}
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": "turn-1"
+    },
+    {
+      "boundary": "turn_boundary",
+      "payload": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": null,
+        "cwd": "/synthetic",
+        "hook_event_name": "Stop",
+        "model": "synthetic",
+        "permission_mode": "default",
+        "turn_id": "turn-1",
+        "stop_hook_active": false,
+        "last_assistant_message": null
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": "turn-1"
+    }
+  ]
+}

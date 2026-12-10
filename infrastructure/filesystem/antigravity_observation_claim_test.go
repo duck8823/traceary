@@ -85,7 +85,7 @@ func TestAntigravityObservationClaimsBoundsAndUnsupportedFormats(t *testing.T) {
 	if got, err := decoder.Decode(context.Background(), agyClaimInput(payload)); err != nil || !got.Available {
 		t.Fatal("exact payload bound rejected", got, err)
 	}
-	for _, version := range []string{"", "1.5.1", "1.5", "agy 1.5.0", " 1.5.0"} {
+	for _, version := range []string{"", "1.4.9", "2.0.0", "1.5", "agy 1.5.0", " 1.5.0"} {
 		in := agyClaimInput(base + `}`)
 		in.SourceVersion = version
 		got, err := decoder.Decode(context.Background(), in)

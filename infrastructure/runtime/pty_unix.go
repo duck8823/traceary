@@ -62,7 +62,8 @@ func NewPTYLauncherWithHistoryRoot(registry app.TargetRegistry, environment []st
 }
 
 // InspectProfile is an explicit trusted-operator preflight. It fixes canonical executable
-// and exact version; it does not certify a native interaction or recovery adapter.
+// and the observed --version line; it does not certify a native interaction or
+// recovery adapter. Native capabilities are selected later by observed contract.
 func (l *PTYLauncher) InspectProfile(ctx context.Context, id, host, path, version string) (domain.HostProfile, error) {
 	if !filepath.IsAbs(path) {
 		return domain.HostProfile{}, domain.ErrInvalid
@@ -465,7 +466,28 @@ func launchEnvironment(source []string, store string, id domain.LaunchIdentity) 
 	return result
 }
 
-type nativeSourceFingerprint struct{ Witness, Digest string }
+// nativeSourceFingerprint carries Native: whether the header is a native
+// executable format (Mach-O or ELF), detected without executing the file.
+type nativeSourceFingerprint struct {
+	Witness, Digest string
+	Native          bool
+}
+
+// nativeExecutableHeader detects the executable format from the first bytes.
+// Script, interpreter and unknown formats are not native artifacts.
+func nativeExecutableHeader(header []byte) bool {
+	if len(header) < 4 {
+		return false
+	}
+	switch [4]byte(header[:4]) {
+	case [4]byte{0xcf, 0xfa, 0xed, 0xfe}, [4]byte{0xfe, 0xed, 0xfa, 0xcf}, // Mach-O 64
+		[4]byte{0xca, 0xfe, 0xba, 0xbe}, [4]byte{0xbe, 0xba, 0xfe, 0xca}, // Mach-O universal
+		[4]byte{0x7f, 'E', 'L', 'F'}: // ELF
+		return true
+	default:
+		return false
+	}
+}
 
 // executableWitness opens no-follow through trusted ancestors, verifies before
 // hashing and never executes the file. Pathname exec cannot isolate hostile same UID.
@@ -517,6 +539,7 @@ func inspectNativeSourceFile(ctx context.Context, path string, requireExecutable
 	digest := sha256.New()
 	buffer := make([]byte, 64*1024)
 	var total int64
+	header := make([]byte, 0, 4)
 	for {
 		if err = ctx.Err(); err != nil {
 			return nativeSourceFingerprint{}, xerrors.Errorf("inspect registered executable budget: %w", err)
@@ -528,6 +551,9 @@ func inspectNativeSourceFile(ctx context.Context, path string, requireExecutable
 				return nativeSourceFingerprint{}, domain.ErrLimit
 			}
 			_, _ = digest.Write(buffer[:n])
+			if missing := cap(header) - len(header); missing > 0 {
+				header = append(header, buffer[:min(n, missing)]...)
+			}
 		}
 		if errors.Is(readErr, io.EOF) {
 			break
@@ -541,5 +567,5 @@ func inspectNativeSourceFile(ctx context.Context, path string, requireExecutable
 		return nativeSourceFingerprint{}, domain.ErrChanged
 	}
 	witness := sha256.Sum256([]byte(fmt.Sprintf("%d:%d:%d:%d:%d:%d:%x", before.Uid, before.Dev, before.Ino, before.Mode, before.Size, info.ModTime().UnixNano(), digest.Sum(nil))))
-	return nativeSourceFingerprint{Witness: hex.EncodeToString(witness[:]), Digest: hex.EncodeToString(digest.Sum(nil))}, nil
+	return nativeSourceFingerprint{Witness: hex.EncodeToString(witness[:]), Digest: hex.EncodeToString(digest.Sum(nil)), Native: nativeExecutableHeader(header)}, nil
 }

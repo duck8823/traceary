@@ -82,7 +82,9 @@ func TestAntigravityStatuslineCodecRejectsPartialAliasesAndMalformedPayloads(t *
 		{"project_alias", strings.Replace(valid, `"project_dir"`, `"Project_Dir"`, 1), domain.ErrInvalid},
 		{"duplicate", strings.Replace(valid, `"version":"1.5.0"`, `"version":"1.5.0","version":"1.5.0"`, 1), domain.ErrInvalid},
 		{"unknown_duplicate", strings.Replace(valid, `"private_body":{`, `"extra":0,"extra":0,"private_body":{`, 1), domain.ErrInvalid},
-		{"version", strings.Replace(valid, `"version":"1.5.0"`, `"version":"1.5.1"`, 1), domain.ErrUnsupported},
+		{"version_next_major", strings.Replace(valid, `"version":"1.5.0"`, `"version":"2.0.0"`, 1), domain.ErrUnsupported},
+		{"version_before_evidence", strings.Replace(valid, `"version":"1.5.0"`, `"version":"1.4.9"`, 1), domain.ErrUnsupported},
+		{"version_decorated", strings.Replace(valid, `"version":"1.5.0"`, `"version":"agy 1.5.28"`, 1), domain.ErrUnsupported},
 		{"product", strings.Replace(valid, `"product":"antigravity"`, `"product":"codex"`, 1), domain.ErrUnsupported},
 		{"unknown_model", strings.ReplaceAll(valid, "Gemini 4 Argon (Medium)", "PRIVATE_MODEL"), domain.ErrUnsupported},
 		{"slug_not_measured_label", strings.ReplaceAll(valid, "Gemini 4 Argon (Medium)", "gemini-4-argon-medium"), domain.ErrUnsupported},
@@ -178,6 +180,21 @@ func TestAntigravityStatuslineCodecBounds(t *testing.T) {
 		t.Fatal("exact byte bound", err)
 	}
 }
+
+// Statusline support is decided by the observed payload contract, so the
+// evidenced and the installed release of one family both decode.
+func TestAntigravityStatuslineCodecDetectsContractAcrossVersions(t *testing.T) {
+	valid := agyStatuslineJSON("Gemini 4 Argon (Medium)")
+	for _, version := range []string{"1.5.0", "1.5.28"} {
+		t.Run(version, func(t *testing.T) {
+			got, err := decodeAntigravityStatusline([]byte(strings.Replace(valid, `"version":"1.5.0"`, `"version":"`+version+`"`, 1)))
+			if err != nil || got.Model != "gemini-4-argon-medium" {
+				t.Fatal(got, err)
+			}
+		})
+	}
+}
+
 func FuzzAntigravityStatuslineCodec(f *testing.F) {
 	f.Add([]byte(agyStatuslineJSON("Gemini 4 Argon (Medium)")))
 	f.Add([]byte(`{"session_id":""}`))

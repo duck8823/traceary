@@ -20,7 +20,6 @@ import (
 	"golang.org/x/xerrors"
 )
 
-const claudeRecoveryVersion = "2.1.318"
 const maxNativeHistoryBytes int64 = 16 * 1024 * 1024
 const maxNativeHistoryLine = 4 * 1024 * 1024
 
@@ -102,7 +101,7 @@ func parseClaudeRecoveryHistory(ctx context.Context, reader io.Reader, plan nati
 		if err := ctx.Err(); err != nil {
 			return "", xerrors.Errorf("inspect native history budget: %w", err)
 		}
-		// This pinned native version can emit both spellings on the same row.
+		// The detected native format can emit both spellings on the same row.
 		// sessionId remains required authority; session_id, when present, must
 		// agree. It cannot replace canonical identity or silently override it.
 		fields, err := nativeHistoryFields(scanner.Bytes(), "type", "sessionId", "session_id", "cwd", "version", "message")
@@ -120,7 +119,20 @@ func parseClaudeRecoveryHistory(ctx context.Context, reader io.Reader, plan nati
 				return "", domain.ErrChanged
 			}
 		}
-		for key, want := range map[string]string{"sessionId": plan.SessionID, "cwd": plan.CWD, "version": claudeRecoveryVersion} {
+		// Row version is format detection: it must belong to an observed history
+		// contract family, never equal one pinned release. Rows of an upgraded
+		// host in the same family remain readable; other families fail closed.
+		if fields["version"] != nil || required {
+			version, err := nativeHistoryString(fields, "version")
+			if err != nil {
+				return "", err
+			}
+			contract, ok := domain.HostContractForBareVersion("claude", version)
+			if !ok || !contract.Supports(domain.HostCapabilityManagedRecovery) {
+				return "", domain.ErrChanged
+			}
+		}
+		for key, want := range map[string]string{"sessionId": plan.SessionID, "cwd": plan.CWD} {
 			if fields[key] == nil && !required {
 				continue
 			}
@@ -143,7 +155,7 @@ func parseClaudeRecoveryHistory(ctx context.Context, reader io.Reader, plan nati
 		if err != nil {
 			return "", err
 		}
-		// The pinned native format also records local synthetic assistant
+		// The detected native format also records local synthetic assistant
 		// messages. They are not model-call evidence and cannot establish or
 		// replace the last actual model; a synthetic-only file stays unknown.
 		if value == "<synthetic>" {

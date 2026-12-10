@@ -1,0 +1,37 @@
+{
+  "host": "antigravity",
+  "version": "1.5.0",
+  "provenance": "evidenced: docs/runtime/evidence/antigravity-1.5.0.json native_metadata_samples field_types (synthetic values)",
+  "cases": [
+    {
+      "boundary": "prompt_boundary",
+      "payload": {
+        "conversationId": "00000000-0000-4000-8000-000000000001",
+        "workspacePaths": [
+          "/synthetic"
+        ],
+        "transcriptPath": "/synthetic/t",
+        "artifactDirectoryPath": "/synthetic/a",
+        "modelName": "synthetic"
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": ""
+    },
+    {
+      "boundary": "turn_boundary",
+      "payload": {
+        "conversationId": "00000000-0000-4000-8000-000000000001",
+        "workspacePaths": [
+          "/synthetic"
+        ],
+        "transcriptPath": "/synthetic/t",
+        "artifactDirectoryPath": "/synthetic/a",
+        "modelName": "synthetic",
+        "fullyIdle": true,
+        "terminationReason": "synthetic"
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": ""
+    }
+  ]
+}

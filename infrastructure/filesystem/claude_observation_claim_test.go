@@ -68,9 +68,9 @@ func TestClaudeObservationClaimsFailClosedWithoutBodyInErrors(t *testing.T) {
 	}
 }
 
-func TestClaudeObservationClaimsUnknownVersionAndCancellation(t *testing.T) {
+func TestClaudeObservationClaimsUnknownContractAndCancellation(t *testing.T) {
 	decoder := filesystem.NewClaudeObservationClaimDecoder()
-	got, err := decoder.Decode(context.Background(), application.ClaudeObservationClaimInput{SourceVersion: "2.1.319 (Claude Code)", Payload: "not json"})
+	got, err := decoder.Decode(context.Background(), application.ClaudeObservationClaimInput{SourceVersion: "3.0.0 (Claude Code)", Payload: "not json"})
 	if err != nil || got.Available {
 		t.Fatal(got, err)
 	}

@@ -16,7 +16,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const claudeRecoveryNativeDigest = "677a2ea7bf576cedd20e191d973914ed8a41796f53a63b1923381ddc4d5b5e7d"
 const claudeRecoveryEntryDigest = "079234054a9e035839f50118b618c1568c8ae1e20950f9b668a60bf27722e3cc"
 const claudeRecoveryRouterDigest = "c9af398d4f3dc015572786e0ccb5e8944ab758d618f44b6fe792100cfb602b18"
 const claudeRecoveryVerifierDigest = "32be0b7e7f9c076898fbbca3c926d0269e0effb8aa807087debffb83192c875f"
@@ -25,6 +24,13 @@ type claudeRecoverySource struct {
 	Namespace string
 	// This is the operator's original entry, never a substitute native command.
 	Executable string
+}
+
+// claudeRecoveryContract reports whether the host/version line matches an
+// observed contract with managed recovery. Unknown fails closed.
+func claudeRecoveryContract(host, version string) bool {
+	contract, ok := domain.HostContractFor(host, version)
+	return ok && contract.Host() == "claude" && contract.Supports(domain.HostCapabilityManagedRecovery)
 }
 
 func claudeRecoveryEnvironment(environment []string) (map[string]string, error) {
@@ -56,10 +62,12 @@ func claudeRecoveryEnvironment(environment []string) (map[string]string, error) 
 // inspectClaudeRecoverySource does not execute auth, read history, create a
 // conversation or change the selected entry. Normal launches may use only this
 // static optional preflight; provider/history work belongs after actual Wait or
-// explicit recovery inspection. Unknown source/version is simply unsupported.
+// explicit recovery inspection. Unknown source/contract is simply unsupported.
+// The registered version line selects the observed contract family; the exact
+// verified release is provenance only (docs/runtime/evidence), never the key.
 func inspectClaudeRecoverySource(ctx context.Context, profile domain.HostProfile, environment []string) (claudeRecoverySource, error) {
 	p := profile.Snapshot()
-	if p.Host != "claude" || p.Version != claudeRecoveryVersion+" (Claude Code)" {
+	if !claudeRecoveryContract(p.Host, p.Version) {
 		return claudeRecoverySource{}, domain.ErrUnsupported
 	}
 	env, err := claudeRecoveryEnvironment(environment)
@@ -73,11 +81,11 @@ func inspectClaudeRecoverySource(ctx context.Context, profile domain.HostProfile
 	if entry.Witness != p.ExecutableWitness {
 		return claudeRecoverySource{}, domain.ErrChanged
 	}
-	switch entry.Digest {
-	case claudeRecoveryNativeDigest:
-		// An operator may explicitly register this exact native artifact. Never
-		// rewrite a different registered entry to it.
-	case claudeRecoveryEntryDigest:
+	switch {
+	case entry.Native:
+		// An operator may explicitly register a native artifact whose --version
+		// line matched the contract. Never rewrite a different registered entry.
+	case entry.Digest == claudeRecoveryEntryDigest:
 		root := filepath.Join(env["HOME"], ".local", "lib", "claude-print-wif", "bin")
 		if p.Executable != filepath.Join(root, "claude") {
 			return claudeRecoverySource{}, domain.ErrUnsupported
@@ -101,7 +109,7 @@ func inspectClaudeRecoverySource(ctx context.Context, profile domain.HostProfile
 		if err != nil {
 			return claudeRecoverySource{}, err
 		}
-		if artifact.Digest != claudeRecoveryNativeDigest {
+		if !artifact.Native {
 			return claudeRecoverySource{}, domain.ErrChanged
 		}
 	default:

@@ -110,7 +110,7 @@ func TestClaudeRecoveryUnknownSourceNeverExecutesProviderOrChangesRoute(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile, err := domain.HostProfileFrom(domain.HostProfileState{ID: "claude", Host: "claude", Executable: path, ExecutableWitness: witness, Version: claudeRecoveryVersion + " (Claude Code)"})
+	profile, err := domain.HostProfileFrom(domain.HostProfileState{ID: "claude", Host: "claude", Executable: path, ExecutableWitness: witness, Version: "2.1.318 (Claude Code)"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -112,7 +112,7 @@ func (l *claudeNativeLauncher) RevalidateRecovery(ctx context.Context, binding d
 		return domain.ErrUnsupported
 	}
 	profile := b.Profile.Snapshot()
-	if profile.Host != "claude" || profile.Version != claudeRecoveryVersion+" (Claude Code)" {
+	if !claudeRecoveryContract(profile.Host, profile.Version) {
 		return domain.ErrUnsupported
 	}
 	if err := l.registry.Revalidate(ctx, b.Target, string(b.Profile.ID())); err != nil {

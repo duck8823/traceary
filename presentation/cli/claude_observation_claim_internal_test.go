@@ -46,7 +46,7 @@ func TestClaudeOptionalClaimsPreservePrimaryBytesReceiptAndNoTurnAuthority(t *te
 			root.hookObservation = hookObservationFixture()
 			root.hookObservation.flags.version = "2.1.318 (Claude Code)"
 			if mode == "unknown_version" {
-				root.hookObservation.flags.version = "2.1.319 (Claude Code)"
+				root.hookObservation.flags.version = "3.0.0 (Claude Code)"
 			}
 			err := root.runHookDurably(context.Background(), "prompt", hookInvocationSpec{Command: "prompt", Client: "claude"}, strings.NewReader(payload), func(input io.Reader) error {
 				primary++

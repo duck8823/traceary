@@ -49,7 +49,7 @@ func TestAntigravityClaimCobraKeepsPrimaryAndExplicitSelectionOnly(t *testing.T)
 				if mode != "partial" {
 					version := "1.5.0"
 					if mode == "unknown_version" {
-						version = "1.5.1"
+						version = "2.0.0"
 					}
 					args = append(args, "--observe-epoch", strings.Repeat("a", 32), "--observe-run", strings.Repeat("b", 32), "--observe-generation", strings.Repeat("c", 32), "--observe-worktree", "w_"+strings.Repeat("d", 64), "--observe-profile", "fixture", "--observe-host-version", version)
 				}

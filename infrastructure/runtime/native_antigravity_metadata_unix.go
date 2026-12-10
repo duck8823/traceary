@@ -43,7 +43,7 @@ func (p agyMetadataPlan) snapshot() (domain.RunSnapshot, error) {
 	if err != nil {
 		return domain.RunSnapshot{}, err
 	}
-	if p.Profile.Host != "antigravity" || p.Profile.Version != "1.5.0" {
+	if !antigravityMetadataContract(p.Profile.Host, p.Profile.Version) {
 		return domain.RunSnapshot{}, domain.ErrUnsupported
 	}
 	return s, nil

@@ -22,9 +22,17 @@ func (antigravityObservationClaimDecoder) Decode(ctx context.Context, in applica
 	if err := ctx.Err(); err != nil {
 		return empty, xerrors.Errorf("decode Antigravity claims: %w", err)
 	}
-	if in.SourceVersion != "1.5.0" || in.ExpectedBoundary != domain.ObservationPromptBoundary && in.ExpectedBoundary != domain.ObservationTurnBoundary {
+	// Contract family selection, never an equality pin; only the measured
+	// caller boundaries of the matched contract may yield a claim.
+	contract, ok := domain.HostContractFor("antigravity", in.SourceVersion)
+	if !ok || !contract.Supports(domain.HostCapabilityHookClaims) || !contract.ClaimBoundary(in.ExpectedBoundary) {
 		return empty, nil
 	}
+	fields := contract.ClaimFields()
+	if len(fields) != 1 {
+		return empty, nil
+	}
+	sessionField := fields[0]
 	invalid := application.ErrInvalidAntigravityObservationClaim
 	if len(in.Payload) > application.MaxAntigravityObservationClaimPayloadBytes || !utf8.ValidString(in.Payload) {
 		return empty, invalid
@@ -54,8 +62,8 @@ func (antigravityObservationClaimDecoder) Decode(ctx context.Context, in applica
 		if !ok {
 			return empty, invalid
 		}
-		if strings.EqualFold(key, "conversationId") {
-			if key != "conversationId" || seen {
+		if strings.EqualFold(key, sessionField) {
+			if key != sessionField || seen {
 				return empty, invalid
 			}
 			seen = true

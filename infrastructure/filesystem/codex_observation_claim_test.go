@@ -12,7 +12,7 @@ import (
 	"github.com/duck8823/traceary/infrastructure/filesystem"
 )
 
-// Synthetic contract cases are not native Codex 0.166.0 qualification.
+// Synthetic contract cases are not native Codex qualification.
 func TestCodexObservationClaimsDecodeCanonicalMetadataOnly(t *testing.T) {
 	decoder := filesystem.NewCodexObservationClaimDecoder()
 	input := application.CodexObservationClaimInput{SourceVersion: "codex-cli 0.166.0", ExpectedBoundary: domain.ObservationPromptBoundary, Payload: `{"hook_event_name":"UserPromptSubmit","session_id":"native-session","turn_id":"native-turn","prompt":"PRIVATE_BODY","tool_input":{"session_id":"foreign-body"},"transcript_path":"/not/read"}`}
@@ -69,12 +69,12 @@ func TestCodexObservationClaimsFailClosedWithoutLeakingPayload(t *testing.T) {
 	}
 }
 
-func TestCodexObservationClaimsExactVersionAndEventBoundary(t *testing.T) {
+func TestCodexObservationClaimsContractAndEventBoundary(t *testing.T) {
 	decoder := filesystem.NewCodexObservationClaimDecoder()
-	for _, version := range []string{"", "0.166.0", "codex-cli 0.166.1", "Codex-CLI 0.166.0", "codex-cli 0.145.0"} {
+	for _, version := range []string{"", "0.166.0", "codex-cli 1.0.0", "Codex-CLI 0.166.0", "codex-cli 0.145.0", "codex-cli 0.166.1-alpha"} {
 		got, err := decoder.Decode(context.Background(), application.CodexObservationClaimInput{SourceVersion: version, ExpectedBoundary: domain.ObservationPromptBoundary, Payload: `{"hook_event_name":"UserPromptSubmit","session_id":"A"}`})
 		if err != nil || got.Available {
-			t.Fatal("unknown version promoted", version, got, err)
+			t.Fatal("unknown contract promoted", version, got, err)
 		}
 	}
 	for _, tt := range []struct {
