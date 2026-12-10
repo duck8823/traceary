@@ -175,12 +175,20 @@ func (e *evidenceWriter) content(path string) (string, bool) {
 		e.failed = true
 		return "", false
 	}
-	f, err := os.Open(path)
+	// O_NONBLOCK keeps a FIFO swapped in after Lstat from blocking the open;
+	// the fstat check below then rejects anything that is not the same
+	// regular file Lstat saw.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		e.failed = true
 		return "", false
 	}
 	defer func() { _ = f.Close() }()
+	opened, err := f.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		e.failed = true
+		return "", false
+	}
 	data, err := io.ReadAll(io.LimitReader(f, maxGitIdentityFileBytes+1))
 	if err != nil || len(data) > maxGitIdentityFileBytes {
 		e.failed = true

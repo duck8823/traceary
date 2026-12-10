@@ -106,7 +106,10 @@ func TestGitIdentityMemoizationStillDetectsWorktreeChanges(t *testing.T) {
 			git(t, f.worktree, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "--quiet", "-m", "replacement")
 		}},
 		{name: "git directory replaced in place", mutate: func(t *testing.T, f gitIdentityFixture) {
-			if err := os.RemoveAll(filepath.Join(f.worktree, ".git")); err != nil {
+			// Keep the old .git alive under another name so the replacement
+			// cannot reuse its inode (ext4 recycles freed inodes; dev/inode
+			// identity cannot tell a recycled inode apart with or without the memo).
+			if err := os.Rename(filepath.Join(f.worktree, ".git"), filepath.Join(f.root, "replaced.git")); err != nil {
 				t.Fatal(err)
 			}
 			git(t, f.worktree, "init", "--quiet")
