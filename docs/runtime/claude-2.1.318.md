@@ -2,6 +2,8 @@
 
 [日本語](claude-2.1.318.ja.md)
 
+**Contract-based binding (#2516, 2026-12-11):** `2.1.318 (Claude Code)` is the evidenced release and is kept as provenance only. Support is selected by the observed contract `claude-code-hooks.v1` (version-line family, claim fields, boundary semantics and private-format detection), not by equality with this release. A later release in the same family matches the same contract. A mismatch stays `unknown`. See the [headless runtime ADR](../adr/2026-11-03-headless-runtime-r0.md#contract-based-host-binding-2516).
+
 **Qualification scope: exact-version session correlation and managed recovery; native live states remain unsupported/unknown.** This tracks [#2475](https://github.com/duck8823/traceary/issues/2475), not completion of the native-host parent or runtime recovery service. [Body-free evidence](evidence/claude-2.1.318.json) distinguishes actual measurements, failures and unqualified states. No native-current capability is enabled by these fixtures; the independently qualified product recovery implementation is merged in #2478. Final leaf delivery status is tracked in the PR.
 
 ## Source and authentication

@@ -40,6 +40,9 @@ non-sensitive version. The only probe is fixed `--version` (no stdin/PTY,
 path inspection. Trusted current-UID/root ownership, safe directory ancestors,
 regular executable mode and witness are verified before running the probe.
 Unknown or changed versions fail closed without echoing probe output.
+`runtime profile list` also reports `contract`, the observed host contract the
+registered version line matches (`unknown` when none), and
+`contract_verified_versions`, which are provenance only (#2516).
 
 Interactive launch argv is currently fixed empty. Management clients cannot
 supply executable, argv, environment, cwd or store overrides. Host-specific launch

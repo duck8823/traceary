@@ -2,6 +2,8 @@
 
 [English](codex-0.166.0.md)
 
+**契約ベースのbinding（#2516、2026-12-11）:** `codex-cli 0.166.0`は証跡を取ったreleaseで、provenanceとしてのみ残します。対応可否はこのreleaseとの等価比較ではなく、観測した契約`codex-cli-hooks.v1`（version行のfamily、claim field、boundaryの意味、非公開形式の検出）で決めます。同じfamilyの後続releaseも同じ契約に一致し、不一致は`unknown`のままです。詳細は[headless runtime ADR](../adr/2026-11-03-headless-runtime-r0.ja.md)の「契約ベースのhost binding」を参照してください。
+
 **承認済みの delivery 分離（2026-11-05）:** 安全な [実装・証跡 #2474](https://github.com/duck8823/traceary/issues/2474) と [未完了の native 認定 #2495](https://github.com/duck8823/traceary/issues/2495) は別です。実装の merge を native binding・状態・復旧の合格にせず、未認定機能は fail-closed/unknown のままです。
 
 **状態：実装途中。隔離した native API の文脈再開は成功したが、command-hook／managed-PTY 認定は未完了。decoder、schema、合成 test を native 成功と扱わない。** このページは native 認定 #2468 の子 [#2474](https://github.com/duck8823/traceary/issues/2474) を追跡する。安全な runtime 復旧は #2478 が担当する。

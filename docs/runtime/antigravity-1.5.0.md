@@ -2,6 +2,8 @@
 
 [日本語](antigravity-1.5.0.ja.md)
 
+**Contract-based binding (#2516, 2026-12-11):** `1.5.0` is the evidenced release and is kept as provenance only. Support is selected by the observed contract `antigravity-hooks.v1` (version-line family, claim fields, boundary semantics and private-format detection), not by equality with this release. A later release in the same family matches the same contract. A mismatch stays `unknown`. See the [headless runtime ADR](../adr/2026-11-03-headless-runtime-r0.md#contract-based-host-binding-2516).
+
 **Approved delivery split (2026-11-05):** Safe [implementation/evidence #2476](https://github.com/duck8823/traceary/issues/2476) may integrate separately from [unfinished native qualification #2496](https://github.com/duck8823/traceary/issues/2496). Implementation merge is not native binding/state/recovery certification; unqualified functionality stays fail-closed/unknown.
 
 **Status: ordinary native context/capture and metadata measured; recovery remains unqualified.** This tracks [#2476](https://github.com/duck8823/traceary/issues/2476). It does not complete the host parent, enable native-current state or certify recovery. [Body-free source evidence](evidence/antigravity-1.5.0.json) separates measured metadata from unrun gates.
