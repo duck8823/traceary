@@ -140,7 +140,7 @@ func TestHistoryRealPreparedUpgradePreservesOwnedPTYAndReconcilesNewStore(t *tes
 		err = check.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('consolidation_requests') WHERE name='prompt_state'`).Scan(&columns)
 	}
 	closeErr := check.Close()
-	if err != nil || closeErr != nil || latest != 87 || columns != 1 {
+	if err != nil || closeErr != nil || latest != 88 || columns != 1 {
 		t.Fatal("actual pending migration87 did not apply", err, closeErr, latest, columns)
 	}
 	if got := f.walk(t); !reflect.DeepEqual(got, expected) {

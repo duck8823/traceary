@@ -44,6 +44,7 @@ Traceary は、Claude Code / Codex / Gemini CLI（レガシー）/ Antigravity /
 - [Kimi Code plugin](./kimi.ja.md)
 - [Muse Code プラグイン](./muse.ja.md)
 - [共有 skill](./skills.ja.md)
+- [ホストの利用枠](./quota.ja.md)
 - [Anthropic native memory tool (experimental)](./anthropic-memory-tool.ja.md)
 
 ## 検証と smoke test

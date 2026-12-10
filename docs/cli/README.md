@@ -938,6 +938,14 @@ observations. The text report renders this map as `terminal=...`.
 `unavailable_observations` counts observations for which all usage counters
 are unavailable, including observations excluded from counter totals.
 
+### `traceary report quota`
+
+Show the latest quota windows (remaining %, next reset) per host, captured from host-owned sources: Claude Code and Antigravity statusline stdin (opt-in through `traceary hook quota <claude|antigravity>`), and Codex `app-server`. Each host reports its own windows with their own reset times; each row carries a `window_kind` of `five_hour`, `weekly`, or `unclassified` (window length not documented by the host). Per host, `binding` is the `current` window with the lowest remaining percentage (ties: earliest reset), and the text output lists it first. Each window reports `current`, `stale`, `partial`, or `disabled`, and a host without any window is `missing`. Values are never estimated, and missing values are `null`.
+
+`--refresh-codex` first runs the host's own `codex app-server` with `--codex-timeout` (default `10s`). A failure is reported as `refresh_error` on the `codex` entry and does not hide the other hosts. Traceary never reads credentials. See [host quota windows](../integrations/quota.md).
+
+Useful flags: `--json`, `--refresh-codex`, `--codex-timeout`, `--db-path`.
+
 ### `traceary doctor --alias-add` / `--alias-remove` / `--alias-list`
 
 Manage operator-reviewed session/workspace aliases used by the current diagnostic projection. These flags absorb the former `store workspace-alias add|list|remove` leaves. Add requires `--session`, `--workspace`, and `--reviewed-by`; aliases never rewrite canonical provenance. `doctor --fix` does not invent aliases. Default doctor inspect is unchanged except an additive `workspace-aliases` check on the small-store path.

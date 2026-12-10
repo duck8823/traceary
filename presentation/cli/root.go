@@ -46,6 +46,7 @@ type RootCLI struct {
 	geminiUsage                  usecase.GeminiUsageCaptureUsecase
 	geminiHeadlessUsage          application.GeminiHeadlessUsageStreamFactory
 	antigravityUsage             usecase.AntigravityUsageCaptureUsecase
+	quota                        usecase.QuotaUsecase
 	grokUsage                    usecase.GrokUsageCaptureUsecase
 	grokHeadlessUsage            application.GrokHeadlessUsageStreamFactory
 	kimiUsage                    usecase.KimiUsageCaptureUsecase
@@ -212,6 +213,11 @@ func WithGeminiHeadlessUsage(factory application.GeminiHeadlessUsageStreamFactor
 // WithAntigravityUsage injects cumulative status and unavailable Stop capture.
 func WithAntigravityUsage(usage usecase.AntigravityUsageCaptureUsecase) RootCLIOption {
 	return func(c *RootCLI) { c.antigravityUsage = usage }
+}
+
+// WithQuota injects the host-owned quota window capture/read use case.
+func WithQuota(quota usecase.QuotaUsecase) RootCLIOption {
+	return func(c *RootCLI) { c.quota = quota }
 }
 
 // WithGrokUsage injects headless usage and unavailable Stop capture.
