@@ -146,6 +146,8 @@ implementation must prove memory use and overload behavior under the fixed load.
 | Subscriber pending output | 256 KiB per subscription, at most 4 subscriptions/run; disconnect slow consumer with gap |
 | Active runs | 256; reject launch without evicting runs |
 | Launch history | 1,024 unsettled launch records; 4,096 retained in total; settled overflow is retired by a recorded transition (below) |
+| Settled owned runs in memory | 256 per epoch (child handle + output ring); oldest settled, reconciled, released run evicted first; live/unreconciled/uncertain runs never evicted |
+| Released launch request IDs | 4,096 per epoch (request + final snapshot only); FIFO idempotency window |
 | Input request | 16 KiB decoded bytes; larger input rejected before write |
 | Receipt ledger | 1,024 entries/run, bounded metadata only; no content; reserve 16 for stop/lifecycle, reject new input before exhaustion; never forget uncertain receipts |
 | Registry | 100 projects, 1,000 worktrees; overflow rejects mutations |
@@ -188,10 +190,29 @@ are unsettled. A reserved record left by a definitive start failure is not
 distinguishable from a crash before publication and stays unsettled.
 
 In memory, a successful launch or resume releases its request ticket once its
-owned run has exited and the exit was durably reconciled; the request ID then no
-longer deduplicates. While the run is owned, duplicates still share it. Failed,
-aborted and uncertain requests keep their tickets and are never replayed; a
-duplicate of a released resume is answered from its durable attempt.
+owned run has exited and the exit was durably reconciled. While the run is owned,
+duplicates still share it. Failed, aborted and uncertain requests keep their
+tickets and are never replayed; a duplicate of a released resume is answered from
+its durable attempt.
+
+A released launch request ID keeps deduplicating through a small tombstone (the
+exact request and the final settled snapshot, no child or output), so a client
+that lost its transport and retries with the echoed request ID receives the same
+run instead of a second child; a reused ID with another binding is rejected as
+changed. Tombstones form a FIFO window of 4,096 IDs per epoch, matching the
+durable launch history bound. A duplicate older than that window is outside the
+bounded idempotency window and is admitted as a new launch; clients must not rely
+on deduplication beyond it.
+
+Settled owned runs (child handle plus up to a 2 MiB output ring) are bounded in
+memory to 256 per epoch, mirroring the active-run bound so that worst-case output
+memory is twice the live budget. Only runs that exited, were durably reconciled
+without publication uncertainty and whose request tickets were released are
+eligible; the oldest is evicted first, skipping one with an in-flight control
+coordinator. Live, unreconciled and uncertain runs are never evicted. After
+eviction the run leaves `List`/`Page`, `Attach`/`Control`/`Receipt` answer not
+found and a projection reader observes a gap; durable launch, receipt and
+recovery records are unaffected.
 
 ## Launch, targeting and explicit control
 

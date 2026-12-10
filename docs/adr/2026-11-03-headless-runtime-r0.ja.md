@@ -127,6 +127,8 @@ native UIのsender/frame検証は後続の追加境界であり、peer UIDで代
 | subscriber出力 | 購読別256 KiB、run別最大4購読、遅いconsumerはgap付き切断 |
 | active run | 256、新launchを拒否し既存runをevictしない |
 | launch履歴 | 未決着launch record 1,024件、保持総数4,096件。決着済みの超過分は記録付き遷移で退役（後述） |
+| memory上の決着済み所有run | epoch別256件（child handleと出力ring）。決着・照合・ticket解放済みの最古runからevict。live・未照合・不確定runはevictしない |
+| 解放済みlaunch request ID | epoch別4,096件（requestと最終snapshotのみ）。FIFOの冪等window |
 | input request | decode後16 KiB、超過はwrite前に拒否 |
 | receipt ledger | run別1,024件、本文なしmetadataのみ。16件をstop/lifecycle用に予約し、inputを先に拒否。不明receiptを忘れない |
 | registry | project 100、worktree 1,000、超過mutationを拒否 |
@@ -164,8 +166,19 @@ summaryは除いた内容を含まない。metadata exportは`retired_runs`、`r
 確定的なstart失敗で残ったreserved recordはpublication前のcrashと区別できないため未決着のままとする。
 
 memory上では、成功したlaunch/resumeのrequest ticketを、所有runが終了しその終了を永続的に照合した時点で解放する。
-以後そのrequest IDは重複排除しない。runを所有している間の重複は同じrunを共有する。
+runを所有している間の重複は同じrunを共有する。
 失敗・中断・不確定のrequestはticketを保持し、再実行しない。解放済みresumeの重複は永続attemptから回答する。
+
+解放済みlaunchのrequest IDは小さなtombstone（同一requestと最終決着snapshotのみ。childや出力は持たない）で重複排除を続ける。
+transportを失い、返されたrequest IDで再試行したclientは二つ目のchildではなく同じrunを受け取る。別bindingでIDを再利用した場合はchangedとして拒否する。
+tombstoneはepoch別4,096 IDのFIFO windowで、永続launch履歴の上限に合わせる。
+これより古い重複は有界な冪等windowの外であり、新しいlaunchとして受理される。clientはwindowを超えた重複排除に依存してはならない。
+
+決着済み所有run（child handleと最大2 MiBの出力ring）はmemory上でepoch別256件に制限する。
+active run上限と同じ値とし、最悪時の出力memoryをlive予算の2倍に抑える。
+対象は終了し、publication不確定なしで永続照合され、request ticketを解放済みのrunに限る。最古から順にevictし、制御coordinatorが実行中のrunは飛ばす。
+live・未照合・不確定runはevictしない。
+evict後のrunは`List`/`Page`から消え、`Attach`/`Control`/`Receipt`はnot foundを返し、projection読者はgapを観測する。永続のlaunch・receipt・recovery recordには影響しない。
 
 ## 起動、対象検証、明示操作
 
