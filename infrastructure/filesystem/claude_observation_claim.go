@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"golang.org/x/xerrors"
-	"io"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/duck8823/traceary/application"
 	domain "github.com/duck8823/traceary/domain/runtime"
@@ -31,7 +29,7 @@ func (claudeObservationClaimDecoder) Decode(ctx context.Context, in application.
 	}
 	fields := contract.ClaimFields()
 	invalid := application.ErrInvalidClaudeObservationClaim
-	if len(in.Payload) > application.MaxClaudeObservationClaimPayloadBytes || !utf8.ValidString(in.Payload) {
+	if !claimPayloadAdmissible(in.Payload, application.MaxClaudeObservationClaimPayloadBytes) {
 		return application.ClaudeObservationClaims{}, invalid
 	}
 	decoder := json.NewDecoder(strings.NewReader(in.Payload))
@@ -57,14 +55,9 @@ func (claudeObservationClaimDecoder) Decode(ctx context.Context, in application.
 		if !ok {
 			return application.ClaudeObservationClaims{}, invalid
 		}
-		selected := false
-		for _, name := range fields {
-			if strings.EqualFold(key, name) {
-				if key != name {
-					return application.ClaudeObservationClaims{}, invalid
-				}
-				selected = true
-			}
+		selected, exact := claimField(key, fields)
+		if selected && !exact {
+			return application.ClaudeObservationClaims{}, invalid
 		}
 		// Decode/discard unknown JSON without interpreting nested claims, paths,
 		// prompt_id, tool fields, descriptor hints, or purported turn identities.
@@ -84,11 +77,7 @@ func (claudeObservationClaimDecoder) Decode(ctx context.Context, in application.
 		}
 		values[key] = value
 	}
-	end, err := decoder.Token()
-	if err != nil || end != json.Delim('}') {
-		return application.ClaudeObservationClaims{}, invalid
-	}
-	if _, err = decoder.Token(); err != io.EOF {
+	if !claimObjectClosed(decoder) {
 		return application.ClaudeObservationClaims{}, invalid
 	}
 	if err = ctx.Err(); err != nil {

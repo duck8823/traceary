@@ -3,22 +3,17 @@ package application
 import (
 	"context"
 	"errors"
-	domain "github.com/duck8823/traceary/domain/runtime"
 )
 
 // MaxClaudeObservationClaimPayloadBytes bounds optional parsing, not primary capture.
-const MaxClaudeObservationClaimPayloadBytes = 1 << 20
+const MaxClaudeObservationClaimPayloadBytes = MaxObservationClaimPayloadBytes
 
 // ErrInvalidClaudeObservationClaim never includes native payload values.
 var ErrInvalidClaudeObservationClaim = errors.New("invalid Claude observation claim")
 
 // ClaudeObservationClaimInput borrows primary input; SourceVersion selects a
 // format, not verified native provenance, generation, or current interaction.
-type ClaudeObservationClaimInput struct {
-	SourceVersion    string
-	ExpectedBoundary domain.ObservationKind
-	Payload          string
-}
+type ClaudeObservationClaimInput = ObservationClaimInput
 
 // ClaudeObservationClaims exposes only untrusted session correlation. Native
 // prompt_id is not a turn identity. Available grants no execution authority.

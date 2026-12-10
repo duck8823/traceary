@@ -3,22 +3,17 @@ package application
 import (
 	"context"
 	"errors"
-	domain "github.com/duck8823/traceary/domain/runtime"
 )
 
 // MaxAntigravityObservationClaimPayloadBytes limits optional parsing only.
-const MaxAntigravityObservationClaimPayloadBytes = 1 << 20
+const MaxAntigravityObservationClaimPayloadBytes = MaxObservationClaimPayloadBytes
 
 // ErrInvalidAntigravityObservationClaim never contains native payload values.
 var ErrInvalidAntigravityObservationClaim = errors.New("invalid Antigravity observation claim")
 
 // AntigravityObservationClaimInput borrows primary input. Version and boundary
 // select a format, not verified source, generation or event provenance.
-type AntigravityObservationClaimInput struct {
-	SourceVersion    string
-	ExpectedBoundary domain.ObservationKind
-	Payload          string
-}
+type AntigravityObservationClaimInput = ObservationClaimInput
 
 // AntigravityObservationClaims carries untrusted session correlation only.
 // Available never grants live-state, permission, ownership or recovery authority.

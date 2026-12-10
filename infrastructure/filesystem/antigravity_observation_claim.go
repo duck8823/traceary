@@ -6,9 +6,7 @@ import (
 	"github.com/duck8823/traceary/application"
 	domain "github.com/duck8823/traceary/domain/runtime"
 	"golang.org/x/xerrors"
-	"io"
 	"strings"
-	"unicode/utf8"
 )
 
 type antigravityObservationClaimDecoder struct{}
@@ -32,9 +30,8 @@ func (antigravityObservationClaimDecoder) Decode(ctx context.Context, in applica
 	if len(fields) != 1 {
 		return empty, nil
 	}
-	sessionField := fields[0]
 	invalid := application.ErrInvalidAntigravityObservationClaim
-	if len(in.Payload) > application.MaxAntigravityObservationClaimPayloadBytes || !utf8.ValidString(in.Payload) {
+	if !claimPayloadAdmissible(in.Payload, application.MaxAntigravityObservationClaimPayloadBytes) {
 		return empty, invalid
 	}
 	decoder := json.NewDecoder(strings.NewReader(in.Payload))
@@ -62,8 +59,8 @@ func (antigravityObservationClaimDecoder) Decode(ctx context.Context, in applica
 		if !ok {
 			return empty, invalid
 		}
-		if strings.EqualFold(key, sessionField) {
-			if key != sessionField || seen {
+		if selected, exact := claimField(key, fields); selected {
+			if !exact || seen {
 				return empty, invalid
 			}
 			seen = true
@@ -89,11 +86,7 @@ func (antigravityObservationClaimDecoder) Decode(ctx context.Context, in applica
 			}
 		}
 	}
-	token, err = decoder.Token()
-	if err != nil || token != json.Delim('}') {
-		return empty, invalid
-	}
-	if _, err = decoder.Token(); err != io.EOF {
+	if !claimObjectClosed(decoder) {
 		return empty, invalid
 	}
 	if err = ctx.Err(); err != nil {
