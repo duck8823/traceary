@@ -220,6 +220,8 @@ var preparedMigrationManifest = map[int64]migrationManifestEntry{
 	// 87 adds prompt lifecycle state, then backfills stable request IDs and builds indexes.
 	// SQLite visits existing ledger rows; cost is not benchmarked, so it is offline.
 	87: {Version: 87, Name: "000087_add_consolidation_prompt_delivery.sql", SHA256: "2efcdae07bffbfc67dd8a4f61dbd5f1b4f030282103690b530b026eeb65a6ed6", Class: MigrationDataDependentOffline, ConservationLawID: ConservationLawBaseConserving},
+	// 88 creates the empty quota_snapshots table (#2512); constant installation.
+	88: {Version: 88, Name: "000088_create_quota_snapshots.sql", SHA256: "3f8830c1e708561f06318e57a3a53968fe86d859c7a28882c8907ce01252fad1", Class: MigrationConstantInPlace, ConservationLawID: ConservationLawBaseConserving},
 }
 
 func conservationLawFor(version int64) ConservationLawID {

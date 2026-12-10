@@ -53,8 +53,8 @@ func TestStoreInitAppliesOfflineMigrations(t *testing.T) {
 	if err := current.InitializeAuthorized(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := maxSchemaVersion(t, path); got != 87 {
-		t.Fatalf("schema version=%d, want 87", got)
+	if got := maxSchemaVersion(t, path); got != 88 {
+		t.Fatalf("schema version=%d, want 88", got)
 	}
 }
 
@@ -66,8 +66,8 @@ func TestEmptyStoreReachesCurrentSchemaImplicitly(t *testing.T) {
 	if err := store.Initialize(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := maxSchemaVersion(t, path); got != 87 {
-		t.Fatalf("schema version=%d, want 87", got)
+	if got := maxSchemaVersion(t, path); got != 88 {
+		t.Fatalf("schema version=%d, want 88", got)
 	}
 }
 
