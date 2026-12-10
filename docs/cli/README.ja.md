@@ -935,6 +935,14 @@ sessions、events、commands、usage は、1つの読み取り専用トランザ
 `unavailable_observations` は、usage カウンターがすべて利用できない observation の
 件数です。これには、カウンターの合計から除外された observation も含まれます。
 
+### `traceary report quota`
+
+ホスト自身の情報源から取得した、ホストごとの最新の週次クォータ（残量 %・次回リセット）を表示します。Claude Code と Antigravity は statusline stdin（`traceary hook quota <claude|antigravity>` による opt-in）、Codex は `app-server` から取得します。各バケットは `current` / `stale` / `partial` / `disabled` のいずれかで、週次の値が無いホストは `missing` です。値を推測せず、不明な値は `null` です。ホストが期間を文書化していないバケットは `unclassified` に別掲します。
+
+`--refresh-codex` は、`--codex-timeout`（既定 `10s`）付きでホスト自身の `codex app-server` を先に実行します。失敗は `codex` エントリの `refresh_error` として表示し、他のホストは隠しません。Traceary は認証情報を読みません。[週次クォータの取得](../integrations/weekly-quota.ja.md) を参照してください。
+
+主なフラグ: `--json`、`--refresh-codex`、`--codex-timeout`、`--db-path`。
+
 ### `traceary doctor --alias-add` / `--alias-remove` / `--alias-list`
 
 現在の診断 projection で使う、運用者確認済みのセッション/ワークスペース別名を管理します。旧 `store workspace-alias add|list|remove` を吸収します。add には `--session`、`--workspace`、`--reviewed-by` が必要で、正規 provenance は書き換えません。`doctor --fix` は alias を自動作成しません。既定の doctor inspect は小ストア経路の additive `workspace-aliases` check 以外は変わりません。

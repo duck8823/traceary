@@ -938,6 +938,14 @@ observations. The text report renders this map as `terminal=...`.
 `unavailable_observations` counts observations for which all usage counters
 are unavailable, including observations excluded from counter totals.
 
+### `traceary report quota`
+
+Show the latest weekly quota (remaining %, next reset) per host, captured from host-owned sources: Claude Code and Antigravity statusline stdin (opt-in through `traceary hook quota <claude|antigravity>`), and Codex `app-server`. Each bucket reports `current`, `stale`, `partial`, or `disabled`, and a host without a weekly value is `missing`. Values are never estimated, and missing values are `null`. Buckets whose window the host does not document are listed separately under `unclassified`.
+
+`--refresh-codex` first runs the host's own `codex app-server` with `--codex-timeout` (default `10s`). A failure is reported as `refresh_error` on the `codex` entry and does not hide the other hosts. Traceary never reads credentials. See [weekly quota capture](../integrations/weekly-quota.md).
+
+Useful flags: `--json`, `--refresh-codex`, `--codex-timeout`, `--db-path`.
+
 ### `traceary doctor --alias-add` / `--alias-remove` / `--alias-list`
 
 Manage operator-reviewed session/workspace aliases used by the current diagnostic projection. These flags absorb the former `store workspace-alias add|list|remove` leaves. Add requires `--session`, `--workspace`, and `--reviewed-by`; aliases never rewrite canonical provenance. `doctor --fix` does not invent aliases. Default doctor inspect is unchanged except an additive `workspace-aliases` check on the small-store path.

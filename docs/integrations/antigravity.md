@@ -60,7 +60,7 @@ Configure this wrapper in `~/.gemini/antigravity-cli/settings.json`:
 
 This is opt-in and is not modified by `traceary hooks install`.
 
-Traceary accepts only `idle` payloads and stores `total_input_tokens` and `total_output_tokens` as the latest immutable snapshot for the conversation/model source. Older snapshots are superseded rather than added. It ignores `current_usage`, cache counters, quota, email, account fields, and cost. A repeated snapshot is idempotent; a cumulative regression fails closed. When a `Stop` transcript exposes a stable completed-turn step, that uncorrelatable boundary is stored separately as usage **unavailable**. If no stable step exists, Traceary does not invent a call identity. It never estimates usage from transcript length or command count.
+Traceary accepts only `idle` payloads and stores `total_input_tokens` and `total_output_tokens` as the latest immutable snapshot for the conversation/model source. Older snapshots are superseded rather than added. It ignores `current_usage`, cache counters, quota, email, account fields, and cost. Weekly quota is captured only by the separate opt-in `traceary hook quota antigravity` command; see [weekly quota capture](./weekly-quota.md). A repeated snapshot is idempotent; a cumulative regression fails closed. When a `Stop` transcript exposes a stable completed-turn step, that uncorrelatable boundary is stored separately as usage **unavailable**. If no stable step exists, Traceary does not invent a call identity. It never estimates usage from transcript length or command count.
 
 ## Limitations
 
