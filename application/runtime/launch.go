@@ -77,6 +77,9 @@ type ownedRun struct {
 	child            OwnedChild
 	done             chan struct{}
 	waitErr          error
+	// recoveryErr keeps a failure to persist this run's qualified recovery
+	// record, so Resume reports it instead of an unexplained missing record.
+	recoveryErr error
 	// The admitting request ticket, released once this run settles cleanly.
 	ticket *launchTicket
 	resume *resumeTicket
@@ -358,10 +361,12 @@ func (s *Runtime) reconcile(run *ownedRun) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	journalErr := s.journal.SaveLaunch(ctx, snapshot)
 	cancel()
+	var recoveryErr error
 	if exitKnown && journalErr == nil {
-		s.persistOwnedRecovery(run.child, snapshot, run.recoveryExpected, published)
+		recoveryErr = s.persistOwnedRecovery(run.child, snapshot, run.recoveryExpected, published)
 	}
 	s.mu.Lock()
+	run.recoveryErr = recoveryErr
 	if journalErr != nil {
 		run.markUncertain()
 	}

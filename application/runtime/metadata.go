@@ -42,11 +42,14 @@ type MetadataExport struct {
 	EndpointRevision  string `json:"endpoint_revision"`
 	InterruptedRuns   int    `json:"interrupted_runs"`
 	RetainedShutdowns int    `json:"retained_shutdowns"`
-	// RetiredRuns/RetiredShutdowns/RetiredControlRuns count settled records removed
-	// by explicit recorded retention transitions; the content itself is gone.
+	// RetiredRuns/RetiredShutdowns/RetiredControlRuns/RetiredRecoveryRecords/
+	// RetiredResumeAttempts count settled records removed by explicit recorded
+	// retention transitions; the content itself is gone.
 	RetiredRuns              uint64                   `json:"retired_runs"`
 	RetiredShutdowns         uint64                   `json:"retired_shutdowns"`
 	RetiredControlRuns       uint64                   `json:"retired_control_runs"`
+	RetiredRecoveryRecords   uint64                   `json:"retired_recovery_records"`
+	RetiredResumeAttempts    uint64                   `json:"retired_resume_attempts"`
 	RetainedUpdateDeferral   bool                     `json:"retained_update_deferral"`
 	RetainedAutoStartOptIn   bool                     `json:"retained_autostart_opt_in"`
 	RetainedEndpointEvidence bool                     `json:"retained_endpoint_evidence"`

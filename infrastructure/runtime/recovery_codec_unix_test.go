@@ -98,7 +98,8 @@ func TestRecoveryCodecRejectsClosedSchemaAmbiguityAndMalformedLinks(t *testing.T
 		{name: "unknown field", input: append(append([]byte{}, data[:len(data)-1]...), []byte(`,"payload":"forbidden"}`)...), want: domain.ErrInvalid},
 		{name: "trailing document", input: append(append([]byte{}, data...), []byte(` {}`)...), want: domain.ErrInvalid},
 		{name: "invalid utf8", input: append(append([]byte{}, data...), 0xff), want: domain.ErrInvalid},
-		{name: "unknown version is unsupported", input: bytes.Replace(data, []byte(`"version":1`), []byte(`"version":2`), 1), want: domain.ErrUnsupported},
+		{name: "unknown version is unsupported", input: bytes.Replace(data, []byte(`"version":1`), []byte(`"version":3`), 1), want: domain.ErrUnsupported},
+		{name: "retention version without summaries", input: bytes.Replace(data, []byte(`"version":1`), []byte(`"version":2`), 1), want: domain.ErrInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := decodeRecovery(tc.input, execution)

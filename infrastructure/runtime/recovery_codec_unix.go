@@ -21,6 +21,11 @@ type recoveryEnvelope struct {
 	Revision *uint64               `json:"revision"`
 	Records  []recoveryRecord      `json:"records"`
 	Attempts []resumeAttemptRecord `json:"attempts"`
+	// RetiredRecords/RetiredAttempts are the mandatory version-2 summaries of
+	// settled recovery units removed by an explicit retention transition; both
+	// are absent from version 1 and present together in version 2.
+	RetiredRecords  *retentionRecord `json:"retired_records,omitempty"`
+	RetiredAttempts *retentionRecord `json:"retired_attempts,omitempty"`
 }
 
 type recoveryBindingRecord struct {
@@ -147,8 +152,8 @@ func encodeRecovery(doc recoveryEnvelope, execution executionEnvelope) ([]byte, 
 	return marshalBounded(doc, maxRecoveryMetadataBytes)
 }
 
-// recoveryDocument admits recovery.json version 1.
-var recoveryDocument = strictDocument{maxArray: defaultUniqueArrayBound, invalid: domain.ErrInvalid, unsupported: domain.ErrUnsupported, version: documentVersion, accepts: acceptVersions(1)}
+// recoveryDocument admits recovery.json version 1 and the retention version 2.
+var recoveryDocument = strictDocument{maxArray: defaultUniqueArrayBound, invalid: domain.ErrInvalid, unsupported: domain.ErrUnsupported, version: documentVersion, accepts: acceptVersions(retentionFreeVersion, retentionVersion)}
 
 func decodeRecovery(data []byte, execution executionEnvelope) (recoveryEnvelope, error) {
 	if len(data) > maxRecoveryMetadataBytes {
@@ -184,13 +189,16 @@ func sameRecoveryJSON(a, b []byte) bool {
 }
 
 func validateRecovery(doc recoveryEnvelope, execution executionEnvelope) error {
-	if doc.Version != 1 || doc.Revision == nil || doc.Records == nil || doc.Attempts == nil {
+	if doc.Revision == nil || doc.Records == nil || doc.Attempts == nil {
+		return domain.ErrInvalid
+	}
+	if !validRetention(doc.Version, doc.RetiredRecords, *doc.Revision) || !validRetention(doc.Version, doc.RetiredAttempts, *doc.Revision) {
 		return domain.ErrInvalid
 	}
 	if len(doc.Records) > domain.MaxLaunchRequests || len(doc.Attempts) > domain.MaxLaunchRequests {
 		return domain.ErrLimit
 	}
-	if *doc.Revision < uint64(len(doc.Records)+len(doc.Attempts)) {
+	if !recoveryRevisionCovers(doc) {
 		return domain.ErrInvalid
 	}
 	runs := make(map[string]domain.RunSnapshot, len(execution.Launches))
@@ -305,6 +313,25 @@ func recoveryConversationActive(attempt domain.ResumeAttemptState, next domain.R
 	expected.Identity = attempt.Next
 	expected.PID = next.PID
 	return expected != receipt.Binding.Snapshot()
+}
+
+// recoveryRevisionCovers checks that every retained or retired record and
+// attempt consumed at least one revision, without overflowing the sum.
+func recoveryRevisionCovers(doc recoveryEnvelope) bool {
+	rest := *doc.Revision
+	counts := []uint64{uint64(len(doc.Records)), uint64(len(doc.Attempts))}
+	for _, r := range []*retentionRecord{doc.RetiredRecords, doc.RetiredAttempts} {
+		if r != nil {
+			counts = append(counts, r.Retired)
+		}
+	}
+	for _, count := range counts {
+		if rest < count {
+			return false
+		}
+		rest -= count
+	}
+	return true
 }
 
 func recoveryBindingMatchesRun(binding domain.RecoveryBindingState, run domain.RunSnapshot) bool {

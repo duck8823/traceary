@@ -57,7 +57,8 @@ func recordRetirement(r **retentionRecord, count int, nextRevision uint64) {
 
 // launchReferences returns every run still referenced by another durable
 // document. A referenced record is never compacted, even when settled: recovery
-// records and resume attempts are recoverable state, control receipt groups keep
+// records and resume attempts keep their runs until their own unit is retired
+// (see retireRecoveryUnit), control receipt groups keep
 // their exact binding, and interruptions describe a previous epoch.
 func (s *ExecutionStore) launchReferences(fd int, execution executionEnvelope) (map[string]bool, error) {
 	recovery, _, err := s.readRecovery(fd, execution)
