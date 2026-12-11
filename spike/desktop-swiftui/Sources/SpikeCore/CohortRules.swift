@@ -291,3 +291,72 @@ public struct RunArguments: Equatable, Sendable {
                             agreedWindow: values["--agreed-window"], toolchain: values["--toolchain"], dryRun: dryRun)
     }
 }
+
+// MARK: Pre-load correlation self-check
+
+/// Before idle CPU and every trial window, one tagged probe key is posted to
+/// each terminal (outside every measurement window, never a sample). The app
+/// must report that exact id with a commit within 1 s. Anything else is an
+/// instrument defect and aborts the run as a harness failure, so it can never
+/// surface as a gate failure in the judged first complete run. Unmatched
+/// samples inside trials are not affected: they stay +inf.
+public enum CorrelationSelfCheck {
+    public enum Outcome: String, Codable, Sendable { case matched, untagged, wrongId, noReply, noCommitWithin1s }
+
+    public struct Result: Codable, Sendable, Equatable {
+        public var terminal: Int
+        public var postedId: Int64
+        public var startMach: UInt64
+        public var reportedIds: [Int64]
+        public var commitMach: UInt64?
+        public var latencyMs: Double?
+        public var outcome: Outcome
+        public var ok: Bool { outcome == .matched }
+    }
+
+    /// Recorded in the run header; `planned` is written before anything runs.
+    public struct Record: Codable, Sendable, Equatable {
+        public var planned = "one tagged probe key per terminal (idle fixtures) after spawn and raw-mode readback, before idle CPU and any trial window; exact id with a commit within 1 s required; otherwise harness failure"
+        public var results: [Result] = []
+        public var passed: Bool?
+        public var failure: String?
+        public init() {}
+    }
+
+    public static let deadlineMs: Double = 1000
+
+    /// Evaluates one probe against the app's `inputSample` records.
+    public static func evaluate(terminal: Int, postedId: Int64, startMach: UInt64, events: [[String: Any]],
+                                deadlineMs: Double = deadlineMs,
+                                toMs: (UInt64, UInt64) -> Double = MachTime.milliseconds) -> Result {
+        let mine = events.filter { $0.int("terminal") == terminal }
+        let ids = mine.map { $0.i64("harnessSampleId") ?? 0 }
+        var r = Result(terminal: terminal, postedId: postedId, startMach: startMach, reportedIds: ids,
+                       commitMach: nil, latencyMs: nil, outcome: .noReply)
+        if let e = mine.first(where: { $0.i64("harnessSampleId") == postedId }) {
+            r.commitMach = e.u64("commitMach")
+            if let c = r.commitMach {
+                let ms = toMs(startMach, c)
+                r.latencyMs = ms
+                r.outcome = ms >= 0 && ms <= deadlineMs ? .matched : .noCommitWithin1s
+            } else {
+                r.outcome = .noCommitWithin1s
+            }
+        } else if ids.contains(0) {
+            r.outcome = .untagged
+        } else if !ids.isEmpty {
+            r.outcome = .wrongId
+        }
+        return r
+    }
+
+    /// The harness-failure reason, or nil when every terminal matched.
+    public static func failure(_ results: [Result], terminals: Int = 3) -> String? {
+        if results.count != terminals { return "self-check covered \(results.count)/\(terminals) terminals" }
+        let bad = results.filter { !$0.ok }
+        guard !bad.isEmpty else { return nil }
+        return "input correlation self-check failed: " + bad.map {
+            "terminal \($0.terminal + 1) posted id \($0.postedId): \($0.outcome.rawValue) (reported ids \($0.reportedIds))"
+        }.joined(separator: "; ")
+    }
+}

@@ -221,3 +221,55 @@ private func rec(_ pid: Int32, _ ppid: Int32, _ name: String, coalition: UInt64 
         #expect(!RawPTY.isRaw(oflag: 0, lflag: tcflag_t(ECHO)))
     }
 }
+
+@Suite struct CorrelationSelfCheckTests {
+    private func event(_ terminal: Int, id: Int64, commit: UInt64?) -> [String: Any] {
+        var e: [String: Any] = ["type": "inputSample", "terminal": NSNumber(value: terminal),
+                                "harnessSampleId": NSNumber(value: id)]
+        if let commit { e["commitMach"] = NSNumber(value: commit) }
+        return e
+    }
+
+    @Test("exact id with a commit within 1 s matches")
+    func match() {
+        let r = CorrelationSelfCheck.evaluate(terminal: 1, postedId: 7, startMach: 1_000,
+                                              events: [event(0, id: 6, commit: 1_010), event(1, id: 7, commit: 1_030)], toMs: ms)
+        #expect(r.outcome == .matched && r.latencyMs == 30 && r.ok)
+    }
+
+    @Test("an untagged record (id 0) is untagged")
+    func untagged() {
+        let r = CorrelationSelfCheck.evaluate(terminal: 0, postedId: 7, startMach: 1_000,
+                                              events: [event(0, id: 0, commit: 1_010)], toMs: ms)
+        #expect(r.outcome == .untagged && r.reportedIds == [0])
+    }
+
+    @Test("a different non-zero id is a wrong id; another terminal's match does not count")
+    func wrongId() {
+        let r = CorrelationSelfCheck.evaluate(terminal: 2, postedId: 7, startMach: 1_000,
+                                              events: [event(2, id: 9, commit: 1_010), event(1, id: 7, commit: 1_010)], toMs: ms)
+        #expect(r.outcome == .wrongId && r.reportedIds == [9])
+    }
+
+    @Test("no record is no reply; a match without a commit in 1 s fails")
+    func timeout() {
+        #expect(CorrelationSelfCheck.evaluate(terminal: 0, postedId: 7, startMach: 1_000, events: [], toMs: ms).outcome == .noReply)
+        #expect(CorrelationSelfCheck.evaluate(terminal: 0, postedId: 7, startMach: 1_000,
+                                              events: [event(0, id: 7, commit: 2_001)], toMs: ms).outcome == .noCommitWithin1s)
+        #expect(CorrelationSelfCheck.evaluate(terminal: 0, postedId: 7, startMach: 1_000,
+                                              events: [event(0, id: 7, commit: nil)], toMs: ms).outcome == .noCommitWithin1s)
+    }
+
+    @Test("any non-matching terminal, or fewer than three, is a harness failure reason")
+    func failure() {
+        let ok = (0..<3).map { t in
+            CorrelationSelfCheck.evaluate(terminal: t, postedId: Int64(t + 1), startMach: 0,
+                                          events: [event(t, id: Int64(t + 1), commit: 5)], toMs: ms)
+        }
+        #expect(CorrelationSelfCheck.failure(ok) == nil)
+        var bad = ok
+        bad[1] = CorrelationSelfCheck.evaluate(terminal: 1, postedId: 2, startMach: 0, events: [event(1, id: 0, commit: 5)], toMs: ms)
+        #expect(CorrelationSelfCheck.failure(bad)?.contains("terminal 2 posted id 2: untagged") == true)
+        #expect(CorrelationSelfCheck.failure(Array(ok.prefix(2))) == "self-check covered 2/3 terminals")
+    }
+}

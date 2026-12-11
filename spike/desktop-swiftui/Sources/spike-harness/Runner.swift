@@ -84,6 +84,7 @@ final class Runner {
             runStartup()
             let (conn, co) = try launch(runName: "session")
             defer { conn.terminate() }
+            try runCorrelationSelfCheck(conn, co)
             try runIdleCPU(conn, co)
             for t in Self.trialOrder { try runTrial(t.name, candidate: t.candidate, conn, co) }
             try runT5(conn, co)
@@ -146,6 +147,59 @@ final class Runner {
             return nil
         }
         return ProcessSetUnion.measured(start: start, end: snap, fixtureExecutable: TerminalFixture.executable)
+    }
+
+    // MARK: Correlation self-check
+
+    /// After spawn and raw-mode readback, before idle CPU and every trial
+    /// window: one tagged probe key per terminal, not a sample. A missing,
+    /// untagged or wrong id, or no commit within 1 s, aborts the run as a
+    /// harness failure (an instrument defect, not a gate result).
+    func runCorrelationSelfCheck(_ conn: AppConnection, _ co: Evidence.CoalitionRecord) throws {
+        var run = Evidence.Run(name: "correlationSelfCheck", startedUTC: Self.utcNow(), status: .complete)
+        run.coalition = co
+        run.appPid = conn.pid
+        func fail(_ reason: String) throws -> Never {
+            evidence.correlationSelfCheck.passed = false
+            evidence.correlationSelfCheck.failure = reason
+            run.status = .harnessFailure
+            run.abortCause = reason
+            record(run)
+            throw HarnessError.harnessFailure(reason)
+        }
+        do {
+            _ = try conn.waitEvent(type: "startup", timeout: 30) { $0["firstCommitMach"] != nil }
+            try conn.request("restore")
+            try conn.request("show", ["pane": "terminals"])
+            let spawn = try conn.request("spawn", ["mode": "idle"], timeout: 10)
+            let raw = (spawn["rawModeVerified"] as? [NSNumber])?.map(\.boolValue) ?? []
+            if raw.count != 3 || raw.contains(false) {
+                try fail("raw PTY check failed before the self-check: rawModeVerified=\(raw) errors=\(spawn["errors"] ?? "")")
+            }
+            var results: [CorrelationSelfCheck.Result] = []
+            for terminal in 0..<3 {
+                let focus = try conn.request("focus", ["terminal": terminal], timeout: 2)
+                guard focus.bool("ok") == true else { try fail("could not focus terminal \(terminal + 1) for the self-check") }
+                conn.clearEvents(type: "inputSample")
+                let posted = Injector.key(Injector.letterKeys[terminal].0, text: Injector.letterKeys[terminal].1, pid: conn.pid)
+                _ = try? conn.waitEvent(type: "inputSample", timeout: CorrelationSelfCheck.deadlineMs / 1000 + 0.5) {
+                    $0.int("terminal") == terminal
+                }
+                Thread.sleep(forTimeInterval: 0.2) // let a stray second record arrive
+                results.append(CorrelationSelfCheck.evaluate(terminal: terminal, postedId: posted.sampleId,
+                                                             startMach: posted.startMach,
+                                                             events: conn.eventsSnapshot(type: "inputSample")))
+            }
+            evidence.correlationSelfCheck.results = results
+            if let reason = CorrelationSelfCheck.failure(results) { try fail(reason) }
+            evidence.correlationSelfCheck.passed = true
+            run.notes = results.map { "terminal \($0.terminal + 1): id \($0.postedId) matched in \($0.latencyMs ?? -1) ms (not a sample)" }
+        } catch let e as HarnessError {
+            throw e
+        } catch {
+            try fail("self-check could not complete: \(error)")
+        }
+        record(run)
     }
 
     // MARK: Idle CPU

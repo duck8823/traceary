@@ -126,6 +126,13 @@ final class AppConnection: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// Drops only events of one type (keeps e.g. the startup event).
+    func clearEvents(type: String) {
+        lock.lock()
+        events.removeAll { $0["type"] as? String == type }
+        lock.unlock()
+    }
+
     func terminate(timeout: TimeInterval = 10) {
         app.terminate()
         let deadline = Date().addingTimeInterval(timeout)

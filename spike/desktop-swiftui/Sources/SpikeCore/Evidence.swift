@@ -20,6 +20,8 @@ public struct Evidence: Codable, Sendable {
     /// Item 4: the maintainer-agreed pasteboard measurement window, verbatim
     /// from `--agreed-window`. Nil means the pasteboard gates stay unexecuted.
     public var pasteboardAgreedWindow: String?
+    /// Pre-load input correlation self-check; a failure is a harness failure.
+    public var correlationSelfCheck = CorrelationSelfCheck.Record()
     /// Item 3: CPU and memory become unexecuted for the cohort when process
     /// enumeration fails at a trial's end.
     public var cpuAndMemory = CPUMemoryVerdict()

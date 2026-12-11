@@ -61,6 +61,7 @@ case "plan":
     print("T5: terminal \(PingWindow.killedTerminal + 1) source killed at \(Int(PingWindow.killOffset)) s; \(ps.count) pings \(Int(ps.first!))...\(Int(ps.last!)) s, \(Int(PingWindow.deadlineMs)) ms; excluded from thresholds")
     print("memory: ri_phys_footprint by pid every 1 s during T1-T4, summed over start/end coalition union minus fixture subtree")
     print("pasteboard gates: only with --agreed-window; otherwise unexecuted")
+    print("correlation self-check: \(CorrelationSelfCheck.Record().planned)")
     print("timebase: \(MachTime.timebase.numer)/\(MachTime.timebase.denom)")
 
 case "check-access":
@@ -88,6 +89,7 @@ case "run":
     evidence.pasteboardAgreedWindow = ra.agreedWindow
     if ra.dryRun {
         // Parses and prints the header only: no launch, no event, no permission read.
+        FileHandle.standardError.write(Data("dry run: a real run would first run the input correlation self-check: \(evidence.correlationSelfCheck.planned)\n".utf8))
         print(String(decoding: try! evidence.encoded(), as: UTF8.self))
         exit(0)
     }
