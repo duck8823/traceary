@@ -161,8 +161,11 @@ public struct ProcessRecord: Codable, Sendable, Equatable {
     public var ppid: Int32
     public var coalitionId: UInt64
     public var executableName: String
-    public init(pid: Int32, ppid: Int32, coalitionId: UInt64, executableName: String) {
+    /// Full executable path from `proc_pidpath`; nil when it could not be read.
+    public var executablePath: String?
+    public init(pid: Int32, ppid: Int32, coalitionId: UInt64, executableName: String, executablePath: String? = nil) {
         self.pid = pid; self.ppid = ppid; self.coalitionId = coalitionId; self.executableName = executableName
+        self.executablePath = executablePath
     }
 }
 

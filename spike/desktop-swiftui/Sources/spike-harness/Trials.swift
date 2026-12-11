@@ -3,30 +3,33 @@ import SpikeCore
 
 extension Runner {
     /// T1 foreground terminal input, T2 foreground resize, T3 foreground diff
-    /// scroll, T4 background (minimized) resize. Each is 60 s of the full
-    /// 3 x 1 MiB/s load; windows start 5 s after the load starts and end no
-    /// later than 5 s before it ends.
-    func runTrial(_ name: String, _ conn: AppConnection, _ co: Evidence.CoalitionRecord) {
+    /// scroll (once per candidate, B1 then B2: Amendment 1 item 5), T4
+    /// background (minimized) resize. Each is 60 s of the full 3 x 1 MiB/s
+    /// load; windows start 5 s after the load starts and end no later than 5 s
+    /// before it ends. Harness failures abort the whole run.
+    func runTrial(_ base: String, candidate: String?, _ conn: AppConnection, _ co: Evidence.CoalitionRecord) throws {
+        let name = candidate.map(CohortJudgement.t3Name) ?? base
         var run = Evidence.Run(name: name, startedUTC: Self.utcNow(), status: .complete)
         run.coalition = co
         run.appPid = conn.pid
-        let foreground = name != "T4"
+        let foreground = base != "T4"
         do {
             try conn.request("restore")
-            try conn.request("show", ["pane": name == "T3" ? "diff" : "terminals", "candidate": diffCandidate])
-            if name == "T4" { try conn.request("minimize") }
+            var show: [String: Any] = ["pane": base == "T3" ? "diff" : "terminals"]
+            if let candidate { show["candidate"] = candidate }
+            try conn.request("show", show)
+            if base == "T4" { try conn.request("minimize") }
+            let startSnap = try startSnapshot(&run, appPid: conn.pid)
             conn.clearEvents()
-            let spawn = try conn.request("spawn", ["mode": "load", "seconds": Int(TrialSchedule.loadSeconds)], timeout: 10)
-            guard spawn.bool("ok") == true, let starts = spawn["spawnMach"] as? [NSNumber], let first = starts.first else {
-                throw HarnessError.aborted("load spawn failed: \(spawn["errors"] ?? "")")
-            }
-            let loadStart = first.uint64Value
+            let loadStart = try spawnLoad(conn, &run)
             var trial = Evidence.TrialRecord(trial: name, foreground: foreground, loadStartMach: loadStart)
+            trial.diffCandidate = candidate
 
-            let sampler = Sampler(conn: conn, appCoalition: co.app, loadStart: loadStart, appPid: conn.pid)
+            let sampler = Sampler(conn: conn, coalition: startSnap.coalitionId, startPids: startSnap.members.map(\.pid),
+                                  loadStart: loadStart, appPid: conn.pid)
             sampler.start()
 
-            switch name {
+            switch base {
             case "T1": trial.interactionSamples = runTerminalSamples(conn, loadStart: loadStart)
             case "T3": trial.interactionSamples = runScrollSamples(conn, loadStart: loadStart)
             default:
@@ -43,11 +46,23 @@ extension Runner {
             sleepUntil(loadStart + offsetTicks(TrialSchedule.loadSeconds))
             sampler.stop()
             trial.memorySamples = sampler.memory
-            trial.maxFootprintBytes = sampler.memory.map(\.footprintBytes).max()
             trial.windowState = sampler.windowStates
+            if let union = endSnapshot(&run, start: startSnap, appPid: conn.pid) {
+                trial.processSet = union
+                if evidence.cpuAndMemory.state == .executed {
+                    trial.maxFootprintBytes = MemoryAccounting.maxSum(sampler.memory, over: union)
+                }
+            } else {
+                trial.processSet = ProcessSet.measured(all: startSnap.members, appCoalition: startSnap.coalitionId,
+                                                       fixtureExecutable: TerminalFixture.executable)
+            }
             trial.delivery = try collectDelivery(conn)
             run.trial = trial
-            if name == "T4" { try conn.request("restore") }
+            if base == "T4" { try conn.request("restore") }
+        } catch let e as HarnessError {
+            if case .harnessFailure = e { throw e }
+            run.status = .aborted
+            run.abortCause = "\(e)"
         } catch {
             run.status = .aborted
             run.abortCause = "\(error)"
@@ -55,12 +70,89 @@ extension Runner {
         record(run)
     }
 
-    var diffCandidate: String { diffCandidateName }
+    /// Spawns the load on all three terminals and checks raw mode on each
+    /// (Amendment 1 item 1); a terminal that is not raw is a harness failure.
+    func spawnLoad(_ conn: AppConnection, _ run: inout Evidence.Run) throws -> UInt64 {
+        let spawn = try conn.request("spawn", ["mode": "load", "seconds": Int(TrialSchedule.loadSeconds)], timeout: 10)
+        let raw = (spawn["rawModeVerified"] as? [NSNumber])?.map(\.boolValue) ?? []
+        if raw.count != 3 || raw.contains(false) {
+            run.status = .harnessFailure
+            run.abortCause = "raw PTY check failed before load: rawModeVerified=\(raw) errors=\(spawn["errors"] ?? "")"
+            record(run)
+            throw HarnessError.harnessFailure(run.abortCause!)
+        }
+        guard spawn.bool("ok") == true, let starts = spawn["spawnMach"] as? [NSNumber], let first = starts.first else {
+            throw HarnessError.aborted("load spawn failed: \(spawn["errors"] ?? "")")
+        }
+        return first.uint64Value
+    }
+
+    // MARK: T5 (Amendment 1 item 6)
+
+    /// PTY source crash run: foreground, 60 s, same load; terminal 2's source
+    /// is killed at 30 s. The main thread must answer a ping within 1 s at every
+    /// second from the kill to the end; terminals 1 and 3 stay byte-exact. T5
+    /// is excluded from interaction, resize, memory and delivery thresholds,
+    /// so no memory is sampled.
+    func runT5(_ conn: AppConnection, _ co: Evidence.CoalitionRecord) throws {
+        var run = Evidence.Run(name: "T5", startedUTC: Self.utcNow(), status: .complete)
+        run.coalition = co
+        run.appPid = conn.pid
+        do {
+            try conn.request("restore")
+            try conn.request("show", ["pane": "terminals"])
+            let startSnap = try startSnapshot(&run, appPid: conn.pid)
+            conn.clearEvents()
+            let loadStart = try spawnLoad(conn, &run)
+            var trial = Evidence.TrialRecord(trial: "T5", foreground: true, loadStartMach: loadStart)
+            trial.excludedFromThresholds = true
+            trial.killedTerminal = PingWindow.killedTerminal
+            trial.killOffsetSeconds = PingWindow.killOffset
+            let metrics = try conn.request("metrics")
+            let terms = metrics["terminals"] as? [[String: Any]] ?? []
+            guard let victim = terms[safe: PingWindow.killedTerminal]?.int("fixturePid") else {
+                throw HarnessError.aborted("no fixture pid for terminal \(PingWindow.killedTerminal + 1)")
+            }
+            sleepUntil(loadStart + offsetTicks(PingWindow.killOffset))
+            trial.killMach = MachTime.now()
+            kill(pid_t(victim), SIGKILL)
+            for offset in PingWindow.schedule() {
+                sleepUntil(loadStart + offsetTicks(offset))
+                let sent = MachTime.now()
+                let reply = try? conn.request("ping", timeout: PingWindow.deadlineMs / 1000)
+                trial.pings.append(PingResult(offsetSeconds: offset, sentMach: sent,
+                                              replyMach: reply == nil ? nil : MachTime.now(),
+                                              mainThread: reply?.bool("mainThread")))
+            }
+            let after = try conn.request("metrics")
+            let victimState = (after["terminals"] as? [[String: Any]])?[safe: PingWindow.killedTerminal]
+            let disconnected = victimState?.bool("connected") == false
+            let alive = kill(conn.pid, 0) == 0
+            let survivors = Set([0, 1, 2]).subtracting([PingWindow.killedTerminal])
+            trial.delivery = try collectDelivery(conn, terminals: survivors)
+            if let union = endSnapshot(&run, start: startSnap, appPid: conn.pid) { trial.processSet = union }
+            let verdict = PingWindow.crashGate(delivery: trial.delivery, disconnectedShown: disconnected, appAlive: alive,
+                                               pings: PingWindow.evaluate(trial.pings))
+            run.notes = ["disconnectReason=\(victimState?.str("disconnectReason") ?? "nil")", verdict.detail]
+            run.trial = trial
+            setGate("PTY source crash", verdict.ok ? .pass : .fail, "T5: " + verdict.detail)
+        } catch let e as HarnessError {
+            if case .harnessFailure = e { throw e }
+            run.status = .aborted
+            run.abortCause = "\(e)"
+            setGate("PTY source crash", .fail, "T5 aborted: \(e)")
+        } catch {
+            run.status = .aborted
+            run.abortCause = "\(error)"
+            setGate("PTY source crash", .fail, "T5 aborted: \(error)")
+        }
+        record(run)
+    }
 
     // MARK: T1
 
     func runTerminalSamples(_ conn: AppConnection, loadStart: UInt64) -> [Evidence.InteractionSample] {
-        var posted: [(Int, Int, Double, UInt64)] = [] // index, terminal, offset, ts
+        var posted: [(Int, Int, Double, Injector.Posted)] = [] // index, terminal, offset, post
         for (i, offset) in TrialSchedule.interactionOffsets.enumerated() {
             let terminal = TrialSchedule.terminal(forSample: i)
             // Focus is set before the sample time and its commit awaited; it is not timed.
@@ -68,21 +160,20 @@ extension Runner {
             _ = try? conn.request("focus", ["terminal": terminal], timeout: 1)
             sleepUntil(loadStart + offsetTicks(offset))
             let (code, text) = Injector.letterKeys[i % Injector.letterKeys.count]
-            let ts = Injector.key(code, text: text, pid: conn.pid)
-            posted.append((i, terminal, offset, ts))
+            posted.append((i, terminal, offset, Injector.key(code, text: text, pid: conn.pid)))
         }
         Thread.sleep(forTimeInterval: TrialSchedule.failedSampleDeadlineMs / 1000 + 0.5)
         let events = conn.eventsSnapshot(type: "inputSample")
-        return posted.map { i, terminal, offset, ts in
-            let e = events.first { $0.u64("eventTimestamp") == ts }
-            return sample(i, terminal: terminal, offset: offset, ts: ts, event: e, requireEcho: true)
+        return posted.map { i, terminal, offset, p in
+            sample(i, terminal: terminal, offset: offset, posted: p, event: InteractionMatch.event(for: p.sampleId, in: events),
+                   requireEcho: true)
         }
     }
 
     // MARK: T3
 
     func runScrollSamples(_ conn: AppConnection, loadStart: UInt64) -> [Evidence.InteractionSample] {
-        var posted: [(Int, Double, UInt64)] = []
+        var posted: [(Int, Double, Injector.Posted)] = []
         for (i, offset) in TrialSchedule.interactionOffsets.enumerated() {
             sleepUntil(loadStart + offsetTicks(offset))
             let lines: Int32 = i < TrialSchedule.interactionSampleCount / 2 ? -3 : 3
@@ -90,23 +181,22 @@ extension Runner {
         }
         Thread.sleep(forTimeInterval: TrialSchedule.failedSampleDeadlineMs / 1000 + 0.5)
         let events = conn.eventsSnapshot(type: "scrollSample")
-        return posted.map { i, offset, ts in
-            let e = events.first { $0.u64("eventTimestamp") == ts }
-            return sample(i, terminal: nil, offset: offset, ts: ts, event: e, requireEcho: false)
+        return posted.map { i, offset, p in
+            sample(i, terminal: nil, offset: offset, posted: p, event: InteractionMatch.event(for: p.sampleId, in: events),
+                   requireEcho: false)
         }
     }
 
-    func sample(_ i: Int, terminal: Int?, offset: Double, ts: UInt64, event: [String: Any]?, requireEcho: Bool) -> Evidence.InteractionSample {
-        var s = Evidence.InteractionSample(index: i, terminal: terminal, scheduledOffset: offset, eventTimestamp: ts,
-                                           commitMach: event?.u64("commitMach"), echoMatched: event?.bool("echoMatched"),
-                                           latencyMs: .failed, failure: nil)
-        guard let e = event else { s.failure = "no app record for event timestamp"; return s }
-        if requireEcho && e.bool("echoMatched") != true { s.failure = "echo mismatch"; return s }
-        guard let commit = e.u64("commitMach") else { s.failure = "no commit"; return s }
-        let ms = MachTime.milliseconds(from: ts, to: commit)
-        if ms > TrialSchedule.failedSampleDeadlineMs || ms < 0 { s.failure = "no commit within 1 s"; return s }
-        s.latencyMs = .ms(ms)
-        return s
+    /// Latency is from the harness's pre-post mach time to the app's commit
+    /// (Amendment 1 item 2); the app's `NSEvent.timestamp` is kept for diagnosis.
+    func sample(_ i: Int, terminal: Int?, offset: Double, posted: Injector.Posted, event: [String: Any]?,
+                requireEcho: Bool) -> Evidence.InteractionSample {
+        let r = InteractionMatch.latency(startMach: posted.startMach, commitMach: event?.u64("commitMach"),
+                                         found: event != nil, echoMatched: requireEcho ? event?.bool("echoMatched") : true)
+        return Evidence.InteractionSample(index: i, terminal: terminal, scheduledOffset: offset, harnessSampleId: posted.sampleId,
+                                          startMach: posted.startMach, commitMach: event?.u64("commitMach"),
+                                          appEventTimestampSeconds: event?.double("eventTimestampSeconds"),
+                                          echoMatched: event?.bool("echoMatched"), latencyMs: r.latency, failure: r.failure)
     }
 
     // MARK: T2 / T4
@@ -136,12 +226,12 @@ extension Runner {
 
     /// Waits for every fixture to report the end of its load and the reader to
     /// drain, then compares sent and delivered SHA-256 and the in-flight cap.
-    func collectDelivery(_ conn: AppConnection) throws -> [Evidence.DeliveryRecord] {
+    func collectDelivery(_ conn: AppConnection, terminals: Set<Int> = [0, 1, 2]) throws -> [Evidence.DeliveryRecord] {
         let deadline = Date().addingTimeInterval(60)
         var metrics: [String: Any] = [:]
         while Date() < deadline {
             metrics = try conn.request("metrics")
-            let terms = metrics["terminals"] as? [[String: Any]] ?? []
+            let terms = (metrics["terminals"] as? [[String: Any]] ?? []).filter { terminals.contains($0.int("terminal") ?? -1) }
             let done = terms.allSatisfy { t in
                 let st = t["fixtureStatus"] as? [String: Any]
                 return st?.str("event") == "loadComplete" && t.int("inFlight") == 0
@@ -150,7 +240,7 @@ extension Runner {
             if done { break }
             Thread.sleep(forTimeInterval: 0.5)
         }
-        let terms = metrics["terminals"] as? [[String: Any]] ?? []
+        let terms = (metrics["terminals"] as? [[String: Any]] ?? []).filter { terminals.contains($0.int("terminal") ?? -1) }
         return terms.map { t in
             let st = t["fixtureStatus"] as? [String: Any]
             let sentSHA = st?.str("sentSHA256")
@@ -165,30 +255,34 @@ extension Runner {
     }
 }
 
-/// Once-per-second sampler: `ri_phys_footprint` summed over the process set,
-/// plus foreground/background state.
+/// Once-per-second sampler: `ri_phys_footprint` by pid for the start
+/// snapshot's members plus the coalition's current members, and the
+/// foreground/background state. Sums are taken after the end snapshot, over
+/// the union (Amendment 1 item 3).
 final class Sampler: @unchecked Sendable {
     let conn: AppConnection
-    let appCoalition: UInt64
+    let coalition: UInt64
+    let startPids: [pid_t]
     let loadStart: UInt64
     let appPid: pid_t
-    private(set) var memory: [Evidence.MemorySample] = []
+    private(set) var memory: [FootprintSample] = []
     private(set) var windowStates: [Evidence.WindowStateSample] = []
     private var running = true
     private let done = DispatchSemaphore(value: 0)
 
-    init(conn: AppConnection, appCoalition: UInt64, loadStart: UInt64, appPid: pid_t) {
-        self.conn = conn; self.appCoalition = appCoalition; self.loadStart = loadStart; self.appPid = appPid
+    init(conn: AppConnection, coalition: UInt64, startPids: [pid_t], loadStart: UInt64, appPid: pid_t) {
+        self.conn = conn; self.coalition = coalition; self.startPids = startPids; self.loadStart = loadStart; self.appPid = appPid
     }
 
     func start() {
         Thread.detachNewThread { [self] in
             var next = MachTime.now()
             while running {
-                let set = ProcessProbe.measuredSet(appCoalition: appCoalition)
-                let footprint = set.compactMap { ProcessProbe.usage(pid: $0.pid)?.footprint }.reduce(0, +)
+                let pids = Set(startPids).union(ProcessProbe.members(coalition: coalition).map(\.pid))
+                var byPid: [Int32: UInt64] = [:]
+                for pid in pids { if let u = ProcessProbe.usage(pid: pid) { byPid[pid] = u.footprint } }
                 let offset = MachTime.milliseconds(from: loadStart, to: MachTime.now()) / 1000
-                memory.append(Evidence.MemorySample(offsetSeconds: offset, footprintBytes: footprint, pids: set.map(\.pid)))
+                memory.append(FootprintSample(offsetSeconds: offset, footprintByPid: byPid))
                 if let ws = try? conn.request("windowState", timeout: 0.9) {
                     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == appPid
                     windowStates.append(Evidence.WindowStateSample(

@@ -11,9 +11,6 @@ final class Runner {
     let fixturesDir: URL
     var evidence: Evidence
     let harnessCoalition: UInt64
-    /// Diff candidate shown in T3 (B1 or B2); one per run, recorded in the run notes.
-    var diffCandidateName = "B1"
-
     init(appURL: URL, outURL: URL, fixturesDir: URL, evidence: Evidence) {
         self.appURL = appURL
         self.outURL = outURL
@@ -58,26 +55,43 @@ final class Runner {
         return (conn, co)
     }
 
-    enum HarnessError: Error { case coalition(String), noAccess, aborted(String) }
+    enum HarnessError: Error {
+        case coalition(String), noAccess, aborted(String)
+        /// Aborts the whole run (Amendment 1 items 1, 3 and 7).
+        case harnessFailure(String)
+    }
+
+    /// Trial order: T1, T2, T3 per diff candidate (B1 then B2), T4; T5 follows.
+    static let trialOrder: [(name: String, candidate: String?)] =
+        [("T1", nil), ("T2", nil)] + CohortJudgement.diffCandidates.map { ("T3", $0) } + [("T4", nil)]
 
     // MARK: Full run
 
     func runAll() {
         for name in Evidence.protocolGates { setGate(name, .unexecuted, "not run") }
-        guard Injector.hasPostEventAccess else {
+        // Item 7: permission state in the run header, read only.
+        evidence.postEventAccess = Injector.hasPostEventAccess
+        evidence.accessibilityTrusted = Injector.accessibilityTrusted
+        save()
+        guard evidence.postEventAccess == true else {
             var run = Evidence.Run(name: "preflight", startedUTC: Self.utcNow(), status: .harnessFailure)
-            run.abortCause = "CGPreflightPostEventAccess() is false: the process running the harness lacks the Accessibility/PostEvent privacy grant. A human must grant it; the harness does not request or change it."
+            run.abortCause = "CGPreflightPostEventAccess() is false: posting is denied for the process running the harness. A human must grant it; the harness does not request or change it."
             record(run)
             log(run.abortCause!)
             return
         }
-        runStartup()
-        guard let (conn, co) = try? launch(runName: "session") else { return }
-        defer { conn.terminate() }
-        runIdleCPU(conn, co)
-        for trial in ["T1", "T2", "T3", "T4"] { runTrial(trial, conn, co) }
-        runGates(conn, co)
-        summarizeTrialGates()
+        do {
+            runStartup()
+            let (conn, co) = try launch(runName: "session")
+            defer { conn.terminate() }
+            try runIdleCPU(conn, co)
+            for t in Self.trialOrder { try runTrial(t.name, candidate: t.candidate, conn, co) }
+            try runT5(conn, co)
+            runGates(conn, co)
+            summarizeTrialGates()
+        } catch {
+            log("run stopped: \(error)")
+        }
     }
 
     // MARK: Startup
@@ -106,9 +120,37 @@ final class Runner {
         }
     }
 
+    // MARK: Process set (item 3)
+
+    /// Start snapshot; a failure is a harness failure that aborts the run.
+    func startSnapshot(_ run: inout Evidence.Run, appPid: pid_t) throws -> CoalitionSnapshot {
+        let snap = ProcessProbe.snapshot(.start, appPid: appPid)
+        run.processStart = snap
+        if let f = snap.failure {
+            run.status = .harnessFailure
+            run.abortCause = "process enumeration failed at \(run.name) start: \(f)"
+            record(run)
+            throw HarnessError.harnessFailure(run.abortCause!)
+        }
+        return snap
+    }
+
+    /// End snapshot; a failure keeps the other results and makes CPU and
+    /// memory unexecuted for the cohort. Returns the measured union, or nil.
+    func endSnapshot(_ run: inout Evidence.Run, start: CoalitionSnapshot, appPid: pid_t) -> [ProcessRecord]? {
+        let snap = ProcessProbe.snapshot(.end, appPid: appPid)
+        run.processEnd = snap
+        if let f = snap.failure {
+            evidence.cpuAndMemory.markUnexecuted("\(run.name): enumeration failed at end: \(f)")
+            run.notes.append("end enumeration failed; CPU and memory unexecuted for the cohort; not rerun")
+            return nil
+        }
+        return ProcessSetUnion.measured(start: start, end: snap, fixtureExecutable: TerminalFixture.executable)
+    }
+
     // MARK: Idle CPU
 
-    func runIdleCPU(_ conn: AppConnection, _ co: Evidence.CoalitionRecord) {
+    func runIdleCPU(_ conn: AppConnection, _ co: Evidence.CoalitionRecord) throws {
         var run = Evidence.Run(name: "idleCPU", startedUTC: Self.utcNow(), status: .complete)
         run.coalition = co
         run.appPid = conn.pid
@@ -118,17 +160,23 @@ final class Runner {
             try conn.request("spawn", ["mode": "idle"])
             let startAt = ev.u64("firstCommitMach")! + MachTime.ticks(fromNanoseconds: UInt64(TrialSchedule.idleCPUDelayAfterStartup * 1e9))
             sleepUntil(startAt)
-            let startSet = ProcessProbe.measuredSet(appCoalition: co.app)
+            let startSnap = try startSnapshot(&run, appPid: conn.pid)
+            let startSet = ProcessSet.measured(all: startSnap.members, appCoalition: startSnap.coalitionId,
+                                               fixtureExecutable: TerminalFixture.executable)
             let s0 = MachTime.now()
             let start = Dictionary(uniqueKeysWithValues: startSet.compactMap { p in ProcessProbe.usage(pid: p.pid).map { (p.pid, $0.cpuTicks) } })
             sleepUntil(s0 + MachTime.ticks(fromNanoseconds: UInt64(TrialSchedule.idleCPUWindow * 1e9)))
-            let endSet = ProcessProbe.measuredSet(appCoalition: co.app)
             let s1 = MachTime.now()
-            let end = Dictionary(uniqueKeysWithValues: endSet.compactMap { p in ProcessProbe.usage(pid: p.pid).map { (p.pid, $0.cpuTicks) } })
-            let pct = CPUAccounting.percentOfOneCPU(start: start, end: end, windowNs: MachTime.nanoseconds(fromTicks: s1 - s0))
-            var pids = startSet
-            for p in endSet where !pids.contains(p) { pids.append(p) }
-            run.idleCPU = Evidence.IdleCPURecord(windowStartMach: s0, windowEndMach: s1, pids: pids, percentOfOneCPU: pct)
+            let union = endSnapshot(&run, start: startSnap, appPid: conn.pid)
+            let set = union ?? startSet
+            let end = Dictionary(uniqueKeysWithValues: set.compactMap { p in ProcessProbe.usage(pid: p.pid).map { (p.pid, $0.cpuTicks) } })
+            let pct = union != nil && evidence.cpuAndMemory.state == .executed
+                ? CPUAccounting.percentOfOneCPU(start: start, end: end, windowNs: MachTime.nanoseconds(fromTicks: s1 - s0)) : nil
+            run.idleCPU = Evidence.IdleCPURecord(windowStartMach: s0, windowEndMach: s1, pids: set, percentOfOneCPU: pct)
+        } catch let e as HarnessError {
+            if case .harnessFailure = e { throw e }
+            run.status = .aborted
+            run.abortCause = "\(e)"
         } catch {
             run.status = .aborted
             run.abortCause = "\(error)"
@@ -146,4 +194,8 @@ final class Runner {
     }
 
     func offsetTicks(_ seconds: Double) -> UInt64 { MachTime.ticks(fromNanoseconds: UInt64(seconds * 1e9)) }
+}
+
+enum TerminalFixture {
+    static let executable = "spike-fixture"
 }

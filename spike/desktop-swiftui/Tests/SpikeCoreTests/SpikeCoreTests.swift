@@ -226,7 +226,7 @@ import Testing
                          environment: .init(machine: "synthetic", cpuCores: 1, memoryBytes: 1, displays: 1, osVersion: "0", osBuild: "0", arch: "arm64", toolchain: "t"))
         var run = Evidence.Run(name: "T1", startedUTC: "x", status: .aborted)
         var trial = Evidence.TrialRecord(trial: "T1", foreground: true, loadStartMach: 1)
-        trial.interactionSamples = [.init(index: 0, terminal: 0, scheduledOffset: 5, eventTimestamp: 2, commitMach: nil, echoMatched: nil, latencyMs: .failed, failure: "synthetic")]
+        trial.interactionSamples = [.init(index: 0, terminal: 0, scheduledOffset: 5, harnessSampleId: 1, startMach: 2, commitMach: nil, appEventTimestampSeconds: nil, echoMatched: nil, latencyMs: .failed, failure: "synthetic")]
         run.trial = trial
         run.abortCause = "synthetic"
         e.runs = [run]
@@ -234,6 +234,8 @@ import Testing
         let json = String(decoding: try e.encoded(), as: UTF8.self)
         #expect(json.contains("\"latencyMs\" : \"+inf\""))
         #expect(json.contains("\"Multi-monitor\""))
+        #expect(json.contains("\"protocolAmendments\""))
+        #expect(json.contains("\"cpuAndMemory\""))
         #expect(Evidence.protocolGates.count == 16)
     }
 }

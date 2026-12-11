@@ -2,13 +2,18 @@ import AppKit
 import SpikeCore
 
 extension Runner {
-    /// Automated correctness gates. Human gates stay unexecuted.
+    /// Automated correctness gates. Human gates stay unexecuted. The PTY
+    /// source crash gate is judged from T5 (Amendment 1 item 6). Gates that
+    /// overwrite the pasteboard run only with an agreed window (item 4).
     func runGates(_ conn: AppConnection, _ co: Evidence.CoalitionRecord) {
-        gate("Decomposed Unicode paste", conn, co) { try self.pasteGate(conn) }
-        gate("OSC 52", conn, co) { try self.osc52Gate(conn) }
+        let pasteboardOK = PasteboardPolicy.mayRun(agreedWindow: evidence.pasteboardAgreedWindow)
+        if !pasteboardOK {
+            for name in PasteboardPolicy.gates { setGate(name, .unexecuted, PasteboardPolicy.unexecutedDetail) }
+        }
+        if pasteboardOK { gate("Decomposed Unicode paste", conn, co) { try self.pasteGate(conn) } }
+        if pasteboardOK { gate("OSC 52", conn, co) { try self.osc52Gate(conn) } }
         gate("TUI/Unicode rendering", conn, co) { try self.tuiGate(conn) }
-        gate("Clipboard copy", conn, co) { try self.copyGate(conn) }
-        gate("PTY source crash", conn, co) { try self.ptyCrashGate(conn) }
+        if pasteboardOK { gate("Clipboard copy", conn, co) { try self.copyGate(conn) } }
         // App crash runs last: it kills the session instance.
         appCrashGate(conn)
     }
@@ -44,8 +49,8 @@ extension Runner {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(Fixtures.pasteString, forType: .string)
-        let ts = Injector.paste(pid: conn.pid)
-        let ev = try? conn.waitEvent(type: "inputSample", timeout: 3) { $0.u64("eventTimestamp") == ts }
+        let posted = Injector.paste(pid: conn.pid)
+        let ev = try? conn.waitEvent(type: "inputSample", timeout: 3) { $0.i64("harnessSampleId") == posted.sampleId }
         Thread.sleep(forTimeInterval: 0.5)
         let m = try conn.request("metrics")
         let t0 = (m["terminals"] as? [[String: Any]])?.first
@@ -89,32 +94,6 @@ extension Runner {
         return (got == want ? .pass : .fail, "copied=\(got.debugDescription) expected=\(want.debugDescription)")
     }
 
-    func ptyCrashGate(_ conn: AppConnection) throws -> (Evidence.GateState, String) {
-        try conn.request("restore")
-        try conn.request("show", ["pane": "terminals"])
-        try conn.request("spawn", ["mode": "load", "seconds": 20], timeout: 10)
-        Thread.sleep(forTimeInterval: 5)
-        let m0 = try conn.request("metrics")
-        let terms0 = m0["terminals"] as? [[String: Any]] ?? []
-        guard let pid = terms0.first?.int("fixturePid") else { return (.fail, "no fixture pid") }
-        kill(pid_t(pid), SIGKILL)
-        Thread.sleep(forTimeInterval: 2)
-        let t = Date()
-        let m1 = try conn.request("metrics", timeout: 1) // app not hung
-        let responsive = Date().timeIntervalSince(t) < 1
-        Thread.sleep(forTimeInterval: 2)
-        let m2 = try conn.request("metrics")
-        let terms1 = m1["terminals"] as? [[String: Any]] ?? []
-        let terms2 = m2["terminals"] as? [[String: Any]] ?? []
-        let disconnected = terms1.first?.bool("connected") == false
-        let othersDelivering = (1..<3).allSatisfy { i in
-            (terms2[safe: i]?.int("deliveredBytes") ?? 0) > (terms1[safe: i]?.int("deliveredBytes") ?? 0)
-        }
-        let alive = kill(conn.pid, 0) == 0
-        let ok = disconnected && othersDelivering && responsive && alive
-        return (ok ? .pass : .fail, "disconnectedShown=\(disconnected) reason=\(terms1.first?.str("disconnectReason") ?? "nil") othersDelivering=\(othersDelivering) responsive=\(responsive) appAlive=\(alive)")
-    }
-
     func appCrashGate(_ conn: AppConnection) {
         var run = Evidence.Run(name: "gate: App crash and relaunch", startedUTC: Self.utcNow(), status: .complete)
         run.appPid = conn.pid
@@ -142,23 +121,30 @@ extension Runner {
         record(run)
     }
 
-    /// Gates derived from the trial runs.
+    /// Gates derived from the trial runs (T5 excluded). Delivery covers T1, T2,
+    /// both T3 runs and T4; each diff candidate is judged on its own T3 run
+    /// (Amendment 1 item 5).
     func summarizeTrialGates() {
-        let trials = evidence.runs.compactMap(\.trial)
-        func trial(_ n: String) -> Evidence.TrialRecord? { trials.first { $0.trial == n } }
-        let deliveryOK = ["T1", "T2", "T3", "T4"].allSatisfy { n in
-            guard let t = trial(n), t.delivery.count == 3 else { return false }
-            return t.delivery.allSatisfy { $0.byteExact && $0.capRespected }
-        }
+        let judged = evidence.runs.compactMap { r in r.trial.map { JudgedTrial(complete: r.status == .complete, trial: $0) } }
+        func trial(_ n: String) -> Evidence.TrialRecord? { CohortJudgement.firstComplete(n, in: judged) }
+        let delivery = CohortJudgement.delivery(judged)
         let t1p95 = trial("T1")?.interactionP95Ms
-        let t3p95 = trial("T3")?.interactionP95Ms
         let resizeOK = ["T2", "T4"].allSatisfy { trial($0)?.resizeAcknowledged == TrialSchedule.resizeCount }
         setGate("Resize storm", resizeOK ? .pass : .fail,
                 "T2=\(trial("T2")?.resizeAcknowledged.map(String.init) ?? "n/a")/200 T4=\(trial("T4")?.resizeAcknowledged.map(String.init) ?? "n/a")/200")
-        let t1OK = (t1p95?.numeric ?? .infinity) <= 100
-        setGate("Large output", deliveryOK && t1OK ? .pass : .fail, "delivery T1-T4 byteExact+cap=\(deliveryOK) T1 p95=\(t1p95.map { "\($0)" } ?? "n/a")")
-        let t3OK = (t3p95?.numeric ?? .infinity) <= 100
-        setGate("Diff view", t3OK ? .pass : .fail, "candidate=\(diffCandidate) preview 5,000 lines; T3 p95=\(t3p95.map { "\($0)" } ?? "n/a")")
+        let t1OK = (t1p95?.numeric ?? .infinity) <= CohortJudgement.interactionThresholdMs
+        setGate("Large output", delivery.ok && t1OK ? .pass : .fail,
+                "delivery \(CohortJudgement.deliveryTrials.joined(separator: ",")) byteExact+cap=\(delivery.ok) failing=\(delivery.failing) T1 p95=\(t1p95.map { "\($0)" } ?? "n/a")")
+        evidence.diffCandidates = CohortJudgement.candidates(judged, cpuMemory: evidence.cpuAndMemory)
+        let perCandidate = evidence.diffCandidates.map { v in
+            "\(v.candidate): p95=\(v.interactionP95Ms.map { "\($0)" } ?? "n/a") interactionOK=\(v.interactionOK.map(String.init) ?? "n/a") deliveryOK=\(v.deliveryOK.map(String.init) ?? "n/a")"
+        }
+        // The gate needs one candidate meeting the diff interaction threshold on
+        // its own T3 run and cohort delivery; adoption stays a maintainer decision.
+        let anyOK = evidence.diffCandidates.contains { $0.interactionOK == true && $0.deliveryOK == true }
+        setGate("Diff view", anyOK && delivery.ok ? .pass : .fail,
+                "preview 5,000 lines; " + perCandidate.joined(separator: "; ") + "; cohort delivery=\(delivery.ok)")
+        save()
     }
 }
 

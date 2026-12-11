@@ -32,20 +32,24 @@ enum ProcessProbe {
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsd, size) == size else { return nil }
         guard let coalition = resourceCoalition(pid: pid) else { return nil }
         var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
-        let name: String
-        if proc_pidpath(pid, &pathBuf, UInt32(pathBuf.count)) > 0 {
-            name = URL(fileURLWithPath: String(cString: pathBuf)).lastPathComponent
-        } else {
-            name = withUnsafeBytes(of: bsd.pbi_comm) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
-        }
-        return ProcessRecord(pid: pid, ppid: pid_t(bsd.pbi_ppid), coalitionId: coalition, executableName: name)
+        var path: String?
+        if proc_pidpath(pid, &pathBuf, UInt32(pathBuf.count)) > 0 { path = String(cString: pathBuf) }
+        let name = path.map { URL(fileURLWithPath: $0).lastPathComponent }
+            ?? withUnsafeBytes(of: bsd.pbi_comm) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+        return ProcessRecord(pid: pid, ppid: pid_t(bsd.pbi_ppid), coalitionId: coalition, executableName: name, executablePath: path)
     }
 
-    /// The protocol's process set: the app's resource coalition minus PTY
-    /// fixture children and their descendants.
-    static func measuredSet(appCoalition: UInt64) -> [ProcessRecord] {
-        let all = allPids().compactMap(record(pid:))
-        return ProcessSet.measured(all: all, appCoalition: appCoalition, fixtureExecutable: "spike-fixture")
+    /// Members of a coalition right now (fixture children included).
+    static func members(coalition: UInt64) -> [ProcessRecord] {
+        allPids().compactMap(record(pid:)).filter { $0.coalitionId == coalition }
+    }
+
+    /// Amendment 1 item 3: coalition ID and every member with its path.
+    static func snapshot(_ phase: CoalitionSnapshot.Phase, appPid: pid_t) -> CoalitionSnapshot {
+        let mach = MachTime.now()
+        let id = resourceCoalition(pid: appPid)
+        let all = id.map { members(coalition: $0) } ?? []
+        return CoalitionSnapshot.make(phase: phase, mach: mach, coalitionId: id, appPid: appPid, enumerated: all)
     }
 
     struct Usage { var cpuTicks: UInt64; var footprint: UInt64 }

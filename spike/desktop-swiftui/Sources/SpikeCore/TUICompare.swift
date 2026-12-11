@@ -54,6 +54,7 @@ public extension Dictionary where Key == String, Value == Any {
         return nil
     }
     func int(_ k: String) -> Int? { (self[k] as? NSNumber)?.intValue }
+    func i64(_ k: String) -> Int64? { (self[k] as? NSNumber)?.int64Value }
     func double(_ k: String) -> Double? { (self[k] as? NSNumber)?.doubleValue }
     func bool(_ k: String) -> Bool? { (self[k] as? NSNumber)?.boolValue }
     func str(_ k: String) -> String? { self[k] as? String }
