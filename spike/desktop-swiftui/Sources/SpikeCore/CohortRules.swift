@@ -304,7 +304,10 @@ public enum CorrelationSelfCheck {
     public enum Outcome: String, Codable, Sendable { case matched, untagged, wrongId, noReply, noCommitWithin1s }
 
     public struct Result: Codable, Sendable, Equatable {
-        public var terminal: Int
+        /// "terminal N" for a key probe, "diff B1" / "diff B2" for a scroll probe.
+        public var probe: String
+        public var terminal: Int?
+        public var candidate: String?
         public var postedId: Int64
         public var startMach: UInt64
         public var reportedIds: [Int64]
@@ -316,7 +319,7 @@ public enum CorrelationSelfCheck {
 
     /// Recorded in the run header; `planned` is written before anything runs.
     public struct Record: Codable, Sendable, Equatable {
-        public var planned = "one tagged probe key per terminal (idle fixtures) after spawn and raw-mode readback, before idle CPU and any trial window; exact id with a commit within 1 s required; otherwise harness failure"
+        public var planned = "one tagged probe key per terminal (idle fixtures) after spawn and raw-mode readback, then one tagged scroll event on the diff pane per candidate (B1, then B2), before idle CPU and any trial window; exact id with a commit within 1 s required; otherwise harness failure"
         public var results: [Result] = []
         public var passed: Bool?
         public var failure: String?
@@ -325,14 +328,32 @@ public enum CorrelationSelfCheck {
 
     public static let deadlineMs: Double = 1000
 
-    /// Evaluates one probe against the app's `inputSample` records.
+    /// Evaluates one key probe against the app's `inputSample` records.
     public static func evaluate(terminal: Int, postedId: Int64, startMach: UInt64, events: [[String: Any]],
                                 deadlineMs: Double = deadlineMs,
                                 toMs: (UInt64, UInt64) -> Double = MachTime.milliseconds) -> Result {
-        let mine = events.filter { $0.int("terminal") == terminal }
+        var r = evaluate(probe: "terminal \(terminal + 1)", postedId: postedId, startMach: startMach,
+                         events: events.filter { $0.int("terminal") == terminal }, deadlineMs: deadlineMs, toMs: toMs)
+        r.terminal = terminal
+        return r
+    }
+
+    /// Evaluates one scroll probe against the app's `scrollSample` records
+    /// for a diff candidate. Same rule as the key probe.
+    public static func evaluateScroll(candidate: String, postedId: Int64, startMach: UInt64, events: [[String: Any]],
+                                      deadlineMs: Double = deadlineMs,
+                                      toMs: (UInt64, UInt64) -> Double = MachTime.milliseconds) -> Result {
+        var r = evaluate(probe: "diff \(candidate)", postedId: postedId, startMach: startMach,
+                         events: events.filter { $0.str("candidate") == candidate }, deadlineMs: deadlineMs, toMs: toMs)
+        r.candidate = candidate
+        return r
+    }
+
+    private static func evaluate(probe: String, postedId: Int64, startMach: UInt64, events mine: [[String: Any]],
+                                 deadlineMs: Double, toMs: (UInt64, UInt64) -> Double) -> Result {
         let ids = mine.map { $0.i64("harnessSampleId") ?? 0 }
-        var r = Result(terminal: terminal, postedId: postedId, startMach: startMach, reportedIds: ids,
-                       commitMach: nil, latencyMs: nil, outcome: .noReply)
+        var r = Result(probe: probe, terminal: nil, candidate: nil, postedId: postedId, startMach: startMach,
+                       reportedIds: ids, commitMach: nil, latencyMs: nil, outcome: .noReply)
         if let e = mine.first(where: { $0.i64("harnessSampleId") == postedId }) {
             r.commitMach = e.u64("commitMach")
             if let c = r.commitMach {
@@ -350,13 +371,19 @@ public enum CorrelationSelfCheck {
         return r
     }
 
-    /// The harness-failure reason, or nil when every terminal matched.
-    public static func failure(_ results: [Result], terminals: Int = 3) -> String? {
-        if results.count != terminals { return "self-check covered \(results.count)/\(terminals) terminals" }
+    /// Probes a complete self-check must contain, in order.
+    public static var expectedProbes: [String] {
+        (1...3).map { "terminal \($0)" } + CohortJudgement.diffCandidates.map { "diff \($0)" }
+    }
+
+    /// The harness-failure reason, or nil when every expected probe matched.
+    public static func failure(_ results: [Result], expected: [String] = expectedProbes) -> String? {
+        let missing = expected.filter { p in !results.contains { $0.probe == p } }
+        if !missing.isEmpty { return "self-check incomplete: missing \(missing.joined(separator: ", "))" }
         let bad = results.filter { !$0.ok }
         guard !bad.isEmpty else { return nil }
         return "input correlation self-check failed: " + bad.map {
-            "terminal \($0.terminal + 1) posted id \($0.postedId): \($0.outcome.rawValue) (reported ids \($0.reportedIds))"
+            "\($0.probe) posted id \($0.postedId): \($0.outcome.rawValue) (reported ids \($0.reportedIds))"
         }.joined(separator: "; ")
     }
 }

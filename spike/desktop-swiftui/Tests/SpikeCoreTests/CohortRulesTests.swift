@@ -260,16 +260,45 @@ private func rec(_ pid: Int32, _ ppid: Int32, _ name: String, coalition: UInt64 
                                               events: [event(0, id: 7, commit: nil)], toMs: ms).outcome == .noCommitWithin1s)
     }
 
-    @Test("any non-matching terminal, or fewer than three, is a harness failure reason")
-    func failure() {
-        let ok = (0..<3).map { t in
+    private func scroll(_ candidate: String, id: Int64, commit: UInt64?) -> [String: Any] {
+        var e: [String: Any] = ["type": "scrollSample", "candidate": candidate, "harnessSampleId": NSNumber(value: id)]
+        if let commit { e["commitMach"] = NSNumber(value: commit) }
+        return e
+    }
+
+    private var allMatched: [CorrelationSelfCheck.Result] {
+        (0..<3).map { t in
             CorrelationSelfCheck.evaluate(terminal: t, postedId: Int64(t + 1), startMach: 0,
                                           events: [event(t, id: Int64(t + 1), commit: 5)], toMs: ms)
+        } + ["B1", "B2"].enumerated().map { i, c in
+            CorrelationSelfCheck.evaluateScroll(candidate: c, postedId: Int64(10 + i), startMach: 0,
+                                                events: [scroll(c, id: Int64(10 + i), commit: 5)], toMs: ms)
         }
+    }
+
+    @Test("scroll probes are scoped by candidate: the other candidate's match does not count")
+    func scrollScope() {
+        let events = [scroll("B1", id: 10, commit: 1_020), scroll("B2", id: 11, commit: 1_020)]
+        let b1 = CorrelationSelfCheck.evaluateScroll(candidate: "B1", postedId: 10, startMach: 1_000, events: events, toMs: ms)
+        #expect(b1.outcome == .matched && b1.probe == "diff B1" && b1.candidate == "B1" && b1.terminal == nil)
+        let b2 = CorrelationSelfCheck.evaluateScroll(candidate: "B2", postedId: 10, startMach: 1_000, events: events, toMs: ms)
+        #expect(b2.outcome == .wrongId && b2.reportedIds == [11])
+        #expect(CorrelationSelfCheck.evaluateScroll(candidate: "B2", postedId: 12, startMach: 1_000,
+                                                    events: [scroll("B2", id: 0, commit: 1_010)], toMs: ms).outcome == .untagged)
+        #expect(CorrelationSelfCheck.evaluateScroll(candidate: "B1", postedId: 10, startMach: 1_000,
+                                                    events: [scroll("B2", id: 10, commit: 1_010)], toMs: ms).outcome == .noReply)
+    }
+
+    @Test("any non-matching probe, or a missing terminal or candidate probe, is a harness failure reason")
+    func failure() {
+        let ok = allMatched
+        #expect(CorrelationSelfCheck.expectedProbes == ["terminal 1", "terminal 2", "terminal 3", "diff B1", "diff B2"])
         #expect(CorrelationSelfCheck.failure(ok) == nil)
         var bad = ok
         bad[1] = CorrelationSelfCheck.evaluate(terminal: 1, postedId: 2, startMach: 0, events: [event(1, id: 0, commit: 5)], toMs: ms)
-        #expect(CorrelationSelfCheck.failure(bad)?.contains("terminal 2 posted id 2: untagged") == true)
-        #expect(CorrelationSelfCheck.failure(Array(ok.prefix(2))) == "self-check covered 2/3 terminals")
+        bad[4] = CorrelationSelfCheck.evaluateScroll(candidate: "B2", postedId: 11, startMach: 0, events: [], toMs: ms)
+        let reason = CorrelationSelfCheck.failure(bad) ?? ""
+        #expect(reason.contains("terminal 2 posted id 2: untagged") && reason.contains("diff B2 posted id 11: noReply"))
+        #expect(CorrelationSelfCheck.failure(Array(ok.prefix(3))) == "self-check incomplete: missing diff B1, diff B2")
     }
 }

@@ -190,10 +190,24 @@ final class Runner {
                                                              startMach: posted.startMach,
                                                              events: conn.eventsSnapshot(type: "inputSample")))
             }
+            // One tagged scroll event on the diff pane per candidate, B1 then B2.
+            for candidate in CohortJudgement.diffCandidates {
+                try conn.request("show", ["pane": "diff", "candidate": candidate])
+                conn.clearEvents(type: "scrollSample")
+                let posted = Injector.scroll(lines: -3, pid: conn.pid)
+                _ = try? conn.waitEvent(type: "scrollSample", timeout: CorrelationSelfCheck.deadlineMs / 1000 + 0.5) {
+                    $0.str("candidate") == candidate
+                }
+                Thread.sleep(forTimeInterval: 0.2) // let a stray second record arrive
+                results.append(CorrelationSelfCheck.evaluateScroll(candidate: candidate, postedId: posted.sampleId,
+                                                                   startMach: posted.startMach,
+                                                                   events: conn.eventsSnapshot(type: "scrollSample")))
+            }
+            try conn.request("show", ["pane": "terminals"])
             evidence.correlationSelfCheck.results = results
             if let reason = CorrelationSelfCheck.failure(results) { try fail(reason) }
             evidence.correlationSelfCheck.passed = true
-            run.notes = results.map { "terminal \($0.terminal + 1): id \($0.postedId) matched in \($0.latencyMs ?? -1) ms (not a sample)" }
+            run.notes = results.map { "\($0.probe): id \($0.postedId) matched in \($0.latencyMs ?? -1) ms (not a sample)" }
         } catch let e as HarnessError {
             throw e
         } catch {
