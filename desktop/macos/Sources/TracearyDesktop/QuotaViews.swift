@@ -31,7 +31,7 @@ struct QuotaRowView: View {
                     } else {
                         StateBadge(text: QuotaFormat.status(state), systemImage: QuotaFormat.systemImage(state))
                     }
-                    if row.showsBinding {
+                    if row.showsBinding(at: context.date) {
                         StateBadge(text: "Binding", systemImage: "arrow.down.to.line")
                             .help("The current window with the lowest remaining percent for this host")
                     }
@@ -94,7 +94,11 @@ private struct QuotaResetLine: View {
             case let .current(_, reset), let .partial(_, reset?):
                 Text("Resets \(QuotaFormat.localDateTime(reset)) · in \(QuotaFormat.timeRemaining(until: reset, from: now))")
             case .partial(_, nil):
-                Text("Next reset unknown")
+                if case .invalid = row.window?.resetsAt {
+                    Text("Reset time invalid")
+                } else {
+                    Text("Next reset unknown")
+                }
             case let .expired(reset):
                 Text("Reset at \(QuotaFormat.localDateTime(reset)); the stored value no longer applies. Refresh after the host reports again.")
             case let .stale(captured):
@@ -150,7 +154,7 @@ struct QuotaDetailView: View {
                         FieldRow("Next reset") { reset(window, now: context.date) }
                         FieldRow("Captured") { TimestampText(timestamp: window.capturedAt, style: .absolute) }
                         FieldRow("Source") { Text(QuotaLabel.source(window.source)) }
-                        if row.showsBinding {
+                        if row.showsBinding(at: context.date) {
                             FieldRow("Binding") { Text("Lowest remaining current window for this host") }
                         }
                     } else {

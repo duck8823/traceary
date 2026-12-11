@@ -114,8 +114,14 @@ Rows:
   document a length). No row is relabeled as another window.
 - Each row shows remaining %, next reset (local date-time and time
   remaining) and capture time, or the reason a value is not shown.
-- "Binding" marks the CLI's binding window for Claude Code and Codex. It is
-  not shown across Antigravity's separate pools.
+- Within a host the weekly window comes first, then the 5-hour window as
+  its own row, then unclassified windows.
+- "Binding" marks the CLI's binding window for Claude Code and Codex while
+  that window is current. It is not shown across Antigravity's separate
+  pools.
+- Remaining % never rounds a nonzero value to 0 % or a value below 100 to
+  100 % ("<1%", ">99%"). An unparseable reset time shows as "Reset time
+  invalid", not as unknown.
 - A host with no stored window is its own "Not captured" row with how its
   quota gets captured.
 

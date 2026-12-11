@@ -118,16 +118,18 @@ public struct QuotaReport: Equatable, Sendable {
     }
 
     /// One list row per stored window, plus one row for each host that has
-    /// none. Antigravity buckets stay separate rows (Gemini first, then the
-    /// Claude/GPT shared bucket); nothing is summed across hosts or buckets.
+    /// none. Within a host the weekly window comes first, then the 5-hour
+    /// window (its own row), then unclassified ones. Antigravity buckets stay
+    /// separate rows (Gemini first, then the Claude/GPT shared bucket);
+    /// nothing is summed across hosts or buckets.
     public var rows: [QuotaRow] {
         hosts.flatMap { host -> [QuotaRow] in
             if host.windows.isEmpty {
                 return [QuotaRow(host: host, content: .notCaptured, report: self)]
             }
             let ordered = host.windows.enumerated().sorted { lhs, rhs in
-                let (a, b) = (QuotaLabel.familyOrder(host: host.host, bucket: lhs.element.bucket),
-                              QuotaLabel.familyOrder(host: host.host, bucket: rhs.element.bucket))
+                let a = (QuotaLabel.familyOrder(host: host.host, bucket: lhs.element.bucket), QuotaLabel.windowOrder(lhs.element.windowKind))
+                let b = (QuotaLabel.familyOrder(host: host.host, bucket: rhs.element.bucket), QuotaLabel.windowOrder(rhs.element.windowKind))
                 return a != b ? a < b : lhs.offset < rhs.offset
             }
             return ordered.map { _, window in
@@ -176,10 +178,13 @@ public struct QuotaRow: Identifiable, Equatable, Sendable {
 
     /// Whether the row is the host's binding window. Antigravity buckets
     /// are separate pools (Gemini models vs. the Claude/GPT shared bucket),
-    /// so a host-wide "lowest" across them is not shown.
-    public var showsBinding: Bool {
-        guard case let .window(_, isBinding) = content else { return false }
-        return isBinding && host != QuotaLabel.antigravityHost
+    /// so a host-wide "lowest" across them is not shown. The badge is only
+    /// shown while the row is current at `now`: a window that expired or
+    /// went stale since the read no longer binds.
+    public func showsBinding(at now: Date) -> Bool {
+        guard case let .window(_, isBinding) = content, isBinding, host != QuotaLabel.antigravityHost else { return false }
+        if case .current = state(at: now) { return true }
+        return false
     }
 
     /// The row's state at `now`. The CLI evaluated freshness when it was
@@ -273,6 +278,16 @@ public struct QuotaLabel: Equatable, Sendable {
         return .unknown
     }
 
+    /// Weekly first, so the weekly window is visible at a glance.
+    static func windowOrder(_ kind: QuotaWindowKind) -> Int {
+        switch kind {
+        case .weekly: 0
+        case .fiveHour: 1
+        case .unclassified: 2
+        case .other, .missing: 3
+        }
+    }
+
     static func familyOrder(host: String, bucket: String) -> Int {
         host == antigravityHost ? family(bucket).rawValue : 0
     }
@@ -318,8 +333,12 @@ public struct QuotaLabel: Equatable, Sendable {
 
 /// Formatting shared by rows, detail and tests.
 public enum QuotaFormat {
-    public static func percent(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(0...1))) + "%"
+    /// Remaining percent. A nonzero value never rounds to "0%" and a value
+    /// below 100 never rounds to "100%".
+    public static func percent(_ value: Double, locale: Locale = .current) -> String {
+        if value > 0, value < 1 { return "<1%" }
+        if value > 99, value < 100 { return ">99%" }
+        return value.formatted(.number.precision(.fractionLength(0...1)).locale(locale)) + "%"
     }
 
     /// Time until `date` from `now`: "3d 4h", "2h 5m", "7m", "under 1m".

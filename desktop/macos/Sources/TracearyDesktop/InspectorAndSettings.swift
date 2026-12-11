@@ -43,6 +43,8 @@ struct InspectorView: View {
                     legend("Expired", "hourglass.bottomhalf.filled", "The window has reset since the capture.")
                     legend("Bucket disabled", "nosign", "The host reports the bucket as disabled.")
                     legend("Not captured", "tray", "No window is stored for the host.")
+                    legend("Unrecognized status", "questionmark.circle", "A status this Desktop does not know, from a newer CLI.")
+                    legend("Status not reported", "questionmark.circle", "The CLI did not report a status for the window.")
                 }
             }
             Section("Value states") {

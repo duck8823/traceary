@@ -93,7 +93,7 @@ struct QuotaRowTests {
     func rowOrder() throws {
         let rows = try fixtureRows()
         #expect(rows.map(\.id) == [
-            "claude/five_hour", "claude/seven_day",
+            "claude/seven_day", "claude/five_hour",
             "codex/secondary",
             "antigravity/gemini-weekly", "antigravity/gemini/flash-lite", "antigravity/claude_gpt.shared", "antigravity/pool_x",
         ])
@@ -194,9 +194,12 @@ struct QuotaLabelTests {
     @Test("binding is shown for Claude Code and Codex, not across Antigravity's separate pools")
     func binding() throws {
         let rows = try fixtureRows()
-        #expect(try row(rows, "claude/seven_day").showsBinding)
-        #expect(try !row(rows, "claude/five_hour").showsBinding)
-        #expect(rows.filter { $0.host == "antigravity" }.allSatisfy { !$0.showsBinding })
+        #expect(try row(rows, "claude/seven_day").showsBinding(at: readAt))
+        #expect(try !row(rows, "claude/five_hour").showsBinding(at: readAt))
+        #expect(rows.filter { $0.host == "antigravity" }.allSatisfy { !$0.showsBinding(at: readAt) })
+        // Once the binding window is stale or expired it no longer binds.
+        #expect(try !row(rows, "claude/seven_day").showsBinding(at: date("2026-12-11T15:00:00Z")))
+        #expect(try !row(rows, "claude/seven_day").showsBinding(at: date("2026-12-14T10:00:00Z")))
     }
 
     @Test("time remaining and local date-time formatting")
@@ -209,7 +212,13 @@ struct QuotaLabelTests {
         let tokyo = QuotaFormat.localDateTime(date("2026-12-14T10:00:00Z"), timeZone: TimeZone(identifier: "Asia/Tokyo")!, locale: Locale(identifier: "en_US"))
         #expect(tokyo.contains("Dec 14, 2026"))
         #expect(tokyo.contains("7:00"))
-        #expect(QuotaFormat.percent(36.5) == "36.5%")
+        let posix = Locale(identifier: "en_US_POSIX")
+        #expect(QuotaFormat.percent(36.5, locale: posix) == "36.5%")
+        #expect(QuotaFormat.percent(0, locale: posix) == "0%")
+        #expect(QuotaFormat.percent(0.04, locale: posix) == "<1%")
+        #expect(QuotaFormat.percent(99.96, locale: posix) == ">99%")
+        #expect(QuotaFormat.percent(100, locale: posix) == "100%")
+        #expect(QuotaFormat.percent(12.34, locale: posix) == "12.3%")
     }
 }
 
