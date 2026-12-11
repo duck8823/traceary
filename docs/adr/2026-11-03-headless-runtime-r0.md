@@ -458,15 +458,16 @@ change.
   release is 10 or more minors past the newest verified release. #2516 accepted
   `codex-cli 0.175.0`, nine minors past the evidenced 0.166.0, on schema
   documentation alone, so 10 is the first distance beyond that accepted gap.
-  Appending newer live evidence to the contract moves the window. Claude and
-  Antigravity have no advisory ceiling.
+  Appending newer live evidence to the contract moves the window: #2543
+  verified `codex-cli 0.175.0` from live hook payloads, so the distance now
+  counts from 0.175.0 and doctor warns from 0.185.0. Claude and Antigravity
+  have no advisory ceiling.
 - Fixtures under `infrastructure/filesystem/testdata/host_contracts/` cover the
   evidenced and the installed version of each first-class host. The Claude
-  2.1.345 and Antigravity 1.5.28 fixtures come from redacted live hook payloads
-  captured in a throwaway directory and store (#2543), and both versions are
-  appended to their contract's verified list. The Codex 0.175.0 fixture is
-  still built from the documented hook schema and needs live payload
-  confirmation (#2543). Fixtures are not native qualification evidence.
+  2.1.345, Codex 0.175.0 and Antigravity 1.5.28 fixtures come from redacted
+  live hook payloads captured in a throwaway directory and store (#2543), and
+  each version is appended to its contract's verified list. Fixtures are not
+  native qualification evidence.
 
 Rollback: revert the change. The evidence files and stored registry are
 unchanged, so earlier exact pins come back without migration. A host whose

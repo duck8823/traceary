@@ -42,14 +42,14 @@ func TestInspectHostContractReportsContractAndObservedVersion(t *testing.T) {
 		{
 			name: "codex within advisory ceiling passes", client: "codex", line: "codex-cli 0.175.0", found: true,
 			wantStatus:  doctorStatusPass,
-			wantMessage: `codex host version "codex-cli 0.175.0" matches contract codex-cli-hooks.v1 (verified evidence: codex-cli 0.166.0)`,
-			wantDetails: &doctorCheckDetails{HostContract: &doctorHostContractDetails{Host: "codex", ObservedVersion: "codex-cli 0.175.0", Contract: "codex-cli-hooks.v1", VerifiedVersions: []string{"codex-cli 0.166.0"}, MinorsPastEvidence: 9, MinorDriftCeiling: 10}},
+			wantMessage: `codex host version "codex-cli 0.175.0" matches contract codex-cli-hooks.v1 (verified evidence: codex-cli 0.166.0, codex-cli 0.175.0)`,
+			wantDetails: &doctorCheckDetails{HostContract: &doctorHostContractDetails{Host: "codex", ObservedVersion: "codex-cli 0.175.0", Contract: "codex-cli-hooks.v1", VerifiedVersions: []string{"codex-cli 0.166.0", "codex-cli 0.175.0"}, MinorsPastEvidence: 0, MinorDriftCeiling: 10}},
 		},
 		{
-			name: "codex past advisory ceiling warns but still matches", client: "codex", line: "codex-cli 0.176.0", found: true,
+			name: "codex past advisory ceiling warns but still matches", client: "codex", line: "codex-cli 0.185.0", found: true,
 			wantStatus:  doctorStatusWarn,
-			wantMessage: `codex host version "codex-cli 0.176.0" matches contract codex-cli-hooks.v1 but is 10 minor releases past the newest verified evidence (codex-cli 0.166.0; advisory ceiling 10 minors); binding is unchanged`,
-			wantDetails: &doctorCheckDetails{HostContract: &doctorHostContractDetails{Host: "codex", ObservedVersion: "codex-cli 0.176.0", Contract: "codex-cli-hooks.v1", VerifiedVersions: []string{"codex-cli 0.166.0"}, MinorsPastEvidence: 10, MinorDriftCeiling: 10}},
+			wantMessage: `codex host version "codex-cli 0.185.0" matches contract codex-cli-hooks.v1 but is 10 minor releases past the newest verified evidence (codex-cli 0.166.0, codex-cli 0.175.0; advisory ceiling 10 minors); binding is unchanged`,
+			wantDetails: &doctorCheckDetails{HostContract: &doctorHostContractDetails{Host: "codex", ObservedVersion: "codex-cli 0.185.0", Contract: "codex-cli-hooks.v1", VerifiedVersions: []string{"codex-cli 0.166.0", "codex-cli 0.175.0"}, MinorsPastEvidence: 10, MinorDriftCeiling: 10}},
 		},
 		{
 			name: "antigravity installed version matches contract", client: "antigravity", line: "1.5.28", found: true,
@@ -278,7 +278,7 @@ func TestDisplayHostVersionLineRefusesUnsafeOutput(t *testing.T) {
 func TestInspectHostContractDriftHintIsActionableForUsers(t *testing.T) {
 	t.Setenv(cliLanguageEnvKey, "en")
 	stubHostContractVersionProbe(t, func(context.Context, []string) (string, bool, error) {
-		return "codex-cli 0.176.0", true, nil
+		return "codex-cli 0.185.0", true, nil
 	})
 	check, _ := inspectHostContract(context.Background(), "codex")
 	want := "no action is required: Traceary still binds this release to the contract, and this warning clears when a Traceary release records newer evidence. Use `traceary doctor --warnings-ok` to keep automation green meanwhile. (For maintainers: capture redacted live evidence for this release under docs/runtime/evidence.)"

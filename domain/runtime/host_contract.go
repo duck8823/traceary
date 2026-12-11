@@ -39,7 +39,9 @@ type hostVersionFamily struct {
 // 0.x Codex family. 0.x minors may change semantics while keeping field names.
 // #2516 accepted codex-cli 0.175.0, nine minors past the evidenced 0.166.0,
 // on schema documentation alone; ten minors is the first distance beyond that
-// accepted gap. Appending newer live evidence to verified moves the window.
+// accepted gap. Appending newer live evidence to verified moves the window:
+// #2543 verified 0.175.0 from live hook payloads, so the ceiling now counts
+// from 0.175.0.
 const CodexEvidenceMinorDriftWarn = 10
 
 // HostContract is the observed payload/boundary/history contract for one host
@@ -77,7 +79,7 @@ var hostContracts = []HostContract{
 		id:          "codex-cli-hooks.v1",
 		host:        "codex",
 		family:      hostVersionFamily{prefix: "codex-cli ", major: 0, minimum: [3]int{0, 166, 0}, minorDriftWarn: CodexEvidenceMinorDriftWarn},
-		verified:    []string{"codex-cli 0.166.0"},
+		verified:    []string{"codex-cli 0.166.0", "codex-cli 0.175.0"},
 		claimFields: []string{"session_id", "thread_id", "turn_id", "hook_event_name"},
 		boundaries: map[ObservationKind][]string{
 			ObservationSessionBoundary: {"SessionStart", "SessionEnd"},

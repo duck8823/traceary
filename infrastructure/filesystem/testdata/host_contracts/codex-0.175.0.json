@@ -1,7 +1,7 @@
 {
   "host": "codex",
   "version": "codex-cli 0.175.0",
-  "provenance": "documented schema: https://learn.chatgpt.com/docs/hooks; installed --version observed 2026-12-11; needs live payload confirmation",
+  "provenance": "owner-run live capture 2026-12-11: codex exec -s read-only --ephemeral with inline -c command hooks and --dangerously-bypass-hook-trust in a throwaway git directory (throwaway TRACEARY_DB_PATH); field names, nesting and types as observed; values redacted to placeholders; PreToolUse tool_input.session_id=\"foreign\" injected as a nested-alias guard",
   "cases": [
     {
       "boundary": "session_boundary",
@@ -21,69 +21,84 @@
       "boundary": "prompt_boundary",
       "payload": {
         "session_id": "00000000-0000-4000-8000-000000000001",
+        "turn_id": "00000000-0000-4000-8000-000000000002",
         "transcript_path": null,
         "cwd": "/synthetic",
         "hook_event_name": "UserPromptSubmit",
         "model": "synthetic",
         "permission_mode": "default",
-        "turn_id": "turn-1",
         "prompt": "SYNTHETIC"
       },
       "session_id": "00000000-0000-4000-8000-000000000001",
-      "turn_id": "turn-1"
+      "turn_id": "00000000-0000-4000-8000-000000000002"
     },
     {
       "boundary": "tool_boundary",
       "payload": {
         "session_id": "00000000-0000-4000-8000-000000000001",
+        "turn_id": "00000000-0000-4000-8000-000000000002",
         "transcript_path": null,
         "cwd": "/synthetic",
         "hook_event_name": "PreToolUse",
         "model": "synthetic",
         "permission_mode": "default",
-        "turn_id": "turn-1",
-        "tool_name": "shell",
-        "tool_use_id": "c",
+        "tool_name": "Bash",
         "tool_input": {
+          "command": "SYNTHETIC",
           "session_id": "foreign"
-        }
+        },
+        "tool_use_id": "c"
       },
       "session_id": "00000000-0000-4000-8000-000000000001",
-      "turn_id": "turn-1"
+      "turn_id": "00000000-0000-4000-8000-000000000002"
     },
     {
       "boundary": "tool_boundary",
       "payload": {
         "session_id": "00000000-0000-4000-8000-000000000001",
+        "turn_id": "00000000-0000-4000-8000-000000000002",
         "transcript_path": null,
         "cwd": "/synthetic",
         "hook_event_name": "PostToolUse",
         "model": "synthetic",
         "permission_mode": "default",
-        "turn_id": "turn-1",
-        "tool_name": "shell",
-        "tool_use_id": "c",
-        "tool_input": {},
-        "tool_response": {}
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "SYNTHETIC"
+        },
+        "tool_response": "SYNTHETIC",
+        "tool_use_id": "c"
       },
       "session_id": "00000000-0000-4000-8000-000000000001",
-      "turn_id": "turn-1"
+      "turn_id": "00000000-0000-4000-8000-000000000002"
     },
     {
       "boundary": "turn_boundary",
       "payload": {
         "session_id": "00000000-0000-4000-8000-000000000001",
+        "turn_id": "00000000-0000-4000-8000-000000000002",
         "transcript_path": null,
         "cwd": "/synthetic",
         "hook_event_name": "Stop",
         "model": "synthetic",
         "permission_mode": "default",
-        "turn_id": "turn-1",
         "stop_hook_active": false,
-        "last_assistant_message": null
+        "last_assistant_message": "SYNTHETIC"
       },
       "session_id": "00000000-0000-4000-8000-000000000001",
-      "turn_id": "turn-1"
+      "turn_id": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+      "boundary": "session_boundary",
+      "payload": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": null,
+        "cwd": "/synthetic",
+        "hook_event_name": "SessionEnd",
+        "reason": "other"
+      },
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "turn_id": ""
     }
   ]
 }
