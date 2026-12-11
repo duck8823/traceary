@@ -70,7 +70,6 @@ func TestClaudeRecoveryHistoryRejectsAmbiguousOrChangedMetadata(t *testing.T) {
 		{"version older than evidence", "2.1.318", "2.1.317"},
 		{"decorated version", "\"2.1.318\"", "\"2.1.318 (Claude Code)\""},
 		{"version type changed", "\"2.1.318\"", "2"},
-		{"decorated version", "\"2.1.318\"", "\"2.1.318 (Claude Code)\""},
 		{"model", "claude-opus-5-5", "foreign-model"},
 		{"null model", "\"model\":\"claude-opus-5-5\"", "\"model\":null"},
 		{"duplicate session", "\"sessionId\":", "\"sessionId\":\"foreign\",\"sessionId\":"},
