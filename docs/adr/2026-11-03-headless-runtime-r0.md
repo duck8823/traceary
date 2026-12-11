@@ -211,17 +211,21 @@ budget. A write that runs out of time is reported as the stable
 `recovery record write timed out` cause (daemon code `rejected`), never as a raw
 deadline that the resume caller could mistake for its own. The cause is kept in
 memory by the owning Runtime only: after a daemon restart, or once the settled
-run is evicted, the resume answers `changed`, because no record exists. It is not
+run is evicted, the resume answers `changed`, because no sealed record exists
+(a resumed successor may still hold the unsealed record written before its
+start, which stays kept). It is not
 persisted, so no new metadata field or status surface is needed. The record
 counts in the metadata export still show a full recovery document.
 The exit is written to `execution.json` before the record is written to
 `recovery.json`, in two separate writes. If `execution.json` is at its total
-bound and that newly exited launch is the only settled, unreferenced one, another
-launch's admission can retire it between the two writes. The record then has no
+bound and that newly exited launch is the oldest settled, unreferenced one,
+another launch's admission, which retires such launches oldest first, can retire
+it between the two writes. The record then has no
 launch to link to and is refused as `invalid`, and the resume reports that cause.
 This is accepted. Writing an unexited record before the exit would need a second
 write on every exit, and a crash between the two would leave an unsealed record
-that is never retired. Taking one lock across both files would need a new journal
+that is never retired. A resumed successor can already leave one that way; doing
+so for every run's exit would widen that leak to all runs. Taking one lock across both files would need a new journal
 operation, and it would still not be atomic across a crash. Either way the run
 only loses its ability to be resumed. Process history is never wrong.
 
