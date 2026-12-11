@@ -112,10 +112,11 @@ func (u *quotaUsecase) save(ctx context.Context, host types.QuotaHost, readings 
 	}
 	saved := 0
 	if len(snapshots) > 0 {
-		if err := u.deps.Repository.SaveLatest(ctx, snapshots); err != nil {
+		written, err := u.deps.Repository.SaveLatest(ctx, snapshots)
+		if err != nil {
 			return 0, xerrors.Errorf("failed to save %s quota: %w", host, err)
 		}
-		saved = len(snapshots)
+		saved = written
 	}
 	if len(rejected) > 0 {
 		return saved, xerrors.Errorf("partial %s quota capture: %w", host, &application.QuotaRejectedReadingsError{

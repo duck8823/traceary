@@ -26,12 +26,12 @@ type memoryQuotaRepository struct {
 	saveErr error
 }
 
-func (r *memoryQuotaRepository) SaveLatest(_ context.Context, snapshots []model.QuotaSnapshot) error {
+func (r *memoryQuotaRepository) SaveLatest(_ context.Context, snapshots []model.QuotaSnapshot) (int, error) {
 	if r.saveErr != nil {
-		return r.saveErr
+		return 0, r.saveErr
 	}
 	r.saved = append(r.saved, snapshots...)
-	return nil
+	return len(snapshots), nil
 }
 
 func (r *memoryQuotaRepository) ListLatest(context.Context) ([]model.QuotaSnapshot, error) {

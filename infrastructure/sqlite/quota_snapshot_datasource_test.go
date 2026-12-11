@@ -74,7 +74,7 @@ func TestQuotaSnapshotDatasource_SaveLatestKeepsNewestPerBucket(t *testing.T) {
 	reset := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
 	fiveHourReset := time.Date(2026, 12, 11, 5, 0, 0, 0, time.UTC)
 
-	if err := ds.SaveLatest(ctx, []model.QuotaSnapshot{
+	if _, err := ds.SaveLatest(ctx, []model.QuotaSnapshot{
 		mustQuotaSnapshot(t, types.QuotaHostClaude, "seven_day", types.QuotaWindowWeekly, types.Some(60.0), types.Some(reset), t0),
 		mustQuotaSnapshot(t, types.QuotaHostClaude, "five_hour", types.QuotaWindowFiveHour, types.Some(20.0), types.Some(fiveHourReset), t0),
 		mustQuotaSnapshot(t, types.QuotaHostAntigravity, "shared-x", types.QuotaWindowUnclassified, types.None[float64](), types.None[time.Time](), t0),
@@ -82,12 +82,12 @@ func TestQuotaSnapshotDatasource_SaveLatestKeepsNewestPerBucket(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Newer capture replaces; an older capture arriving late is ignored.
-	if err := ds.SaveLatest(ctx, []model.QuotaSnapshot{
+	if _, err := ds.SaveLatest(ctx, []model.QuotaSnapshot{
 		mustQuotaSnapshot(t, types.QuotaHostClaude, "seven_day", types.QuotaWindowWeekly, types.Some(55.5), types.Some(reset), t0.Add(time.Minute)),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ds.SaveLatest(ctx, []model.QuotaSnapshot{
+	if _, err := ds.SaveLatest(ctx, []model.QuotaSnapshot{
 		mustQuotaSnapshot(t, types.QuotaHostClaude, "seven_day", types.QuotaWindowWeekly, types.Some(99.0), types.Some(reset), t0.Add(-time.Minute)),
 	}); err != nil {
 		t.Fatal(err)
