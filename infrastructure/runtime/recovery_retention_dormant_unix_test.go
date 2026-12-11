@@ -320,3 +320,51 @@ func TestRecoveryRetentionRecordBoundIsExact(t *testing.T) {
 		t.Fatalf("record bound boundary (-want +got):\n%s", diff)
 	}
 }
+
+// TestRecoveryRetentionAttemptBoundPrefersSettledUnits pins the class order on
+// the attempt-bound path: an older dormant unit that holds attempts is retired
+// only when no settled unit exists, so ReserveResume never makes a resumable
+// run non-resumable while history compaction alone would free a slot.
+func TestRecoveryRetentionAttemptBoundPrefersSettledUnits(t *testing.T) {
+	const dormant, settled, origin = 0, 1, 2
+	for _, tc := range []struct {
+		name        string
+		withSettled bool
+		wantRuns    []string
+		wantDormant uint64
+	}{
+		{name: "a settled unit is retired before an older dormant unit holding attempts", withSettled: true, wantRuns: []string{historyIdentity(dormant).Run, historyIdentity(origin).Run}},
+		{name: "the dormant unit is retired only without a settled unit", wantRuns: []string{historyIdentity(origin).Run}, wantDormant: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newRecoveryHistory(t)
+			h.resumable(dormant)
+			h.attempt(dormant, 4000, domain.ResumeFailedBeforeStart)
+			if tc.withSettled {
+				h.consumedUnit(settled, 5000)
+			}
+			h.resumable(origin)
+			for i := len(h.recovery.Attempts); i < domain.MaxLaunchRequests; i++ {
+				h.attempt(origin, 6000+i, domain.ResumeFailedBeforeStart)
+			}
+			store, root := h.write()
+			attempt, err := domain.NewResumeAttempt("admitted", mustRecordFrom(t, h, len(h.recovery.Records)-1), historyIdentity(9000))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, fresh, err := store.ReserveResume(t.Context(), attempt.Snapshot()); err != nil || !fresh {
+				t.Fatalf("attempt admission: %v %v", fresh, err)
+			}
+			doc, _ := readRecoveryFile(t, root)
+			retiredDormant := uint64(0)
+			if doc.RetiredDormant != nil {
+				retiredDormant = doc.RetiredDormant.Retired
+			}
+			got := []any{recordRuns(doc), len(doc.Attempts), doc.RetiredRecords.Retired, doc.RetiredAttempts.Retired, retiredDormant}
+			want := []any{tc.wantRuns, domain.MaxLaunchRequests, uint64(1), uint64(1), tc.wantDormant}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Fatalf("attempt-bound class order (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
