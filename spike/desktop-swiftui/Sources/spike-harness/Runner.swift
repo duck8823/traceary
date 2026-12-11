@@ -149,6 +149,28 @@ final class Runner {
         return ProcessSetUnion.measured(start: start, end: snap, fixtureExecutable: TerminalFixture.executable)
     }
 
+    // MARK: Readiness handshake
+
+    /// Asks the app over the control channel whether `target` is ready for
+    /// input and returns the affirmative report; if no affirmative answer
+    /// arrives within `Readiness.waitSeconds`, throws a harness failure with
+    /// the last missing conditions. Never called inside a measurement window.
+    func awaitReady(_ conn: AppConnection, _ target: Readiness.Target) throws -> Readiness.Report {
+        let deadline = Date().addingTimeInterval(Readiness.waitSeconds)
+        var last: [String] = ["no reply to ready"]
+        repeat {
+            if let reply = try? conn.request("ready", target.arguments, timeout: 1), reply.bool("ok") == true {
+                let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == conn.pid
+                let report = Readiness.evaluate(target, reply: reply, frontmostIsApp: frontmost)
+                if report.ready { return report }
+                last = report.missing
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        } while Date() < deadline
+        throw HarnessError.harnessFailure(
+            "readiness not reached for \(target) within \(Int(Readiness.waitSeconds)) s: \(last.joined(separator: ", "))")
+    }
+
     // MARK: Correlation self-check
 
     /// After spawn and raw-mode readback, before idle CPU and every trial
@@ -167,6 +189,9 @@ final class Runner {
             record(run)
             throw HarnessError.harnessFailure(reason)
         }
+        func ready(_ target: Readiness.Target) throws -> Readiness.Report {
+            do { return try awaitReady(conn, target) } catch HarnessError.harnessFailure(let reason) { try fail(reason) }
+        }
         do {
             _ = try conn.waitEvent(type: "startup", timeout: 30) { $0["firstCommitMach"] != nil }
             try conn.request("restore")
@@ -180,6 +205,7 @@ final class Runner {
             for terminal in 0..<3 {
                 let focus = try conn.request("focus", ["terminal": terminal], timeout: 2)
                 guard focus.bool("ok") == true else { try fail("could not focus terminal \(terminal + 1) for the self-check") }
+                evidence.correlationSelfCheck.readiness.append(try ready(.terminal(terminal)))
                 conn.clearEvents(type: "inputSample")
                 let posted = Injector.key(Injector.letterKeys[terminal].0, text: Injector.letterKeys[terminal].1, pid: conn.pid)
                 _ = try? conn.waitEvent(type: "inputSample", timeout: CorrelationSelfCheck.deadlineMs / 1000 + 0.5) {
@@ -193,8 +219,11 @@ final class Runner {
             // One tagged scroll event on the diff pane per candidate, B1 then B2.
             for candidate in CohortJudgement.diffCandidates {
                 try conn.request("show", ["pane": "diff", "candidate": candidate])
+                let report = try ready(.diff(candidate))
+                evidence.correlationSelfCheck.readiness.append(report)
+                guard let location = report.eventLocation else { try fail("readiness for diff \(candidate) gave no event location") }
                 conn.clearEvents(type: "scrollSample")
-                let posted = Injector.scroll(lines: -3, pid: conn.pid)
+                let posted = Injector.scroll(lines: -3, pid: conn.pid, at: location)
                 _ = try? conn.waitEvent(type: "scrollSample", timeout: CorrelationSelfCheck.deadlineMs / 1000 + 0.5) {
                     $0.str("candidate") == candidate
                 }

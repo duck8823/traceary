@@ -88,8 +88,8 @@ struct DiffPane: View {
             Text("Preview \(model.diff.preview.count) of \(model.diff.inputLineCount) lines — \(model.diffCandidate.title)")
                 .font(.caption).foregroundStyle(.secondary).padding(8)
             switch model.diffCandidate {
-            case .b1: DiffListView(lines: model.diff.preview).id("B1")
-            case .b2: DiffTextView(lines: model.diff.preview).id("B2")
+            case .b1: DiffListView(lines: model.diff.preview).background(DiffFrameAnchor(candidate: "B1")).id("B1")
+            case .b2: DiffTextView(lines: model.diff.preview).background(DiffFrameAnchor(candidate: "B2")).id("B2")
             }
         }
         .onAppear { DiffScrollProbe.activeCandidate = model.diffCandidate.rawValue }
@@ -116,4 +116,39 @@ struct WindowAccessor: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {
         if let w = nsView.window { onWindow(w) }
     }
+}
+
+/// A plain view behind a diff candidate, sharing its frame, so the readiness
+/// handshake can report whether that candidate is mounted and where it is on
+/// screen (for the scroll event location).
+struct DiffFrameAnchor: NSViewRepresentable {
+    let candidate: String
+
+    final class Anchor: NSView {
+        var candidate = ""
+        override func hitTest(_ point: NSPoint) -> NSView? { nil } // never takes events
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            MainActor.assumeIsolated {
+                if window != nil {
+                    SpikeModel.shared.diffAnchors[candidate] = WeakView(self)
+                } else if SpikeModel.shared.diffAnchors[candidate]?.view === self {
+                    SpikeModel.shared.diffAnchors[candidate] = nil
+                }
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor {
+        let v = Anchor()
+        v.candidate = candidate
+        return v
+    }
+
+    func updateNSView(_ nsView: Anchor, context: Context) {}
+}
+
+struct WeakView {
+    weak var view: NSView?
+    init(_ view: NSView) { self.view = view }
 }

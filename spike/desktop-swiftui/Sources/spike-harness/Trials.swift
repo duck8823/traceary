@@ -19,11 +19,27 @@ extension Runner {
             if let candidate { show["candidate"] = candidate }
             try conn.request("show", show)
             if base == "T4" { try conn.request("minimize") }
+            // Readiness before the sample stream, before the load starts and
+            // outside every measurement window.
+            var readiness: Readiness.Report?
+            switch base {
+            case "T1":
+                let first = TrialSchedule.terminal(forSample: 0)
+                try conn.request("focus", ["terminal": first], timeout: 2)
+                readiness = try awaitReady(conn, .terminal(first))
+            case "T3":
+                readiness = try awaitReady(conn, .diff(candidate ?? ""))
+                guard readiness?.eventLocation != nil else {
+                    throw HarnessError.harnessFailure("readiness for diff \(candidate ?? "") gave no event location")
+                }
+            default: break
+            }
             let startSnap = try startSnapshot(&run, appPid: conn.pid)
             conn.clearEvents()
             let loadStart = try spawnLoad(conn, &run)
             var trial = Evidence.TrialRecord(trial: name, foreground: foreground, loadStartMach: loadStart)
             trial.diffCandidate = candidate
+            trial.readiness = readiness
 
             let sampler = Sampler(conn: conn, coalition: startSnap.coalitionId, startPids: startSnap.members.map(\.pid),
                                   loadStart: loadStart, appPid: conn.pid)
@@ -31,7 +47,9 @@ extension Runner {
 
             switch base {
             case "T1": trial.interactionSamples = runTerminalSamples(conn, loadStart: loadStart)
-            case "T3": trial.interactionSamples = runScrollSamples(conn, loadStart: loadStart)
+            case "T3":
+                // Checked non-nil before the load started.
+                trial.interactionSamples = runScrollSamples(conn, loadStart: loadStart, at: readiness?.eventLocation ?? .zero)
             default:
                 let (reqs, acks) = runResizeStorm(conn, loadStart: loadStart)
                 trial.resizeRequests = reqs
@@ -60,13 +78,24 @@ extension Runner {
             run.trial = trial
             if base == "T4" { try conn.request("restore") }
         } catch let e as HarnessError {
-            if case .harnessFailure = e { throw e }
+            if case .harnessFailure(let reason) = e {
+                recordHarnessFailure(&run, reason)
+                throw e
+            }
             run.status = .aborted
             run.abortCause = "\(e)"
         } catch {
             run.status = .aborted
             run.abortCause = "\(error)"
         }
+        record(run)
+    }
+
+    /// Records the run as a harness failure unless a callee already did.
+    func recordHarnessFailure(_ run: inout Evidence.Run, _ reason: String) {
+        guard run.status != .harnessFailure else { return }
+        run.status = .harnessFailure
+        run.abortCause = reason
         record(run)
     }
 
@@ -101,10 +130,13 @@ extension Runner {
         do {
             try conn.request("restore")
             try conn.request("show", ["pane": "terminals"])
+            try conn.request("focus", ["terminal": 0], timeout: 2)
+            let readiness = try awaitReady(conn, .terminal(0)) // before the load, outside the ping window
             let startSnap = try startSnapshot(&run, appPid: conn.pid)
             conn.clearEvents()
             let loadStart = try spawnLoad(conn, &run)
             var trial = Evidence.TrialRecord(trial: "T5", foreground: true, loadStartMach: loadStart)
+            trial.readiness = readiness
             trial.excludedFromThresholds = true
             trial.killedTerminal = PingWindow.killedTerminal
             trial.killOffsetSeconds = PingWindow.killOffset
@@ -137,7 +169,10 @@ extension Runner {
             run.trial = trial
             setGate("PTY source crash", verdict.ok ? .pass : .fail, "T5: " + verdict.detail)
         } catch let e as HarnessError {
-            if case .harnessFailure = e { throw e }
+            if case .harnessFailure(let reason) = e {
+                recordHarnessFailure(&run, reason)
+                throw e
+            }
             run.status = .aborted
             run.abortCause = "\(e)"
             setGate("PTY source crash", .fail, "T5 aborted: \(e)")
@@ -172,12 +207,12 @@ extension Runner {
 
     // MARK: T3
 
-    func runScrollSamples(_ conn: AppConnection, loadStart: UInt64) -> [Evidence.InteractionSample] {
+    func runScrollSamples(_ conn: AppConnection, loadStart: UInt64, at location: CGPoint) -> [Evidence.InteractionSample] {
         var posted: [(Int, Double, Injector.Posted)] = []
         for (i, offset) in TrialSchedule.interactionOffsets.enumerated() {
             sleepUntil(loadStart + offsetTicks(offset))
             let lines: Int32 = i < TrialSchedule.interactionSampleCount / 2 ? -3 : 3
-            posted.append((i, offset, Injector.scroll(lines: lines, pid: conn.pid)))
+            posted.append((i, offset, Injector.scroll(lines: lines, pid: conn.pid, at: location)))
         }
         Thread.sleep(forTimeInterval: TrialSchedule.failedSampleDeadlineMs / 1000 + 0.5)
         let events = conn.eventsSnapshot(type: "scrollSample")

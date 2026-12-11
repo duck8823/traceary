@@ -51,10 +51,13 @@ enum Injector {
         key(CGKeyCode(kVK_ANSI_V), text: "v", flags: .maskCommand, pid: pid)
     }
 
-    /// Line-unit scroll wheel event; negative lines scroll down.
-    static func scroll(lines: Int32, pid: pid_t) -> Posted {
+    /// Line-unit scroll wheel event; negative lines scroll down. `location` is
+    /// the centre of the diff view in CG global coordinates, as reported by the
+    /// readiness handshake.
+    static func scroll(lines: Int32, pid: pid_t, at location: CGPoint) -> Posted {
         let id = nextId()
         let e = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0)!
+        e.location = location
         e.setIntegerValueField(.eventSourceUserData, value: id)
         let start = MachTime.now()
         e.postToPid(pid)

@@ -30,6 +30,8 @@ final class SpikeModel: ObservableObject {
     let diff = DiffDocument.load()
 
     weak var window: NSWindow?
+    /// Mounted diff candidate views, by candidate (see `DiffFrameAnchor`).
+    var diffAnchors: [String: WeakView] = [:]
 
     private init() {}
 
@@ -93,6 +95,13 @@ final class SpikeModel: ObservableObject {
             window?.makeKeyAndOrderFront(nil)
             reply(["ok": true])
 
+        case "ready":
+            // Readiness handshake: answered after the next commit, so the
+            // reported state is what the window has committed.
+            CommitProbe.afterCommit { [weak self] _, _ in
+                MainActor.assumeIsolated { reply(self?.readiness(msg) ?? ["ok": false]) }
+            }
+
         case "ping":
             // Amendment 1 item 6: answered from the main thread.
             reply(["ok": true, "mainThread": Thread.isMainThread, "appMach": MachTime.now()])
@@ -122,6 +131,39 @@ final class SpikeModel: ObservableObject {
         default:
             reply(["ok": false, "error": "unknown command \(cmd)"])
         }
+    }
+
+    private func readiness(_ msg: [String: Any]) -> [String: Any] {
+        var r: [String: Any] = [
+            "ok": true, "appActive": NSApp.isActive, "windowKey": window?.isKeyWindow ?? false,
+            "miniaturized": window?.isMiniaturized ?? false,
+        ]
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        if let w = window {
+            r["windowFrameCG"] = Readiness.encode(Readiness.cgRect(fromAppKit: w.frame, primaryScreenHeight: primaryHeight))
+        }
+        switch msg["target"] as? String {
+        case "terminal":
+            let n = msg["terminal"] as? Int ?? -1
+            guard sessions.indices.contains(n) else { r["ok"] = false; return r }
+            let v = sessions[n].view
+            r["inWindow"] = v.window != nil && v.window === window
+            r["firstResponder"] = window?.firstResponder === v
+        case "diff":
+            let c = msg["candidate"] as? String ?? ""
+            r["candidateShown"] = pane == .diff && diffCandidate.rawValue == c
+            r["probeActive"] = DiffScrollProbe.activeCandidate == c
+            if let v = diffAnchors[c]?.view, let w = v.window, w === window {
+                r["mounted"] = true
+                let screen = w.convertToScreen(v.convert(v.bounds, to: nil))
+                r["frameCG"] = Readiness.encode(Readiness.cgRect(fromAppKit: screen, primaryScreenHeight: primaryHeight))
+            } else {
+                r["mounted"] = false
+            }
+        default:
+            r["ok"] = false
+        }
+        return r
     }
 
     private func windowState() -> [String: Any] {

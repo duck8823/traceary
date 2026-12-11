@@ -319,8 +319,10 @@ public enum CorrelationSelfCheck {
 
     /// Recorded in the run header; `planned` is written before anything runs.
     public struct Record: Codable, Sendable, Equatable {
-        public var planned = "one tagged probe key per terminal (idle fixtures) after spawn and raw-mode readback, then one tagged scroll event on the diff pane per candidate (B1, then B2), before idle CPU and any trial window; exact id with a commit within 1 s required; otherwise harness failure"
+        public var planned = "one tagged probe key per terminal (idle fixtures) after spawn and raw-mode readback, then one tagged scroll event on the diff pane per candidate (B1, then B2), before idle CPU and any trial window; each probe is posted only after the app confirms readiness (window key and frontmost, target first responder or diff candidate mounted with the event location at its centre) within 3 s, else harness failure; exact id with a commit within 1 s required; otherwise harness failure"
         public var results: [Result] = []
+        /// Readiness handshake answer before each probe was posted.
+        public var readiness: [Readiness.Report] = []
         public var passed: Bool?
         public var failure: String?
         public init() {}

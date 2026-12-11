@@ -121,6 +121,9 @@ public struct Evidence: Codable, Sendable {
         public var loadStartMach: UInt64
         /// Diff candidate shown, for T3 runs only.
         public var diffCandidate: String?
+        /// Readiness handshake answer before the sample stream (T1, T3, T5),
+        /// taken before the load starts, outside every measurement window.
+        public var readiness: Readiness.Report?
         /// T5 only: never used for interaction, resize, memory or delivery thresholds.
         public var excludedFromThresholds = false
         /// Item 3: union of the run's start and end coalition snapshots
