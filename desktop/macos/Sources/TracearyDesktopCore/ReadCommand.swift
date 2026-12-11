@@ -22,6 +22,11 @@ public enum ReadCommand: Equatable, Sendable {
     case search(query: String, auditsOnly: Bool, limit: Int)
     /// `traceary memory inbox list --json --limit N`
     case memoryCandidates(limit: Int)
+    /// `traceary report quota --json`: the stored quota snapshots only.
+    /// `--refresh-codex` (which launches a host process) is never built and
+    /// is refused by the allowlist; the statusline capture hook is a write
+    /// and has no case here.
+    case quotaReport
 
     /// Whether the command opens the store, so the store must already exist.
     public var requiresStore: Bool {
@@ -45,6 +50,7 @@ public enum ReadCommand: Equatable, Sendable {
         case .showEvent: "show"
         case .search: "search"
         case .memoryCandidates: "memory-inbox-list"
+        case .quotaReport: "report-quota"
         }
     }
 
@@ -74,6 +80,10 @@ public enum ReadCommand: Equatable, Sendable {
             return argv + db + ["--", try Self.validatedQuery(query)]
         case let .memoryCandidates(limit):
             return ["memory", "inbox", "list", "--json", "--limit", try QueryLimits.validatedLimit(limit)] + db
+        case .quotaReport:
+            // One row per host window, bounded by the hosts and buckets the
+            // CLI keeps, so the command has no --limit.
+            return ["report", "quota", "--json"] + db
         }
     }
 
@@ -140,6 +150,10 @@ public enum ReadOnlyAllowlist {
              switches: ["--json"], requiresLimit: true, positionalAfterSeparator: true),
         Rule(path: ["memory", "inbox", "list"], valueFlags: ["--limit", "--db-path"],
              switches: ["--json"], requiresLimit: true, positionalAfterSeparator: false),
+        // Stored snapshots only: --refresh-codex and --codex-timeout are not
+        // listed, so a read can never launch `codex app-server`.
+        Rule(path: ["report", "quota"], valueFlags: ["--db-path"],
+             switches: ["--json"], requiresLimit: false, positionalAfterSeparator: false),
     ]
 
     private static let allowedKinds: Set<String> = ["command_executed"]

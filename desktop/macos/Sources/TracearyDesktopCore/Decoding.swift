@@ -24,6 +24,10 @@ public enum ContractDecoder {
         return SearchResults(events: dto.events.map(\.record), sessions: dto.sessions.map(\.record))
     }
 
+    public static func quotaReport(_ data: Data) throws(QueryError) -> QuotaReport {
+        try decode(QuotaReportDTO.self, from: data).record
+    }
+
     static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws(QueryError) -> T {
         do {
             return try JSONDecoder().decode(type, from: data)
@@ -225,4 +229,55 @@ private struct SessionHitDTO: Decodable {
 private struct SearchDTO: Decodable {
     let events: [EventDTO]
     let sessions: [SessionHitDTO]
+}
+
+private struct QuotaReportDTO: Decodable {
+    let record: QuotaReport
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        // `hosts` is always emitted; a report without it is not "no quota".
+        guard let hosts = try c.optional([QuotaHostDTO].self, "hosts") else {
+            throw QueryError.malformedOutput(detail: "quota report without hosts")
+        }
+        record = QuotaReport(
+            generatedAt: try c.timestamp("generated_at"),
+            staleAfterSeconds: .from(try c.optional(Int.self, "stale_after_seconds")),
+            hosts: hosts.map(\.record)
+        )
+    }
+}
+
+private struct QuotaHostDTO: Decodable {
+    let record: QuotaHostRecord
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        let binding = try c.optional(QuotaWindowDTO.self, "binding")
+        record = QuotaHostRecord(
+            host: try c.identifier("host"),
+            status: try c.text("status"),
+            refreshError: try c.text("refresh_error"),
+            bindingBucket: binding?.record.bucket,
+            windows: (try c.optional([QuotaWindowDTO].self, "windows") ?? []).map(\.record)
+        )
+    }
+}
+
+private struct QuotaWindowDTO: Decodable {
+    let record: QuotaWindowRecord
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        record = QuotaWindowRecord(
+            host: try c.identifier("host"),
+            bucket: try c.identifier("bucket"),
+            windowKind: .from(try c.optional(String.self, "window_kind")),
+            status: .from(try c.optional(String.self, "status")),
+            remainingPercent: .from(try c.optional(Double.self, "remaining_percent")),
+            resetsAt: try c.timestamp("resets_at"),
+            capturedAt: try c.timestamp("captured_at"),
+            source: try c.text("source")
+        )
+    }
 }

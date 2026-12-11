@@ -12,6 +12,7 @@ final class FakeQuerying: TracearyQuerying, @unchecked Sendable {
         var memory: Result<[MemoryCandidate], QueryError> = .success([])
         var eventsDelay: Duration?
         var memoryDelay: Duration?
+        var quota: Result<QuotaReport, QueryError> = .success(QuotaReport(generatedAt: .missing, staleAfterSeconds: .missing, hosts: []))
         var version = "traceary v0.0.0-fixture"
         var versionDelay: Duration?
     }
@@ -50,6 +51,11 @@ final class FakeQuerying: TracearyQuerying, @unchecked Sendable {
         if Task.isCancelled { throw .cancelled }
         let items = try result.get()
         return Page(items: items, completeness: .of(count: items.count, limit: limit))
+    }
+
+    func quotaReport() async throws(QueryError) -> QuotaReport {
+        calls.withLock { $0.append("quota") }
+        return try script.withLock { $0.quota }.get()
     }
 
     func cliVersion() async throws(QueryError) -> String {

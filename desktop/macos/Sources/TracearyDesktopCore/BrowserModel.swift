@@ -6,7 +6,8 @@ import Observation
 /// overwrite the state of a newer selection.
 ///
 /// Reads happen only on explicit user action (launch, section change,
-/// selection, search, refresh). There is no background polling.
+/// selection, search, refresh). There is no background polling, and the
+/// Quota section reads stored snapshots only (it never launches a host CLI).
 @MainActor
 @Observable
 public final class BrowserModel {
@@ -237,7 +238,21 @@ public final class BrowserModel {
                 .filter { query == nil || Self.matches($0, query: query ?? "") }
                 .map(ListItem.memory)
             return ListContent(items: items, completeness: page.completeness, source: source)
+        case (.quota, let query):
+            // Stored snapshots only; the report is small and complete, and a
+            // search filters its rows locally.
+            let report = try await adapter.quotaReport()
+            let items = report.rows
+                .filter { query == nil || Self.matches($0, query: query ?? "") }
+                .map(ListItem.quota)
+            return ListContent(items: items, completeness: .complete, source: source, readAt: report.generatedAt)
         }
+    }
+
+    static func matches(_ row: QuotaRow, query: String) -> Bool {
+        [row.label.title, row.label.bucket, row.host, row.window.map { QuotaLabel.window($0.windowKind) }]
+            .compactMap { $0 }
+            .contains { $0.localizedCaseInsensitiveContains(query) }
     }
 
     static func matches(_ candidate: MemoryCandidate, query: String) -> Bool {
@@ -259,6 +274,8 @@ public final class BrowserModel {
         switch item {
         case let .memory(candidate)?:
             result = .success(.memory(candidate))
+        case let .quota(row)?:
+            result = .success(.quota(row))
         case nil where !id.hasPrefix("event:"):
             // Memory candidates and session hits are only known from the list.
             if current.list.value != nil || isTerminal(current.list) {

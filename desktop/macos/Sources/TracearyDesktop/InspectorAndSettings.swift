@@ -35,6 +35,18 @@ struct InspectorView: View {
                     Text(model.selection ?? "None").textSelection(.enabled).lineLimit(2)
                 }
             }
+            if model.section == .quota {
+                Section("Quota states") {
+                    legend("Current", "checkmark.circle", "Remaining and a future reset were both reported.")
+                    legend("Partial", "circle.lefthalf.filled", "The host left the remaining percent or the reset time out.")
+                    legend("Stale snapshot", "clock.badge.exclamationmark", "Captured longer ago than the CLI's stale threshold.")
+                    legend("Expired", "hourglass.bottomhalf.filled", "The window has reset since the capture.")
+                    legend("Bucket disabled", "nosign", "The host reports the bucket as disabled.")
+                    legend("Not captured", "tray", "No window is stored for the host.")
+                    legend("Unrecognized status", "questionmark.circle", "A status this Desktop does not know, from a newer CLI.")
+                    legend("Status not reported", "questionmark.circle", "The CLI did not report a status for the window.")
+                }
+            }
             Section("Value states") {
                 legend(ValueStateLabel.missing, "minus.circle", "The CLI did not report the field.")
                 legend(ValueStateLabel.empty, "circle.dashed", "Recorded as empty.")

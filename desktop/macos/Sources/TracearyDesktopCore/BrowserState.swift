@@ -5,6 +5,7 @@ public enum SidebarSection: String, CaseIterable, Identifiable, Sendable {
     case history
     case audit
     case memory
+    case quota
 
     public var id: String { rawValue }
 
@@ -13,6 +14,7 @@ public enum SidebarSection: String, CaseIterable, Identifiable, Sendable {
         case .history: "History"
         case .audit: "Audit"
         case .memory: "Memory candidates"
+        case .quota: "Quota"
         }
     }
 
@@ -21,6 +23,7 @@ public enum SidebarSection: String, CaseIterable, Identifiable, Sendable {
         case .history: "clock.arrow.circlepath"
         case .audit: "terminal"
         case .memory: "tray.full"
+        case .quota: "gauge.with.dots.needle.33percent"
         }
     }
 }
@@ -30,12 +33,14 @@ public enum ListItem: Identifiable, Equatable, Sendable {
     case event(EventRecord)
     case session(SessionHit)
     case memory(MemoryCandidate)
+    case quota(QuotaRow)
 
     public var id: String {
         switch self {
         case let .event(event): "event:\(event.id)"
         case let .session(session): "session:\(session.id)"
         case let .memory(memory): "memory:\(memory.id)"
+        case let .quota(row): "quota:\(row.id)"
         }
     }
 }
@@ -50,11 +55,14 @@ public struct ListContent: Equatable, Sendable {
     public let items: [ListItem]
     public let completeness: Completeness
     public let source: ListSource
+    /// When the CLI evaluated the read, for reads that report it (Quota).
+    public let readAt: Timestamp
 
-    public init(items: [ListItem], completeness: Completeness, source: ListSource) {
+    public init(items: [ListItem], completeness: Completeness, source: ListSource, readAt: Timestamp = .missing) {
         self.items = items
         self.completeness = completeness
         self.source = source
+        self.readAt = readAt
     }
 }
 
@@ -92,6 +100,7 @@ public enum DetailContent: Equatable, Sendable {
     /// A refinement hit plus a bounded page of the session's events.
     case session(SessionHit, events: Page<EventRecord>)
     case memory(MemoryCandidate)
+    case quota(QuotaRow)
 }
 
 public enum DetailState: Equatable, Sendable {

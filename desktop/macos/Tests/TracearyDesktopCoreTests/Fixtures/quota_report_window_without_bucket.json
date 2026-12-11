@@ -1,0 +1,1 @@
+{"generated_at": "2026-12-11T09:00:00Z", "stale_after_seconds": 21600, "hosts": [{"host": "claude", "status": "current", "binding": null, "windows": [{"host": "claude", "window_kind": "weekly", "status": "current", "remaining_percent": 50, "resets_at": "2026-12-14T10:00:00Z", "captured_at": "2026-12-11T08:58:00Z", "age_seconds": 120, "source": "claude_statusline"}]}]}

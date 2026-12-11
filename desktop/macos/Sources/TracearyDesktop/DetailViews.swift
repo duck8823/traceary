@@ -27,6 +27,7 @@ struct DetailColumnView: View {
                 case let .event(detail): EventDetailView(detail: detail)
                 case let .session(hit, events): SessionDetailView(session: hit, events: events)
                 case let .memory(candidate): MemoryDetailView(memory: candidate)
+                case let .quota(row): QuotaDetailView(row: row)
                 }
             }
         }

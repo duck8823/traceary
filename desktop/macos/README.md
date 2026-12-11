@@ -2,7 +2,8 @@
 
 Native SwiftUI shell for Traceary (D1, issue #2430). macOS 26 or later.
 It shows History (events and session refinements), Audit (shell command
-audits) and Memory candidates from a local Traceary store. It is read-only:
+audits), Memory candidates and Quota (stored host quota windows) from a
+local Traceary store. It is read-only:
 it records nothing, accepts nothing and migrates nothing. The CLI, hooks and
 store work the same whether the Desktop is installed or not.
 
@@ -35,11 +36,16 @@ executable as a child process with JSON output:
 | Search (History / Audit) | `traceary search --json --limit 100 [--kind command_executed] --db-path <store> -- <query>` |
 | Refinement session detail | `traceary list --json --limit 100 --session-id=<id> --db-path <store>` |
 | Memory candidates | `traceary memory inbox list --json --limit 200 --db-path <store>` (search filters these rows locally) |
+| Quota | `traceary report quota --json --db-path <store>` (search filters these rows locally) |
 | Inspector version | `traceary -v` (does not open the store) |
 
 These are the only command shapes in `ReadOnlyAllowlist`. Each argv is
 checked again right before launch, and anything else is refused: writes,
 `--follow`, `--fix`, unknown flags, or a missing or out-of-range `--limit`.
+`report quota` has no `--limit` (it returns one row per stored host
+window); its `--refresh-codex` and `--codex-timeout` flags are refused, and
+the statusline capture hook (`traceary hook quota ...`) is a write and is
+not allowlisted.
 Event IDs are restricted to Traceary's ID characters and passed after `--`.
 Session IDs can be any string, as in the CLI (paths, `parent:sub:tool`), so
 they are only bounded (non-empty, at most 200 characters, no control
@@ -55,7 +61,7 @@ Every read has these bounds:
 - A read is cancelled when the section, selection or search changes, or on
   refresh.
 - Nothing polls in the background. Reads happen at launch and on user
-  actions only.
+  actions only (including the Quota section).
 - The child is launched with `Process` and an absolute executable path. No
   shell is involved. It runs in `/` with a fixed minimal environment
   (`HOME`, a system `PATH`, `TRACEARY_LANG=en`, `NO_COLOR=1`, `TMPDIR`).
@@ -85,6 +91,46 @@ missing, empty or non-SQLite file gets its own error state ("No Traceary
 store", "Store file is empty", "Store file is not a SQLite database") and no
 process starts. `NoStoreInitializationTests` proves this with a stand-in CLI
 and checks that no `-wal`, `-shm` or `.lock` file appears.
+
+## Quota
+
+The Quota section shows the quota snapshots the CLI already stored from
+host-owned sources (#2512): Claude Code and Antigravity statusline capture
+(opt-in) and Codex app-server. The Desktop never launches a host CLI and
+never refreshes a source; refresh is manual (⌘R or the toolbar button),
+and the window subtitle shows when the store was read. Rows re-render once
+a minute only to keep the time remaining and the stale / expired states
+true; that clock starts no process.
+
+Rows:
+
+- One row per stored window. Claude Code and Codex CLI rows are titled by
+  provider. Antigravity buckets are separate rows titled by bucket family:
+  "Gemini" for Gemini-model buckets and "Claude / GPT shared" for the
+  shared bucket. A bucket whose ID names neither keeps its own ID. Nothing
+  is summed across hosts or buckets.
+- The window kind is the one the CLI reported: "Weekly window", "5-hour
+  window", or "Window length not reported" (Antigravity buckets do not
+  document a length). No row is relabeled as another window.
+- Each row shows remaining %, next reset (local date-time and time
+  remaining) and capture time, or the reason a value is not shown.
+- Within a host the weekly window comes first, then the 5-hour window as
+  its own row, then unclassified windows.
+- "Binding" marks the CLI's binding window for Claude Code and Codex while
+  that window is current. It is not shown across Antigravity's separate
+  pools.
+- Remaining % never rounds a nonzero value to 0 % or a value below 100 to
+  100 % ("<1%", ">99%"). An unparseable reset time shows as "Reset time
+  invalid", not as unknown.
+- A host with no stored window is its own "Not captured" row with how its
+  quota gets captured.
+
+States (`QuotaRowState`), each labelled with text and a symbol: current,
+partial (remaining not reported or reset time unknown), stale snapshot
+(older than the CLI's `stale_after_seconds`), expired (the window reset
+since the capture, re-evaluated while the app is open), bucket disabled,
+not captured, and an unrecognized status from a newer CLI. A stale,
+expired or disabled value is never shown as the current remaining %.
 
 ## Distinct states
 

@@ -68,6 +68,7 @@ struct RootView: View {
         case .history: "Search history and refinements"
         case .audit: "Search command audits"
         case .memory: "Filter memory candidates"
+        case .quota: "Filter quota rows"
         }
     }
 
@@ -79,6 +80,11 @@ struct RootView: View {
         case let .empty(_, completeness): return ListStatePresentation.emptySummary(completeness)
         case let .loaded(content):
             let count = content.items.count
+            if model.section == .quota {
+                // The read time stays visible: refresh is manual.
+                let readAt = content.readAt.date.map { "read \($0.formatted(date: .omitted, time: .shortened))" } ?? "read time missing"
+                return "\(count) \(count == 1 ? "row" : "rows") · \(readAt)"
+            }
             let noun = count == 1 ? "record" : "records"
             switch content.completeness {
             case .complete: return "\(count) \(noun)"

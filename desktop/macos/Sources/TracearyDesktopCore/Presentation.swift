@@ -226,6 +226,7 @@ extension SidebarSection {
         case .history: "records"
         case .audit: "command audits"
         case .memory: "memory candidates"
+        case .quota: "quota rows"
         }
     }
 }
