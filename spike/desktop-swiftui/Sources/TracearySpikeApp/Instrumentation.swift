@@ -64,9 +64,26 @@ enum InputTap {
         }
         let scroll = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel]) { event in
             DiffScrollProbe.scrollEventReceived(sampleId: sampleId(of: event), eventTimestampSeconds: event.timestamp)
-            return event
+            nonisolated(unsafe) let e = event // local monitors run on the main thread
+            let consumed = MainActor.assumeIsolated { routeWindowless(e) }
+            return consumed ? nil : event
         }
         monitors = [key as Any, scroll as Any]
+    }
+
+    /// A scroll posted to the app's pid while the pointer is not over its
+    /// window arrives with no window (`windowNumber` 0) and AppKit delivers it
+    /// to no view. Such an event is handed to the view under its location
+    /// (screen coordinates, in `locationInWindow` when there is no window) and
+    /// consumed (returns true); events that already have a window pass
+    /// through unchanged.
+    @MainActor
+    static func routeWindowless(_ event: NSEvent) -> Bool {
+        guard event.window == nil, let w = SpikeModel.shared.window, let content = w.contentView else { return false }
+        let inWindow = w.convertPoint(fromScreen: event.locationInWindow)
+        guard let target = content.hitTest(content.convert(inWindow, from: nil)) else { return false }
+        target.scrollWheel(with: event)
+        return true
     }
 
     /// The key stamp for a send happening now; consumed once.

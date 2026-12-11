@@ -28,7 +28,7 @@ final class TerminalSession: NSObject, TerminalViewDelegate {
     private let feed: FeedState
     private var nextSampleId = 0
     /// Samples whose echo was fed, waiting for the view to draw.
-    private var awaitingDraw: [(sample: InputSample, rendersAtFeed: Int)] = []
+    private var awaitingDraw = DrawWait<InputSample>()
     private var samples: [Int: InputSample] = [:]
 
     struct InputSample {
@@ -147,7 +147,9 @@ final class TerminalSession: NSObject, TerminalViewDelegate {
                     let fedMach = feed.process(chunk)
                     gate.release(n)
                     if !fedMach.outcomes.isEmpty {
-                        DispatchQueue.main.async { self?.echoFed(fedMach.outcomes, generation: gen) }
+                        DispatchQueue.main.async {
+                            self?.echoFed(fedMach.outcomes, rendersBeforeFeed: fedMach.rendersBeforeFeed, generation: gen)
+                        }
                     }
                 }
             }
@@ -191,9 +193,13 @@ final class TerminalSession: NSObject, TerminalViewDelegate {
 
     // MARK: Input samples
 
-    private func echoFed(_ outcomes: [EchoMatcher<Int>.Outcome], generation gen: Int) {
+    /// `rendersBeforeFeed` is the render count read on the feed queue before
+    /// the chunk was fed. Reading it here on the main thread instead raced
+    /// with the draw that shows the echo: if that draw ran before this block,
+    /// the sample waited for a later draw that an idle terminal never makes
+    /// (the self-check's intermittent "noReply" on a terminal probe).
+    private func echoFed(_ outcomes: [EchoMatcher<Int>.Outcome], rendersBeforeFeed renders: Int, generation gen: Int) {
         guard gen == generation else { return }
-        let renders = view.diagnostics.renders
         let now = MachTime.now()
         for o in outcomes {
             switch o {
@@ -202,7 +208,7 @@ final class TerminalSession: NSObject, TerminalViewDelegate {
                 s.echoMatched = true
                 s.fedMach = now
                 samples[id] = s
-                awaitingDraw.append((s, renders))
+                awaitingDraw.add(s, rendersBeforeFeed: renders)
             case .mismatched(let id, let echoed):
                 guard var s = samples.removeValue(forKey: id) else { continue }
                 s.echoMatched = false
@@ -211,18 +217,20 @@ final class TerminalSession: NSObject, TerminalViewDelegate {
                 report(s, commitMach: nil)
             }
         }
+        // The draw showing the echo may already have run (and fired the frame
+        // hook while nothing was awaiting it); resolve those now instead of
+        // waiting for an unrelated later draw.
+        framePresented()
     }
 
     /// Called from the frame hook on the main thread.
     func framePresented() {
-        guard !awaitingDraw.isEmpty else { return }
-        let renders = view.diagnostics.renders
-        let drawn = awaitingDraw.filter { renders > $0.rendersAtFeed }
+        guard awaitingDraw.count > 0 else { return }
+        let drawn = awaitingDraw.resolve(renders: view.diagnostics.renders)
         guard !drawn.isEmpty else { return }
-        awaitingDraw.removeAll { renders > $0.rendersAtFeed }
         let drawMach = MachTime.now()
         let finished = drawn.map { item -> InputSample in
-            var s = item.sample
+            var s = item
             s.drawMach = drawMach
             samples.removeValue(forKey: s.id)
             return s
@@ -359,17 +367,18 @@ final class FeedState: @unchecked Sendable {
         }
     }
 
-    struct Fed { let outcomes: [EchoMatcher<Int>.Outcome] }
+    struct Fed { let outcomes: [EchoMatcher<Int>.Outcome]; let rendersBeforeFeed: Int }
 
     /// Hash, scan and feed one chunk. Runs on `queue`.
     func process(_ chunk: [UInt8]) -> Fed {
         hasher.update(data: chunk)
         deliveredBytes += chunk.count
         let echoes = scanner.scan(chunk)
+        let rendersBeforeFeed = view.diagnostics.renders // lock-protected in SwiftTerm
         view.feed(byteArray: chunk[...]) // SwiftTerm: safe from any thread
         var outcomes: [EchoMatcher<Int>.Outcome] = []
         for e in echoes { outcomes += matcher.withLock { $0.consume(echoed: e) } }
-        return Fed(outcomes: outcomes)
+        return Fed(outcomes: outcomes, rendersBeforeFeed: rendersBeforeFeed)
     }
 
     func digestHex() -> String { hasher.finalize().hexString }
