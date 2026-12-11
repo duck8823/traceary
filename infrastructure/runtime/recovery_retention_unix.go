@@ -29,8 +29,12 @@ const (
 // attempts dangling. The oldest settled unit goes first; only without one the
 // oldest dormant unit goes, so the newest records stay resumable. keep names an
 // origin run that must stay, for example the origin of the attempt being
-// admitted. Without any eligible unit the new entry is rejected instead.
-func retireRecoveryUnit(doc *recoveryEnvelope, execution executionEnvelope, keep string) error {
+// admitted. freeAttempt is set when the attempt bound triggered retirement:
+// only units holding at least one attempt free an attempt slot, so a dormant
+// unit without attempts is skipped instead of being retired for nothing (and
+// chosen again on every later admission). Any retired unit frees a record
+// slot. Without any eligible unit the new entry is rejected instead.
+func retireRecoveryUnit(doc *recoveryEnvelope, execution executionEnvelope, keep string, freeAttempt bool) error {
 	runs := make(map[string]domain.RunSnapshot, len(execution.Launches))
 	for _, row := range execution.Launches {
 		snapshot, err := row.domainSnapshot()
@@ -40,12 +44,14 @@ func retireRecoveryUnit(doc *recoveryEnvelope, execution executionEnvelope, keep
 		runs[snapshot.Identity.Run] = snapshot
 	}
 	attempts := make([]domain.ResumeAttemptState, 0, len(doc.Attempts))
+	held := make(map[string]int, len(doc.Records))
 	for _, row := range doc.Attempts {
 		attempt, err := row.domainAttempt()
 		if err != nil {
 			return err
 		}
 		attempts = append(attempts, attempt.Snapshot())
+		held[attempt.Snapshot().Binding.Snapshot().Identity.Run]++
 	}
 	dormant := -1
 	for i, row := range doc.Records {
@@ -54,7 +60,8 @@ func retireRecoveryUnit(doc *recoveryEnvelope, execution executionEnvelope, keep
 			return err
 		}
 		state := record.Snapshot()
-		if state.Binding.Snapshot().Identity.Run == keep {
+		run := state.Binding.Snapshot().Identity.Run
+		if run == keep || (freeAttempt && held[run] == 0) {
 			continue
 		}
 		switch classifyRecoveryUnit(state, attempts, runs) {

@@ -97,9 +97,9 @@ func (s *ExecutionStore) SaveRecovery(ctx context.Context, state domain.Recovery
 			return true, nil
 		}
 		// A full document admits the record only by retiring the oldest
-		// settled recovery unit in this same write; otherwise it is refused.
+		// eligible recovery unit in this same write; otherwise it is refused.
 		if len(doc.Records) >= domain.MaxLaunchRequests {
-			if err := retireRecoveryUnit(doc, execution, ""); err != nil {
+			if err := retireRecoveryUnit(doc, execution, "", false); err != nil {
 				return false, err
 			}
 		}
@@ -180,10 +180,10 @@ func (s *ExecutionStore) ReserveResume(ctx context.Context, proposal domain.Resu
 			}
 		}
 		// Only after every conflict check: a full document admits the attempt by
-		// retiring the oldest settled unit other than its own origin, in this
-		// same write; otherwise it is refused.
+		// retiring the oldest eligible unit that holds an attempt, other than its
+		// own origin, in this same write; otherwise it is refused.
 		if len(doc.Attempts) >= domain.MaxLaunchRequests {
-			if err := retireRecoveryUnit(doc, execution, proposal.Binding.Snapshot().Identity.Run); err != nil {
+			if err := retireRecoveryUnit(doc, execution, proposal.Binding.Snapshot().Identity.Run, true); err != nil {
 				return false, err
 			}
 		}

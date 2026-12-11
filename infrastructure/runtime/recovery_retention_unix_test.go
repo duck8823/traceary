@@ -384,8 +384,11 @@ func TestRecoveryRetentionSummaryIsBoundToItsVersion(t *testing.T) {
 		"zero dormant count with a summary":    func(d *recoveryEnvelope) { d.RetiredDormant = &retentionRecord{Retired: 0, Revision: 1} },
 		"version 1 with summaries":             func(d *recoveryEnvelope) { d.Version = retentionFreeVersion },
 		"summary exceeding consumed revisions": func(d *recoveryEnvelope) { d.RetiredRecords = &retentionRecord{Retired: revision, Revision: revision} },
-		"summary revision beyond document":     func(d *recoveryEnvelope) { d.RetiredAttempts = &retentionRecord{Retired: 1, Revision: revision + 1} },
-		"zero retired count with a summary":    func(d *recoveryEnvelope) { d.RetiredRecords = &retentionRecord{Retired: 0, Revision: 1} },
+		"attempt summary exceeding consumed revisions": func(d *recoveryEnvelope) {
+			d.RetiredAttempts = &retentionRecord{Retired: revision, Revision: revision}
+		},
+		"summary revision beyond document":  func(d *recoveryEnvelope) { d.RetiredAttempts = &retentionRecord{Retired: 1, Revision: revision + 1} },
+		"zero retired count with a summary": func(d *recoveryEnvelope) { d.RetiredRecords = &retentionRecord{Retired: 0, Revision: 1} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			doc := valid
@@ -489,10 +492,10 @@ func TestRecoveryUnitClassGuardsUnreachableStates(t *testing.T) {
 	for _, attempts := range [][]resumeAttemptRecord{h.recovery.Attempts, {}} {
 		doc := h.recovery
 		doc.Attempts = attempts
-		if err := retireRecoveryUnit(&doc, h.execution, historyIdentity(0).Run); !errors.Is(err, domain.ErrLimit) {
+		if err := retireRecoveryUnit(&doc, h.execution, historyIdentity(0).Run, false); !errors.Is(err, domain.ErrLimit) {
 			t.Fatalf("kept origin was retired: %v", err)
 		}
-		if err := retireRecoveryUnit(&doc, h.execution, ""); err != nil || len(doc.Records) != 0 {
+		if err := retireRecoveryUnit(&doc, h.execution, "", false); err != nil || len(doc.Records) != 0 {
 			t.Fatalf("eligible unit not retired: %v %d", err, len(doc.Records))
 		}
 	}
