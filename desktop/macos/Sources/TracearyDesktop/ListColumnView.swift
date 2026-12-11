@@ -100,6 +100,7 @@ struct RecordRow: View {
         case let .event(event): EventRow(event: event)
         case let .session(session): SessionRow(session: session)
         case let .memory(memory): MemoryRow(memory: memory)
+        case let .quota(row): QuotaRowView(row: row)
         }
     }
 }
