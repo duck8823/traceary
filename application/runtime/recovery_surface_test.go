@@ -3,6 +3,7 @@ package runtime_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,6 +37,12 @@ func TestRuntimeResumeSurfacesAnUnpersistedRecoveryRecord(t *testing.T) {
 			factory.child.finish()
 			if err = owner.AwaitIdle(ctx); err != nil {
 				t.Fatal(err)
+			}
+			other := result.Selection
+			other.Identity.Generation = strings.Repeat("9", 32)
+			stranger := app.ResumeRequest{Epoch: request.Epoch, Selection: other, RequestID: "resume-other-generation", WorkLossAcknowledged: true}
+			if _, err = owner.Resume(ctx, stranger); !errors.Is(err, domain.ErrChanged) {
+				t.Fatalf("another generation of the run reported its persistence failure: %v", err)
 			}
 			next := app.ResumeRequest{Epoch: request.Epoch, Selection: result.Selection, RequestID: "resume-successor", WorkLossAcknowledged: true}
 			_, err = owner.Resume(ctx, next)

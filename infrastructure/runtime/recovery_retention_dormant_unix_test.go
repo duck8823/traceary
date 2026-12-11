@@ -126,6 +126,12 @@ func TestRecoveryRetentionNeverRetiresActiveUnitsAsDormant(t *testing.T) {
 			h.resumable(candidate)
 			h.attempt(candidate, successor, domain.ResumeFailedBeforeStart)
 		}, retired: candidate, retiredAttempt: true},
+		{name: "a record named as successor only by a confirmed attempt is retired", seed: func(h *recoveryHistory) {
+			h.resumable(candidate)
+			h.launch(other, domain.RunExited, true)
+			h.record(other, true)
+			h.attempt(other, candidate, domain.ResumeConfirmed)
+		}, retired: candidate},
 		{name: "an unexited record is kept", seed: func(h *recoveryHistory) {
 			h.launch(candidate, domain.RunLive, false)
 			h.record(candidate, false)
@@ -246,5 +252,71 @@ func TestRecoveryRetentionRetiredDormantRunCannotResume(t *testing.T) {
 	}
 	if _, after := readRecoveryFile(t, root); string(before) != string(after) {
 		t.Fatal("refused resume changed the recovery document")
+	}
+}
+
+// TestRecoveryRetentionAttemptBoundSkipsUnitsWithoutAttempts reproduces the
+// lock-out where the attempt bound retired the oldest dormant unit although it
+// held no attempt: nothing was freed, the write was refused and the same unit
+// was chosen forever. Only a unit holding attempts may be retired for it.
+func TestRecoveryRetentionAttemptBoundSkipsUnitsWithoutAttempts(t *testing.T) {
+	h := newRecoveryHistory(t)
+	h.resumable(0)
+	h.resumable(1)
+	for i := range domain.MaxLaunchRequests {
+		h.attempt(1, 2000+i, domain.ResumeFailedBeforeStart)
+	}
+	h.resumable(2)
+	store, root := h.write()
+	attempt, err := domain.NewResumeAttempt("resume-newest", mustRecordFrom(t, h, 2), historyIdentity(9000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, fresh, err := store.ReserveResume(t.Context(), attempt.Snapshot()); err != nil || !fresh {
+		t.Fatalf("attempt bound locked out: %v %v", fresh, err)
+	}
+	doc, _ := readRecoveryFile(t, root)
+	got := []any{recordRuns(doc), len(doc.Attempts), doc.RetiredRecords.Retired, doc.RetiredAttempts.Retired, doc.RetiredDormant.Retired}
+	want := []any{[]string{historyIdentity(0).Run, historyIdentity(2).Run}, 1, uint64(1), uint64(domain.MaxLaunchRequests), uint64(1)}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Fatalf("attempt-bound retention (-want +got):\n%s", diff)
+	}
+}
+
+// TestRecoveryRetentionRecordBoundIsExact admits records into a document one
+// below and then at the bound: below it nothing is retired, at it exactly one
+// unit is.
+func TestRecoveryRetentionRecordBoundIsExact(t *testing.T) {
+	ctx := context.Background()
+	h := newRecoveryHistory(t)
+	for i := range domain.MaxLaunchRequests - 1 {
+		h.resumable(i)
+	}
+	store, root := h.write()
+	var got []any
+	for _, run := range []int{9000, 9001} {
+		h.launch(run, domain.RunExited, false)
+		if err := store.ReserveLaunch(ctx, mustDomainSnapshot(t, h.execution.Launches[len(h.execution.Launches)-1], domain.RunReserved)); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SaveLaunch(ctx, mustDomainSnapshot(t, h.execution.Launches[len(h.execution.Launches)-1], domain.RunLive)); err != nil {
+			t.Fatal(err)
+		}
+		record, err := domain.NewRecoveryRecord(h.binding(run))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = store.SaveRecovery(ctx, record.Snapshot()); err != nil {
+			t.Fatal(err)
+		}
+		doc, _ := readRecoveryFile(t, root)
+		retired := uint64(0)
+		if doc.RetiredRecords != nil {
+			retired = doc.RetiredRecords.Retired
+		}
+		got = append(got, len(doc.Records), retired)
+	}
+	if diff := cmp.Diff([]any{domain.MaxLaunchRequests, uint64(0), domain.MaxLaunchRequests, uint64(1)}, got); diff != "" {
+		t.Fatalf("record bound boundary (-want +got):\n%s", diff)
 	}
 }
