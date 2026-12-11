@@ -13,6 +13,9 @@ struct AllowlistTests {
             .listEvents(.all, limit: 200),
             .listEvents(.commandAudits, limit: 1),
             .listEvents(.session("session-fixture-1"), limit: 100),
+            .listEvents(.session("/Users/fixture/project/session 1"), limit: 100),
+            .listEvents(.session("parent:sub:tool-1"), limit: 100),
+            .listEvents(.session("-leading-dash"), limit: 100),
             .showEvent(id: "event-fixture-1"),
             .search(query: "retry 再試行", auditsOnly: false, limit: 100),
             .search(query: "--fix", auditsOnly: true, limit: 50),
@@ -30,6 +33,8 @@ struct AllowlistTests {
             == ["list", "--json", "--limit", "200", "--db-path", db])
         #expect(try ReadCommand.listEvents(.commandAudits, limit: 20).arguments(dbPath: db)
             == ["list", "--json", "--limit", "20", "--kind", "command_executed", "--db-path", db])
+        #expect(try ReadCommand.listEvents(.session("a/b c"), limit: 20).arguments(dbPath: db)
+            == ["list", "--json", "--limit", "20", "--session-id=a/b c", "--db-path", db])
         #expect(try ReadCommand.showEvent(id: "abc123").arguments(dbPath: db)
             == ["show", "--json", "--db-path", db, "--", "abc123"])
         #expect(try ReadCommand.search(query: "  -v  ", auditsOnly: false, limit: 5).arguments(dbPath: db)
@@ -64,6 +69,13 @@ struct AllowlistTests {
         ["search", "--json", "--limit", "5", "--db-path", "/tmp/x.db"],
         ["memory", "inbox", "list", "--json", "--limit", "5", "--include-hidden", "--db-path", "/tmp/x.db"],
         ["-v", "--db-path", "/tmp/x.db"],
+        ["list", "--json", "--limit", "5", "--session-id", "s", "--db-path", "/tmp/x.db"],
+        ["list", "--json", "--limit", "5", "--session-id=", "--db-path", "/tmp/x.db"],
+        ["list", "--json", "--limit", "5", "--session-id=a", "--session-id=b", "--db-path", "/tmp/x.db"],
+        ["list", "--json", "--limit", "5", "--session-id=a\nb", "--db-path", "/tmp/x.db"],
+        ["list", "--json", "--limit=5", "--db-path", "/tmp/x.db"],
+        ["list", "--json", "--limit", "5", "--db-path=/tmp/x.db"],
+        ["search", "--json", "--limit", "5", "--session-id=s", "--db-path", "/tmp/x.db", "--", "q"],
         [],
     ])
     func refused(argv: [String]) {
@@ -75,7 +87,12 @@ struct AllowlistTests {
         #expect(throws: QueryError.self) { try ReadCommand.showEvent(id: "--db-path").arguments(dbPath: db) }
         #expect(throws: QueryError.self) { try ReadCommand.showEvent(id: "a b").arguments(dbPath: db) }
         #expect(throws: QueryError.self) { try ReadCommand.showEvent(id: "").arguments(dbPath: db) }
-        #expect(throws: QueryError.self) { try ReadCommand.listEvents(.session("-x"), limit: 5).arguments(dbPath: db) }
+        #expect(throws: QueryError.self) { try ReadCommand.listEvents(.session(""), limit: 5).arguments(dbPath: db) }
+        #expect(throws: QueryError.self) { try ReadCommand.listEvents(.session("a\u{0}b"), limit: 5).arguments(dbPath: db) }
+        #expect(throws: QueryError.self) { try ReadCommand.listEvents(.session("a\nb"), limit: 5).arguments(dbPath: db) }
+        #expect(throws: QueryError.self) {
+            try ReadCommand.listEvents(.session(String(repeating: "s", count: 201)), limit: 5).arguments(dbPath: db)
+        }
         #expect(throws: QueryError.self) { try ReadCommand.search(query: "   ", auditsOnly: false, limit: 5).arguments(dbPath: db) }
         #expect(throws: QueryError.self) { try ReadCommand.search(query: "a\u{0}b", auditsOnly: false, limit: 5).arguments(dbPath: db) }
         #expect(throws: QueryError.self) {

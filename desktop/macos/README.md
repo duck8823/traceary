@@ -33,13 +33,18 @@ executable as a child process with JSON output:
 | Audit | `traceary list --json --limit 200 --kind command_executed --db-path <store>` |
 | Event / audit detail | `traceary show --json --db-path <store> -- <event-id>` |
 | Search (History / Audit) | `traceary search --json --limit 100 [--kind command_executed] --db-path <store> -- <query>` |
-| Refinement session detail | `traceary list --json --limit 100 --session-id <id> --db-path <store>` |
+| Refinement session detail | `traceary list --json --limit 100 --session-id=<id> --db-path <store>` |
 | Memory candidates | `traceary memory inbox list --json --limit 200 --db-path <store>` (search filters these rows locally) |
 | Inspector version | `traceary -v` (does not open the store) |
 
 These are the only command shapes in `ReadOnlyAllowlist`. Each argv is
 checked again right before launch, and anything else is refused: writes,
 `--follow`, `--fix`, unknown flags, or a missing or out-of-range `--limit`.
+Event IDs are restricted to Traceary's ID characters and passed after `--`.
+Session IDs can be any string, as in the CLI (paths, `parent:sub:tool`), so
+they are only bounded (non-empty, at most 200 characters, no control
+characters) and passed in the joined `--session-id=<id>` form, which the CLI
+never reads as a flag.
 
 Every read has these bounds:
 

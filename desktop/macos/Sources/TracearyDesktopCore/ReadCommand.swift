@@ -14,7 +14,7 @@ public enum EventFilter: Equatable, Sendable {
 public enum ReadCommand: Equatable, Sendable {
     /// `traceary -v`: does not open the store.
     case version
-    /// `traceary list --json --limit N [--kind command_executed | --session-id S]`
+    /// `traceary list --json --limit N [--kind command_executed | --session-id=S]`
     case listEvents(EventFilter, limit: Int)
     /// `traceary show --json -- <event-id>`
     case showEvent(id: String)
@@ -60,7 +60,10 @@ public enum ReadCommand: Equatable, Sendable {
             switch filter {
             case .all: break
             case .commandAudits: argv += ["--kind", "command_executed"]
-            case let .session(id): argv += ["--session-id", try Self.validatedIdentifier(id)]
+            case let .session(id):
+                // Joined with `=` so the value is never parsed as a flag,
+                // whatever it starts with.
+                argv += ["--session-id=" + (try Self.validatedSessionID(id))]
             }
             return argv + db
         case let .showEvent(id):
@@ -87,6 +90,19 @@ public enum ReadCommand: Equatable, Sendable {
         return id
     }
 
+    /// Session IDs are any non-empty string in the CLI (they come from the
+    /// host, e.g. paths or `parent:sub:tool` forms), so only the bounds that
+    /// keep argv safe are enforced: non-empty, bounded, no control
+    /// characters (NUL, newline, ...).
+    static func validatedSessionID(_ id: String) throws(QueryError) -> String {
+        guard !id.isEmpty, id.count <= maxIdentifierLength,
+              !id.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        else {
+            throw .invalidRequest(detail: "session ID is empty, too long or contains control characters")
+        }
+        return id
+    }
+
     static func validatedQuery(_ query: String) throws(QueryError) -> String {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw .invalidRequest(detail: "search query is empty") }
@@ -107,13 +123,16 @@ public enum ReadOnlyAllowlist {
     private struct Rule {
         let path: [String]
         let valueFlags: Set<String>
+        /// Flags accepted only in the joined `--flag=value` form, for values
+        /// that may start with `-`.
+        var joinedFlags: Set<String> = []
         let switches: Set<String>
         let requiresLimit: Bool
         let positionalAfterSeparator: Bool
     }
 
     private static let rules: [Rule] = [
-        Rule(path: ["list"], valueFlags: ["--limit", "--kind", "--session-id", "--db-path"],
+        Rule(path: ["list"], valueFlags: ["--limit", "--kind", "--db-path"], joinedFlags: ["--session-id"],
              switches: ["--json"], requiresLimit: true, positionalAfterSeparator: false),
         Rule(path: ["show"], valueFlags: ["--db-path"],
              switches: ["--json"], requiresLimit: false, positionalAfterSeparator: true),
@@ -142,6 +161,21 @@ public enum ReadOnlyAllowlist {
                 positionals = rest
                 rest = []
                 break
+            }
+            if let equals = token.firstIndex(of: "="), token.hasPrefix("--") {
+                let flag = String(token[..<equals])
+                let value = token[token.index(after: equals)...]
+                guard rule.joinedFlags.contains(flag) else {
+                    throw .invalidRequest(detail: "flag \(flag) is not allowed for \(rule.path.joined(separator: " "))")
+                }
+                guard !seen.contains(flag) else { throw .invalidRequest(detail: "repeated flag \(flag)") }
+                seen.insert(flag)
+                guard !value.isEmpty, value.count <= ReadCommand.maxIdentifierLength,
+                      !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+                else {
+                    throw .invalidRequest(detail: "\(flag) value is empty, too long or contains control characters")
+                }
+                continue
             }
             guard !seen.contains(token) else { throw .invalidRequest(detail: "repeated flag \(token)") }
             seen.insert(token)
