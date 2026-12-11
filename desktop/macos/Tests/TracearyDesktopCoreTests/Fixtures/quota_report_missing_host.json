@@ -1,0 +1,9 @@
+{
+  "generated_at": "2026-12-11T09:00:00Z",
+  "stale_after_seconds": 21600,
+  "hosts": [
+    {"host": "claude", "status": "missing", "binding": null, "windows": []},
+    {"host": "codex", "status": "missing", "binding": null, "windows": []},
+    {"host": "antigravity", "status": "missing", "binding": null, "windows": []}
+  ]
+}

@@ -8,6 +8,8 @@ public protocol TracearyQuerying: Sendable {
     func eventDetail(id: String) async throws(QueryError) -> EventDetail
     func search(query: String, auditsOnly: Bool, limit: Int) async throws(QueryError) -> SearchResults
     func memoryCandidates(limit: Int) async throws(QueryError) -> Page<MemoryCandidate>
+    /// The stored quota snapshots. Never refreshes a host source.
+    func quotaReport() async throws(QueryError) -> QuotaReport
     func cliVersion() async throws(QueryError) -> String
 }
 
@@ -76,6 +78,10 @@ public struct CLIQueryAdapter: TracearyQuerying {
     public func memoryCandidates(limit: Int) async throws(QueryError) -> Page<MemoryCandidate> {
         let items = try ContractDecoder.memoryCandidates(try await execute(.memoryCandidates(limit: limit)))
         return Page(items: items, completeness: .of(count: items.count, limit: limit))
+    }
+
+    public func quotaReport() async throws(QueryError) -> QuotaReport {
+        try ContractDecoder.quotaReport(try await execute(.quotaReport))
     }
 
     public func cliVersion() async throws(QueryError) -> String {

@@ -1,0 +1,125 @@
+{
+  "generated_at": "2026-12-11T09:00:00Z",
+  "stale_after_seconds": 21600,
+  "hosts": [
+    {
+      "host": "claude",
+      "status": "current",
+      "binding": {
+        "host": "claude",
+        "bucket": "seven_day",
+        "window_kind": "weekly",
+        "status": "current",
+        "remaining_percent": 36.5,
+        "resets_at": "2026-12-14T10:00:00Z",
+        "captured_at": "2026-12-11T08:58:00Z",
+        "age_seconds": 120,
+        "source": "claude_statusline"
+      },
+      "windows": [
+        {
+          "host": "claude",
+          "bucket": "five_hour",
+          "window_kind": "five_hour",
+          "status": "current",
+          "remaining_percent": 58,
+          "resets_at": "2026-12-11T11:00:00Z",
+          "captured_at": "2026-12-11T08:58:00Z",
+          "age_seconds": 120,
+          "source": "claude_statusline"
+        },
+        {
+          "host": "claude",
+          "bucket": "seven_day",
+          "window_kind": "weekly",
+          "status": "current",
+          "remaining_percent": 36.5,
+          "resets_at": "2026-12-14T10:00:00Z",
+          "captured_at": "2026-12-11T08:58:00Z",
+          "age_seconds": 120,
+          "source": "claude_statusline"
+        }
+      ]
+    },
+    {
+      "host": "codex",
+      "status": "stale",
+      "refresh_error": "timeout",
+      "binding": null,
+      "windows": [
+        {
+          "host": "codex",
+          "bucket": "secondary",
+          "window_kind": "weekly",
+          "status": "stale",
+          "remaining_percent": 12,
+          "resets_at": "2026-12-15T00:00:00Z",
+          "captured_at": "2026-12-10T20:00:00Z",
+          "age_seconds": 46800,
+          "source": "codex_app_server"
+        }
+      ]
+    },
+    {
+      "host": "antigravity",
+      "status": "mixed",
+      "binding": {
+        "host": "antigravity",
+        "bucket": "gemini-weekly",
+        "window_kind": "unclassified",
+        "status": "current",
+        "remaining_percent": 81,
+        "resets_at": "2026-12-16T09:00:00Z",
+        "captured_at": "2026-12-11T08:59:00Z",
+        "age_seconds": 60,
+        "source": "antigravity_statusline"
+      },
+      "windows": [
+        {
+          "host": "antigravity",
+          "bucket": "claude_gpt.shared",
+          "window_kind": "unclassified",
+          "status": "partial",
+          "remaining_percent": 35,
+          "resets_at": null,
+          "captured_at": "2026-12-11T08:59:00Z",
+          "age_seconds": 60,
+          "source": "antigravity_statusline"
+        },
+        {
+          "host": "antigravity",
+          "bucket": "gemini-weekly",
+          "window_kind": "unclassified",
+          "status": "current",
+          "remaining_percent": 81,
+          "resets_at": "2026-12-16T09:00:00Z",
+          "captured_at": "2026-12-11T08:59:00Z",
+          "age_seconds": 60,
+          "source": "antigravity_statusline"
+        },
+        {
+          "host": "antigravity",
+          "bucket": "gemini/flash-lite",
+          "window_kind": "unclassified",
+          "status": "disabled",
+          "remaining_percent": 100,
+          "resets_at": "2026-12-11T10:00:00Z",
+          "captured_at": "2026-12-11T08:59:00Z",
+          "age_seconds": 60,
+          "source": "antigravity_statusline"
+        },
+        {
+          "host": "antigravity",
+          "bucket": "pool_x",
+          "window_kind": "unclassified",
+          "status": "partial",
+          "remaining_percent": null,
+          "resets_at": "2026-12-12T09:00:00Z",
+          "captured_at": "2026-12-11T08:59:00Z",
+          "age_seconds": 60,
+          "source": "antigravity_statusline"
+        }
+      ]
+    }
+  ]
+}
