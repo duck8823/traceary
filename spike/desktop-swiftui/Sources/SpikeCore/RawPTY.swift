@@ -47,8 +47,7 @@ public struct RawPTY: Sendable {
         var check = termios()
         // cfmakeraw clears OPOST but leaves ONLCR set on Darwin; with OPOST off
         // no output translation (ONLCR included) happens, so OPOST is the check.
-        guard tcgetattr(master, &check) == 0, check.c_oflag & tcflag_t(OPOST) == 0,
-              check.c_lflag & tcflag_t(ICANON | ECHO) == 0 else {
+        guard tcgetattr(master, &check) == 0, RawPTY.isRaw(oflag: check.c_oflag, lflag: check.c_lflag) else {
             close(master); close(slave)
             throw PTYError.call("raw termios not applied (tcsetattr via \(via) returned 0)", EINVAL)
         }
@@ -85,6 +84,20 @@ public struct RawPTY: Sendable {
         _ = fcntl(master, F_SETFD, FD_CLOEXEC)
         _ = fcntl(pipeFDs[0], F_SETFD, FD_CLOEXEC)
         return RawPTY(master: master, pid: pid, statusFD: pipeFDs[0])
+    }
+
+    /// Amendment 1 item 1: true when OPOST, ICANON and ECHO are clear on the
+    /// pair, read back through the master fd.
+    public func rawModeVerified() -> Bool {
+        var t = termios()
+        guard tcgetattr(master, &t) == 0 else { return false }
+        return RawPTY.isRaw(oflag: t.c_oflag, lflag: t.c_lflag)
+    }
+
+    /// OPOST off disables all output translation (ONLCR included, which
+    /// `cfmakeraw` leaves set on Darwin); ICANON and ECHO off make input raw.
+    public static func isRaw(oflag: tcflag_t, lflag: tcflag_t) -> Bool {
+        oflag & tcflag_t(OPOST) == 0 && lflag & tcflag_t(ICANON | ECHO) == 0
     }
 
     public func setWindowSize(cols: Int, rows: Int) -> Int32 {

@@ -43,22 +43,27 @@ enum StartupProbe {
     }
 }
 
-/// Captures the harness-set timestamp of the key event that causes a send to
-/// the PTY. `CGEventPostToPid` events carry the harness's `mach_absolute_time`
-/// in their `CGEvent` timestamp; the raw value is passed through unchanged so
-/// both sides compare the same clock.
+/// Correlates input with the harness by sample id (Amendment 1 item 2). The
+/// harness tags each posted `CGEvent` with an id in `eventSourceUserData` and
+/// takes the sample start itself, immediately before posting; the app reports
+/// only its completion (commit) time for that id. `NSEvent.timestamp` is
+/// passed along for diagnosis only. Untagged (human) events carry id 0.
 enum InputTap {
-    struct KeyStamp { let eventTimestamp: UInt64; let receivedMach: UInt64 }
+    struct KeyStamp { let sampleId: Int64; let eventTimestampSeconds: Double; let receivedMach: UInt64 }
     private(set) static var pendingKey: KeyStamp?
     private static var monitors: [Any] = []
 
+    static func sampleId(of event: NSEvent) -> Int64 {
+        event.cgEvent?.getIntegerValueField(.eventSourceUserData) ?? 0
+    }
+
     static func install() {
         let key = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
-            pendingKey = KeyStamp(eventTimestamp: event.cgEvent?.timestamp ?? 0, receivedMach: MachTime.now())
+            pendingKey = KeyStamp(sampleId: sampleId(of: event), eventTimestampSeconds: event.timestamp, receivedMach: MachTime.now())
             return event
         }
         let scroll = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel]) { event in
-            DiffScrollProbe.scrollEventReceived(timestamp: event.cgEvent?.timestamp ?? 0)
+            DiffScrollProbe.scrollEventReceived(sampleId: sampleId(of: event), eventTimestampSeconds: event.timestamp)
             return event
         }
         monitors = [key as Any, scroll as Any]
@@ -73,15 +78,15 @@ enum InputTap {
     }
 }
 
-/// Diff scroll samples: from the scroll event's timestamp to the commit that
-/// shows the new rows (first visible row changed).
+/// Diff scroll samples: from the harness's post time (harness side) to the
+/// commit that shows the new rows (first visible row changed).
 enum DiffScrollProbe {
-    private static var pending: [UInt64] = []
+    private static var pending: [(sampleId: Int64, eventTimestampSeconds: Double)] = []
     static var activeCandidate: String?
 
-    static func scrollEventReceived(timestamp: UInt64) {
+    static func scrollEventReceived(sampleId: Int64, eventTimestampSeconds: Double) {
         guard activeCandidate != nil else { return }
-        pending.append(timestamp)
+        pending.append((sampleId, eventTimestampSeconds))
     }
 
     static func firstVisibleRowChanged(_ row: Int, candidate: String) {
@@ -90,9 +95,10 @@ enum DiffScrollProbe {
         pending.removeAll()
         let changeMach = MachTime.now()
         CommitProbe.afterCommit { commit, _ in
-            for ts in resolved {
+            for p in resolved {
                 ControlClient.shared?.send([
-                    "type": "scrollSample", "candidate": candidate, "eventTimestamp": ts,
+                    "type": "scrollSample", "candidate": candidate, "harnessSampleId": p.sampleId,
+                    "eventTimestampSeconds": p.eventTimestampSeconds,
                     "firstVisibleRow": row, "rowChangeMach": changeMach, "commitMach": commit,
                 ])
             }

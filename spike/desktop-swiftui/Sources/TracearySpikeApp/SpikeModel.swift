@@ -58,7 +58,9 @@ final class SpikeModel: ObservableObject {
             let seconds = msg["seconds"] as? Int
             var starts: [UInt64] = []
             for s in sessions { starts.append(s.spawn(mode: mode, seconds: seconds)) }
-            reply(["ok": sessions.allSatisfy(\.connected), "spawnMach": starts,
+            // Amendment 1 item 1: raw mode read back on each terminal before its load runs.
+            let raw = sessions.map { $0.pty?.rawModeVerified() ?? false }
+            reply(["ok": sessions.allSatisfy(\.connected), "spawnMach": starts, "rawModeVerified": raw,
                    "fixturePids": sessions.compactMap { $0.pty.map { Int($0.pid) } },
                    "errors": sessions.compactMap(\.spawnError)])
 
@@ -90,6 +92,10 @@ final class SpikeModel: ObservableObject {
             NSApp.activate()
             window?.makeKeyAndOrderFront(nil)
             reply(["ok": true])
+
+        case "ping":
+            // Amendment 1 item 6: answered from the main thread.
+            reply(["ok": true, "mainThread": Thread.isMainThread, "appMach": MachTime.now()])
 
         case "windowState":
             reply(windowState())

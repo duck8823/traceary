@@ -33,7 +33,8 @@ final class TerminalSession: NSObject, TerminalViewDelegate {
 
     struct InputSample {
         let id: Int
-        let eventTimestamp: UInt64
+        let harnessSampleId: Int64
+        let eventTimestampSeconds: Double
         let keyReceivedMach: UInt64
         let sendMach: UInt64
         let sent: [UInt8]
@@ -235,7 +236,8 @@ final class TerminalSession: NSObject, TerminalViewDelegate {
 
     private func report(_ s: InputSample, commitMach: UInt64?) {
         var e: [String: Any] = [
-            "type": "inputSample", "terminal": index, "sampleId": s.id, "eventTimestamp": s.eventTimestamp,
+            "type": "inputSample", "terminal": index, "sampleId": s.id, "harnessSampleId": s.harnessSampleId,
+            "eventTimestampSeconds": s.eventTimestampSeconds,
             "keyReceivedMach": s.keyReceivedMach, "sendMach": s.sendMach, "sentHex": s.sent.hexString,
             "echoMatched": s.echoMatched ?? false,
         ]
@@ -253,7 +255,8 @@ final class TerminalSession: NSObject, TerminalViewDelegate {
         let bytes = Array(data)
         if let key = InputTap.takeKey() {
             nextSampleId += 1
-            let s = InputSample(id: nextSampleId, eventTimestamp: key.eventTimestamp, keyReceivedMach: key.receivedMach,
+            let s = InputSample(id: nextSampleId, harnessSampleId: key.sampleId,
+                                eventTimestampSeconds: key.eventTimestampSeconds, keyReceivedMach: key.receivedMach,
                                 sendMach: MachTime.now(), sent: bytes)
             samples[s.id] = s
             feed.matcher.withLock { $0.expect(id: s.id, bytes: bytes) }
