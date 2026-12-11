@@ -417,7 +417,12 @@ change.
   wrapper path the resolved native artifact must be native and its witness is
   recorded in the recovery source; the witness observed immediately before the
   managed child starts must match at child exit, and the exit-time recovery
-  binding also re-runs the registered `--version` check (#2531). The fixed
+  binding also re-runs the registered `--version` check (#2531). The artifact
+  witness is an in-memory launch-to-exit binding held by the owned child; it is
+  not persisted in `RecoveryBinding`. Between exit and a later `Resume`,
+  binding therefore relies on `RevalidateRecovery`, which re-runs the
+  registered `--version` check and the static source check, including the
+  native-format check of the resolved artifact. The fixed
   operator wrapper digests (`claude-print-wif` entry, router, verifier) remain
   integrity checks of that wrapper, not host pins.
 - Verified versions stay in `docs/runtime/evidence/` and in the contract as
@@ -436,7 +441,8 @@ change.
 - Fixtures under `infrastructure/filesystem/testdata/host_contracts/` cover the
   evidenced and the installed version of each first-class host. Fixtures for
   installed versions are built from the documented hook schema and still need
-  live payload confirmation. They are not native qualification evidence.
+  live payload confirmation (tracked in #2543). They are not native
+  qualification evidence.
 
 Rollback: revert the change. The evidence files and stored registry are
 unchanged, so earlier exact pins come back without migration. A host whose
