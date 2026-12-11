@@ -35,6 +35,7 @@ Probe は固定の `--version` のみで、stdin/PTY なし、probe timeout 2 �
 静的な不正指定は path 参照前に拒否し、probe 前に current UID/root 所有、安全な ancestor、regular executable mode、witness を検証します。
 未知・変更 version は fail-closed とし、生の probe 出力を error に返しません。
 `runtime profile list` は、登録 version 行が一致した観測 host 契約 `contract`（不一致時は `unknown`）と、provenance としてのみ扱う `contract_verified_versions` も表示します（#2516）。
+`traceary doctor` も、導入済み host ごとに同じ契約と観測 version 行を `<client>-host-contract` として表示します（#2531）。
 
 対話起動 argv は現時点では空に固定します。
 管理 client は executable / argv / env / cwd / store を上書きできません。
