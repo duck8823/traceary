@@ -90,8 +90,12 @@ Each case below is its own enum case. None of them becomes an empty string:
   (complete, truncated with the original size, unknown), `Reported`,
   `Timestamp` (missing, invalid, date) and `ReferenceList` (missing, empty,
   references).
+- Audit output: retained text, or "Not retained (metadata only, N bytes)"
+  when the CLI reports `output_metadata` for a read-only tool. Such output
+  is never shown as empty.
 - Lists: loading, empty, loaded (complete or limit reached), failed.
-- Errors: CLI not found or not executable, store missing or not a file,
+- Errors: CLI not found or not executable, store missing, not a file,
+  empty or not a SQLite database,
   schema newer than the CLI, incompatible store, operator migration
   required, maintenance (upgrade or compaction lease), timeout, output too
   large, record not found, cancelled, launch failed, command failed,

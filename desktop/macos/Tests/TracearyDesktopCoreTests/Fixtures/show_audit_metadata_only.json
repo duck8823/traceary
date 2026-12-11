@@ -1,0 +1,30 @@
+{
+  "event": {
+    "event_id": "event-fixture-audit-meta",
+    "kind": "command_executed",
+    "client": "claude",
+    "agent": "agent-a",
+    "session_id": "session-fixture-1",
+    "workspace": "example/demo",
+    "message": "",
+    "created_at": "2026-04-08T14:31:00Z"
+  },
+  "command_audit": {
+    "command": "Read example/file.txt",
+    "command_name": "Read",
+    "input": "{\"file_path\":\"example/file.txt\"}",
+    "output": "",
+    "input_truncated": false,
+    "output_truncated": false,
+    "exit_code": 0,
+    "failed": false,
+    "failure_reason": "",
+    "output_metadata": {
+      "capture": "metadata_only",
+      "paths": ["example/file.txt"],
+      "bytes": 4096,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "truncated": true
+    }
+  }
+}

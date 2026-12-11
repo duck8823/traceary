@@ -41,6 +41,7 @@ struct InspectorView: View {
                 legend(ValueStateLabel.unknown, "questionmark.circle", "The CLI reported unknown.")
                 legend(ValueStateLabel.redacted, "eye.slash", "Removed by redaction before storage.")
                 legend(ValueStateLabel.truncated, "scissors", "Cut before storage or in the list view.")
+                legend(ValueStateLabel.notRetained, "doc.badge.ellipsis", "Output not stored; only its size, hash and paths were kept.")
             }
         }
         .formStyle(.grouped)

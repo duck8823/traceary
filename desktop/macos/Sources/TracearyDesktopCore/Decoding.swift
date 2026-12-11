@@ -143,7 +143,23 @@ private struct CommandAuditDTO: Decodable {
             exitCode: .from(try c.optional(Int.self, "exit_code")),
             failed: .from(try c.optional(Bool.self, "failed")),
             failureReason: try c.sentinel("failure_reason"),
-            sensitive: try c.optional(SensitiveDTO.self, "sensitive")?.record
+            sensitive: try c.optional(SensitiveDTO.self, "sensitive")?.record,
+            outputMetadata: try c.optional(OutputMetadataDTO.self, "output_metadata")?.record
+        )
+    }
+}
+
+private struct OutputMetadataDTO: Decodable {
+    let record: OutputMetadata
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        record = OutputMetadata(
+            capture: try c.text("capture"),
+            bytes: .from(try c.optional(Int.self, "bytes")),
+            sha256: try c.text("sha256"),
+            truncated: .from(try c.optional(Bool.self, "truncated")),
+            paths: try c.optional([String].self, "paths") ?? []
         )
     }
 }

@@ -80,6 +80,46 @@ struct DecodingTests {
         #expect(audit.sensitive?.matched == .reported(false))
     }
 
+    @Test("metadata-only output decodes as not retained, not as empty")
+    func metadataOnlyOutput() throws {
+        let detail = try ContractDecoder.eventDetail(try Fixture.data("show_audit_metadata_only"))
+        guard case let .present(audit) = detail.auditState else {
+            Issue.record("expected an audit")
+            return
+        }
+        #expect(audit.output == .empty)
+        let metadata = try #require(audit.outputMetadata)
+        #expect(metadata.capture == .value(OutputMetadata.metadataOnlyCapture))
+        #expect(metadata.bytes == .reported(4096))
+        #expect(metadata.truncated == .reported(true))
+        #expect(metadata.paths == ["example/file.txt"])
+        #expect(metadata.sha256.text?.count == 64)
+        #expect(ValueStateLabel.describe(metadata) == "Not retained (metadata only, 4096 bytes, truncated)")
+
+        let plain = try ContractDecoder.eventDetail(try Fixture.data("show_audit_redacted_truncated"))
+        guard case let .present(retained) = plain.auditState else {
+            Issue.record("expected an audit")
+            return
+        }
+        #expect(retained.outputMetadata == nil)
+    }
+
+    @Test("metadata labels keep unreported and untruncated fields distinct")
+    func metadataLabels() {
+        #expect(
+            ValueStateLabel.describe(OutputMetadata(capture: .value("metadata_only"), bytes: .reported(1), truncated: .reported(false)))
+                == "Not retained (metadata only, 1 byte)"
+        )
+        #expect(
+            ValueStateLabel.describe(OutputMetadata())
+                == "Not retained (capture not reported, size not reported, truncation unknown)"
+        )
+        #expect(
+            ValueStateLabel.describe(OutputMetadata(capture: .value("hash_only"), bytes: .reported(0), truncated: .reported(false)))
+                == "Not retained (capture: hash_only, 0 bytes)"
+        )
+    }
+
     @Test("absent truncation flags are unknown, an absent exit code is missing")
     func auditFlagsMissing() throws {
         let detail = try ContractDecoder.eventDetail(try Fixture.data("show_audit_flags_missing"))

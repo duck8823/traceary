@@ -89,7 +89,16 @@ private struct AuditSections: View {
             BlockText(value: audit.input, truncation: audit.inputTruncation)
         }
         Section("Output") {
-            BlockText(value: audit.output, truncation: audit.outputTruncation)
+            if let metadata = audit.outputMetadata {
+                OutputMetadataView(metadata: metadata)
+                // The CLI leaves output empty in this mode; show it only if
+                // something was retained anyway.
+                if case .value = audit.output {
+                    BlockText(value: audit.output, truncation: audit.outputTruncation)
+                }
+            } else {
+                BlockText(value: audit.output, truncation: audit.outputTruncation)
+            }
         }
         if let sensitive = audit.sensitive {
             Section("Sensitive-path classification") {
@@ -106,6 +115,25 @@ private struct AuditSections: View {
                     FieldRow("Coverage gap") { InlineText(value: sensitive.coverageGap, placeholder: "") }
                 }
                 FieldRow("Summary") { InlineText(value: sensitive.summary, placeholder: "") }
+            }
+        }
+    }
+}
+
+/// Output whose content was not stored: say so, with the facts that were.
+private struct OutputMetadataView: View {
+    let metadata: OutputMetadata
+
+    var body: some View {
+        StateBadge(text: ValueStateLabel.describe(metadata), systemImage: "doc.badge.ellipsis")
+        if let sha = metadata.sha256.text {
+            FieldRow("SHA-256") {
+                Text(sha).monospaced().textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+            }
+        }
+        if !metadata.paths.isEmpty {
+            FieldRow("Paths") {
+                Text(metadata.paths.joined(separator: "\n")).textSelection(.enabled).multilineTextAlignment(.trailing)
             }
         }
     }

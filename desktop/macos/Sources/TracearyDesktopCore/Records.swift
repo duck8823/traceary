@@ -85,6 +85,10 @@ public struct CommandAuditRecord: Equatable, Sendable {
     public let failed: Reported<Bool>
     public let failureReason: SentinelValue
     public let sensitive: SensitiveClassification?
+    /// Present when the CLI kept only facts about the output (read-only
+    /// tools): `output` is then empty because nothing was retained, not
+    /// because the command printed nothing.
+    public let outputMetadata: OutputMetadata?
 
     public init(
         command: TextValue = .missing,
@@ -97,7 +101,8 @@ public struct CommandAuditRecord: Equatable, Sendable {
         exitCode: Reported<Int> = .missing,
         failed: Reported<Bool> = .missing,
         failureReason: SentinelValue = .missing,
-        sensitive: SensitiveClassification? = nil
+        sensitive: SensitiveClassification? = nil,
+        outputMetadata: OutputMetadata? = nil
     ) {
         self.command = command
         self.wrapper = wrapper
@@ -110,7 +115,35 @@ public struct CommandAuditRecord: Equatable, Sendable {
         self.failed = failed
         self.failureReason = failureReason
         self.sensitive = sensitive
+        self.outputMetadata = outputMetadata
     }
+}
+
+/// The `output_metadata` object of a command audit: what is known about an
+/// output whose content was not stored.
+public struct OutputMetadata: Equatable, Sendable {
+    /// The capture mode. The CLI writes `metadata_only`.
+    public let capture: TextValue
+    public let bytes: Reported<Int>
+    public let sha256: TextValue
+    public let truncated: Reported<Bool>
+    public let paths: [String]
+
+    public init(
+        capture: TextValue = .missing,
+        bytes: Reported<Int> = .missing,
+        sha256: TextValue = .missing,
+        truncated: Reported<Bool> = .missing,
+        paths: [String] = []
+    ) {
+        self.capture = capture
+        self.bytes = bytes
+        self.sha256 = sha256
+        self.truncated = truncated
+        self.paths = paths
+    }
+
+    public static let metadataOnlyCapture = "metadata_only"
 }
 
 /// Compute-on-read sensitive-path classification attached to an audit.

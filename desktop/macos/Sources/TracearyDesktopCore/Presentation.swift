@@ -129,6 +129,29 @@ public enum ValueStateLabel {
     public static let truncated = "Truncated"
     public static let truncationUnknown = "Truncation unknown"
     public static let invalid = "Invalid"
+    public static let notRetained = "Not retained"
+
+    /// "Not retained (metadata only, 1234 bytes, truncated)": the output was
+    /// not stored, so it is neither empty nor missing.
+    public static func describe(_ metadata: OutputMetadata) -> String {
+        var parts: [String] = []
+        switch metadata.capture {
+        case .value(OutputMetadata.metadataOnlyCapture): parts.append("metadata only")
+        case let .value(other): parts.append("capture: \(other)")
+        case .missing, .empty, .redacted: parts.append("capture not reported")
+        }
+        if let bytes = metadata.bytes.value {
+            parts.append(bytes == 1 ? "1 byte" : "\(bytes) bytes")
+        } else {
+            parts.append("size not reported")
+        }
+        switch metadata.truncated {
+        case .reported(true): parts.append("truncated")
+        case .reported(false): break
+        case .missing: parts.append(truncationUnknown.lowercased())
+        }
+        return "\(notRetained) (\(parts.joined(separator: ", ")))"
+    }
 
     public static func describe(_ truncation: Truncation) -> String? {
         switch truncation {
