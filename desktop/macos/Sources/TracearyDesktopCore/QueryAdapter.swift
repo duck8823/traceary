@@ -170,6 +170,8 @@ public struct CLIQueryAdapter: TracearyQuerying {
         case .cliNotExecutable: "cli-not-executable"
         case .storeMissing: "store-missing"
         case .storeNotAFile: "store-not-a-file"
+        case .storeEmpty: "store-empty"
+        case .storeNotSQLite: "store-not-sqlite"
         case .invalidStorePath: "invalid-store-path"
         case .schemaNewer: "schema-newer"
         case .incompatibleStore: "incompatible-store"

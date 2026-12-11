@@ -12,6 +12,12 @@ public enum QueryError: Error, Equatable, Sendable {
     case storeMissing(path: String)
     /// The resolved store path exists but is not a regular file.
     case storeNotAFile(path: String)
+    /// The store file exists but is empty (0 bytes). The CLI was not called,
+    /// because it initializes and migrates an empty file as a new store.
+    case storeEmpty(path: String)
+    /// The store file does not start with the SQLite header. The CLI was not
+    /// called, so nothing could rewrite the file.
+    case storeNotSQLite(path: String)
     /// The configured store path is not usable (relative, empty, ...).
     case invalidStorePath(String)
     /// The store was written by a newer Traceary than the installed CLI.

@@ -36,7 +36,8 @@ struct ErrorClassificationTests {
     func presentationsDistinct() {
         let errors: [QueryError] = [
             .cliNotFound(searched: ["/a"]), .cliNotExecutable(path: "/a"), .storeMissing(path: "/s"),
-            .storeNotAFile(path: "/s"), .invalidStorePath("x"), .schemaNewer(detail: "d"),
+            .storeNotAFile(path: "/s"), .storeEmpty(path: "/s"), .storeNotSQLite(path: "/s"),
+            .invalidStorePath("x"), .schemaNewer(detail: "d"),
             .incompatibleStore(detail: "d"), .migrationRequired(detail: "d"), .maintenance(detail: "d"),
             .timedOut(seconds: 5), .outputTooLarge(limitBytes: 8), .recordNotFound(id: "e"), .cancelled,
             .launchFailed(detail: "d"), .commandFailed(exitCode: 2, detail: "d"), .malformedOutput(detail: "d"),

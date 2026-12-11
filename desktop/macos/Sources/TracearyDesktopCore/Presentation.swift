@@ -41,6 +41,18 @@ extension QueryError {
                 systemImage: "folder.badge.questionmark",
                 message: "\(path) exists but is not a regular file."
             )
+        case let .storeEmpty(path):
+            ErrorPresentation(
+                title: "Store file is empty",
+                systemImage: "externaldrive.badge.minus",
+                message: "\(path) is 0 bytes. The Desktop does not read it, because the CLI would initialize it as a new store. Record work with the CLI or a host hook first, or set the store path in Settings."
+            )
+        case let .storeNotSQLite(path):
+            ErrorPresentation(
+                title: "Store file is not a SQLite database",
+                systemImage: "externaldrive.badge.exclamationmark",
+                message: "\(path) does not start with the SQLite header. Nothing was read. Check the store path in Settings."
+            )
         case let .invalidStorePath(detail):
             ErrorPresentation(title: "Invalid store path", systemImage: "exclamationmark.triangle", message: detail)
         case let .schemaNewer(detail):

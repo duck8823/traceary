@@ -37,6 +37,23 @@ struct AdapterTests {
             fileSystem: FakeFileSystem(entries: [TestPaths.cli: .regularFile(executable: true)])
         )
         await #expect(throws: QueryError.self) { try await relative.events(.all, limit: 5) }
+
+        for (contents, error) in [
+            (StoreContents.empty, QueryError.storeEmpty(path: TestPaths.store)),
+            (.notSQLite, .storeNotSQLite(path: TestPaths.store)),
+            (.unreadable, .invalidStorePath("store file cannot be read: \(TestPaths.store)")),
+        ] {
+            let adapter = CLIQueryAdapter(
+                settings: DesktopSettings(storePath: TestPaths.store), environment: [:], homeDirectory: TestPaths.home,
+                runner: runner,
+                fileSystem: FakeFileSystem(
+                    entries: [TestPaths.cli: .regularFile(executable: true), TestPaths.store: .regularFile(executable: false)],
+                    contents: [TestPaths.store: contents]
+                )
+            )
+            await #expect(throws: error) { try await adapter.events(.all, limit: 5) }
+            await #expect(throws: error) { try await adapter.eventDetail(id: "event-1") }
+        }
         #expect(runner.requests.isEmpty)
     }
 
@@ -177,9 +194,45 @@ struct NoStoreInitializationTests {
 
         // Positive control: once a store exists, the same adapter does run it.
         try FileManager.default.createDirectory(atPath: (store as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: store, contents: Data())
+        FileManager.default.createFile(atPath: store, contents: sqliteHeaderBytes)
         let page = try await adapter.events(.all, limit: 5)
         #expect(page.items.isEmpty)
         #expect(FileManager.default.fileExists(atPath: marker))
+    }
+
+    @Test("an empty or non-SQLite store file is refused before launch and left untouched")
+    func emptyAndForeignStoreUntouched() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("traceary-desktop-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let marker = root.appendingPathComponent("cli-ran").path
+        let cli = root.appendingPathComponent("traceary").path
+        let script = "#!/bin/sh\n/usr/bin/touch '\(marker)'\necho '[]'\n"
+        try script.write(toFile: cli, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli)
+
+        let cases: [(name: String, contents: Data, error: (String) -> QueryError)] = [
+            ("empty.db", Data(), { .storeEmpty(path: $0) }),
+            ("text.db", Data("not a database, just text that is long enough".utf8), { .storeNotSQLite(path: $0) }),
+            ("short.db", Data("SQLite".utf8), { .storeNotSQLite(path: $0) }),
+        ]
+        for item in cases {
+            let store = root.appendingPathComponent(item.name).path
+            FileManager.default.createFile(atPath: store, contents: item.contents)
+            let adapter = CLIQueryAdapter(
+                settings: DesktopSettings(cliPath: cli, storePath: store),
+                environment: [:],
+                homeDirectory: root.path
+            )
+            await #expect(throws: item.error(store)) { try await adapter.events(.all, limit: 5) }
+            await #expect(throws: item.error(store)) { try await adapter.memoryCandidates(limit: 5) }
+            #expect(try Data(contentsOf: URL(fileURLWithPath: store)) == item.contents, "the store file must not change")
+            for suffix in ["-wal", "-shm", ".lock"] {
+                #expect(!FileManager.default.fileExists(atPath: store + suffix), "no \(suffix) beside \(item.name)")
+            }
+        }
+        #expect(!FileManager.default.fileExists(atPath: marker), "the CLI must not run")
     }
 }

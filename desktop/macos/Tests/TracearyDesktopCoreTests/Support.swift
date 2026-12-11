@@ -18,12 +18,22 @@ enum Fixture {
 
 enum FixtureError: Error { case missing(String) }
 
-/// File system double: a fixed map of path → kind.
+/// File system double: a fixed map of path → kind. Regular files read as
+/// SQLite unless `contents` says otherwise.
 struct FakeFileSystem: FileSystemProbing {
     var entries: [String: FileKind]
+    var contents: [String: StoreContents] = [:]
 
     func kind(atPath path: String) -> FileKind { entries[path] ?? .none }
+
+    func storeContents(atPath path: String) -> StoreContents {
+        guard case .regularFile = kind(atPath: path) else { return .unreadable }
+        return contents[path] ?? .sqlite
+    }
 }
+
+/// The first bytes of a SQLite 3 database, enough for the header check.
+let sqliteHeaderBytes = Data("SQLite format 3".utf8) + Data([0]) + Data(repeating: 0, count: 84)
 
 /// Runner double that records every request and replies from a script.
 final class RecordingRunner: ProcessRunning, @unchecked Sendable {

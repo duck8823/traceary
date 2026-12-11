@@ -14,6 +14,26 @@ public enum FileKind: Equatable, Sendable {
 /// opens for writing or modifies a file.
 public protocol FileSystemProbing: Sendable {
     func kind(atPath path: String) -> FileKind
+    /// Opens the file read-only (never creating it) and classifies its
+    /// contents by size and the 16-byte SQLite header.
+    func storeContents(atPath path: String) -> StoreContents
+}
+
+/// What a store file holds, judged without SQLite and without writing.
+public enum StoreContents: Equatable, Sendable {
+    /// Starts with "SQLite format 3\0".
+    case sqlite
+    /// 0 bytes.
+    case empty
+    /// Non-empty, but without the SQLite header.
+    case notSQLite
+    /// Could not be opened or read (permissions, vanished, not a file).
+    case unreadable
+}
+
+enum SQLiteHeader {
+    /// The 16-byte magic string at offset 0 of every SQLite 3 database file.
+    static let magic: [UInt8] = Array("SQLite format 3".utf8) + [0]
 }
 
 public struct LocalFileSystem: FileSystemProbing {
@@ -27,6 +47,30 @@ public struct LocalFileSystem: FileSystemProbing {
         case S_IFDIR: return .directory
         default: return .other
         }
+    }
+
+    public func storeContents(atPath path: String) -> StoreContents {
+        // O_RDONLY without O_CREAT: a missing file stays missing.
+        let fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { return .unreadable }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return .unreadable }
+        if info.st_size == 0 { return .empty }
+        var buffer = [UInt8](repeating: 0, count: SQLiteHeader.magic.count)
+        var filled = 0
+        while filled < buffer.count {
+            let count = buffer.withUnsafeMutableBytes { raw in
+                read(fd, raw.baseAddress!.advanced(by: filled), raw.count - filled)
+            }
+            if count < 0 {
+                if errno == EINTR { continue }
+                return .unreadable
+            }
+            if count == 0 { break }
+            filled += count
+        }
+        return filled == buffer.count && buffer == SQLiteHeader.magic ? .sqlite : .notSQLite
     }
 }
 
@@ -127,15 +171,22 @@ public struct StoreLocation: Equatable, Sendable {
         return StoreLocation(path: path, source: .defaultLocation)
     }
 
-    /// Checks that the store already exists. This is the guard that keeps the
-    /// Desktop from creating a store: `traceary list` (and every other read
-    /// command) creates and migrates a store when the path does not exist.
+    /// Checks that the store already exists and is a SQLite database. This is
+    /// the guard that keeps the Desktop from creating a store: `traceary list`
+    /// (and every other read command) creates and migrates a store when the
+    /// path does not exist or holds an empty file.
     public func requireExistingStore(using fileSystem: FileSystemProbing) throws(QueryError) {
         guard path.hasPrefix("/") else { throw .invalidStorePath("store path must be absolute: \(path)") }
         switch fileSystem.kind(atPath: path) {
-        case .regularFile: return
+        case .regularFile: break
         case .none: throw .storeMissing(path: path)
         case .directory, .other: throw .storeNotAFile(path: path)
+        }
+        switch fileSystem.storeContents(atPath: path) {
+        case .sqlite: return
+        case .empty: throw .storeEmpty(path: path)
+        case .notSQLite: throw .storeNotSQLite(path: path)
+        case .unreadable: throw .invalidStorePath("store file cannot be read: \(path)")
         }
     }
 }

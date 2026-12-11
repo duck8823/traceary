@@ -71,11 +71,15 @@ Both can be set in Settings (⌘,) or for a single launch with
 ### No store creation
 
 Every `traceary` read command (`list`, `search`, `memory inbox list`,
-`doctor`) creates and migrates a store when the path does not exist. This
-was checked against the repository build. So before any command that opens
-the store, the Desktop checks that the resolved path is an existing regular
-file. If it is missing, the Desktop shows "No Traceary store" and starts no
-process. `NoStoreInitializationTests` proves this with a stand-in CLI.
+`doctor`) creates and migrates a store when the path does not exist or
+holds a 0-byte file. This was checked against the repository build. So
+before any command that opens the store, the Desktop checks that the
+resolved path is an existing regular file, opens it read-only, and requires
+a non-zero size and the 16-byte SQLite header (`SQLite format 3\0`). A
+missing, empty or non-SQLite file gets its own error state ("No Traceary
+store", "Store file is empty", "Store file is not a SQLite database") and no
+process starts. `NoStoreInitializationTests` proves this with a stand-in CLI
+and checks that no `-wal`, `-shm` or `.lock` file appears.
 
 ## Distinct states
 
