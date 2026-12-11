@@ -171,7 +171,7 @@ records that are live, uncertain or still recoverable:
 | `execution.json` launches | `exited` without publication uncertainty and not referenced by recovery records, resume attempts, control receipt groups or interruptions | `reserved`, `live`, any publication-uncertain record, any referenced record |
 | `receipts.json` control groups | run settled and every receipt `delivered`/`rejected` | any group holding a `pending`/`unknown` receipt |
 | `lifecycle.json` shutdowns | previous-epoch `draining`/`rejected` outcome | current-epoch, `pending` or `unknown` outcomes |
-| `recovery.json` recovery units (a record plus every resume attempt of its run, retired together) | record has an observed exit, its run is settled, and a `confirmed` resume consumed it; every attempt of the run is `confirmed` or `failed_before_start`; each confirmed successor run is settled; no other non-confirmed attempt names the run as its successor | a record never resumed (still resumable), any unit with a `reserved`/`started`/`unknown` attempt, a live or uncertain successor, an unexited record, a record read as another attempt's successor receipt |
+| `recovery.json` recovery units (a record plus every resume attempt of its run, retired together) | record has an observed exit and its run is settled without publication uncertainty; every attempt of the run is `confirmed` or `failed_before_start`; each confirmed successor run is settled; no other non-confirmed attempt names the run as its successor. First choice: the oldest unit a `confirmed` resume consumed (settled). Only when none exists: the oldest never-resumed unit (no attempts, or only `failed_before_start`), so the oldest never-resumed runs become non-resumable beyond the newest 1,024 | any unit with a `reserved`/`started`/`unknown` attempt, a live or uncertain origin or successor, an unexited record, a record read as another attempt's successor receipt, the origin of the resume being admitted |
 
 Retirement happens only when admission would otherwise exceed the bound, removes
 the oldest eligible records, and is committed in the SAME atomic write as the new
@@ -180,16 +180,24 @@ revision) and moves the envelope to version 2; older readers refuse it as
 unsupported instead of treating partial history as complete. Summaries carry no
 removed content. The metadata export reports `retired_runs`,
 `retired_control_runs`, `retired_shutdowns`, `retired_recovery_records` and
-`retired_resume_attempts`. If nothing is eligible the new record is rejected with
+`retired_resume_attempts`, plus `retired_dormant_recovery_records` for recovery.
+If nothing is eligible the new record is rejected with
 the limit error; nothing live or recoverable is evicted.
 
-`recovery.json` records two summaries, `retired_records` and `retired_attempts`,
-because a recovery unit is retired whole: an attempt alone keeps its run from
-being resumed twice and its request ID from being replayed, and a record alone
-would leave attempts dangling. A run whose record was never resumed stays
-resumable and is never retired, so independent conversations still count toward
-the 1,024 bound and are refused visibly at it. A duplicate of a retired attempt's
-request finds no record and is answered as changed without starting anything.
+`recovery.json` records `retired_records` and, once any were removed,
+`retired_attempts`, because a recovery unit is retired whole: an attempt alone
+keeps its run from being resumed twice and its request ID from being replayed,
+and a record alone would leave attempts dangling. Consumed (settled) units are
+retired first because that loses no resume capability. When none exists, the
+oldest never-resumed (dormant) unit is retired so every new run still gets its
+record and the newest 1,024 stay resumable; the oldest never-resumed runs become
+non-resumable. Those retirements are also counted in a separate
+`retired_dormant` summary (a subset of `retired_records`), because they are the
+only ones that removed a resume capability. Live, reserved, started, unknown or
+uncertain units, and the origin of the resume being admitted, are never retired;
+without any eligible unit the new entry is refused with the limit error. A
+resume of a retired run, or a duplicate of a retired attempt's request, finds no
+record and is answered as `changed` without starting anything.
 When an owned run's recovery record cannot be persisted, a later resume of that
 run reports the journal failure (for example `limit`) instead of `changed`.
 
