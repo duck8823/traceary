@@ -24,7 +24,20 @@ type claudeRecoverySource struct {
 	Namespace string
 	// This is the operator's original entry, never a substitute native command.
 	Executable string
+	// Artifact is the witness of the native artifact the entry runs: the entry
+	// itself for a registered native artifact, otherwise the artifact the pinned
+	// wrapper resolves. The profile witness covers only the registered entry, so
+	// launch and exit must observe the same artifact witness.
+	Artifact string
 }
+
+// claudeRecoveryWrapperPins are the content digests of the pinned operator
+// wrapper entry and the modules it imports.
+type claudeRecoveryWrapperPins struct {
+	entry, router, verifier string
+}
+
+var claudeRecoveryPins = claudeRecoveryWrapperPins{entry: claudeRecoveryEntryDigest, router: claudeRecoveryRouterDigest, verifier: claudeRecoveryVerifierDigest}
 
 // claudeRecoveryContract reports whether the host/version line matches an
 // observed contract with managed recovery. Unknown fails closed.
@@ -66,6 +79,10 @@ func claudeRecoveryEnvironment(environment []string) (map[string]string, error) 
 // The registered version line selects the observed contract family; the exact
 // verified release is provenance only (docs/runtime/evidence), never the key.
 func inspectClaudeRecoverySource(ctx context.Context, profile domain.HostProfile, environment []string) (claudeRecoverySource, error) {
+	return inspectClaudeRecoverySourceWith(ctx, profile, environment, claudeRecoveryPins)
+}
+
+func inspectClaudeRecoverySourceWith(ctx context.Context, profile domain.HostProfile, environment []string, pins claudeRecoveryWrapperPins) (claudeRecoverySource, error) {
 	p := profile.Snapshot()
 	if !claudeRecoveryContract(p.Host, p.Version) {
 		return claudeRecoverySource{}, domain.ErrUnsupported
@@ -81,16 +98,18 @@ func inspectClaudeRecoverySource(ctx context.Context, profile domain.HostProfile
 	if entry.Witness != p.ExecutableWitness {
 		return claudeRecoverySource{}, domain.ErrChanged
 	}
+	var artifactWitness string
 	switch {
 	case entry.Native:
 		// An operator may explicitly register a native artifact whose --version
 		// line matched the contract. Never rewrite a different registered entry.
-	case entry.Digest == claudeRecoveryEntryDigest:
+		artifactWitness = entry.Witness
+	case entry.Digest == pins.entry:
 		root := filepath.Join(env["HOME"], ".local", "lib", "claude-print-wif", "bin")
 		if p.Executable != filepath.Join(root, "claude") {
 			return claudeRecoverySource{}, domain.ErrUnsupported
 		}
-		for name, digest := range map[string]string{"claude_router.py": claudeRecoveryRouterDigest, "verify_wif.py": claudeRecoveryVerifierDigest} {
+		for name, digest := range map[string]string{"claude_router.py": pins.router, "verify_wif.py": pins.verifier} {
 			imported, err := inspectNativeSourceFile(ctx, filepath.Join(root, name), false)
 			if err != nil {
 				return claudeRecoverySource{}, err
@@ -112,6 +131,7 @@ func inspectClaudeRecoverySource(ctx context.Context, profile domain.HostProfile
 		if !artifact.Native {
 			return claudeRecoverySource{}, domain.ErrChanged
 		}
+		artifactWitness = artifact.Witness
 	default:
 		return claudeRecoverySource{}, domain.ErrUnsupported
 	}
@@ -129,7 +149,7 @@ func inspectClaudeRecoverySource(ctx context.Context, profile domain.HostProfile
 		return claudeRecoverySource{}, err
 	}
 	_ = unix.Close(fd)
-	return claudeRecoverySource{Namespace: namespace, Executable: p.Executable}, nil
+	return claudeRecoverySource{Namespace: namespace, Executable: p.Executable, Artifact: artifactWitness}, nil
 }
 
 func decodeClaudeRecoveryAuth(data []byte) error {

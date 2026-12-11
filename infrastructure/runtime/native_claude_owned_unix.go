@@ -18,10 +18,12 @@ import (
 type ownedClaudeRecovery struct {
 	slot        *nativeStartSlot
 	environment []string
-	mu          sync.Mutex
-	finished    bool
-	final       nativeStartEvent
-	finalErr    error
+	// artifact is the native artifact witness observed just before Start.
+	artifact string
+	mu       sync.Mutex
+	finished bool
+	final    nativeStartEvent
+	finalErr error
 }
 
 func (s *ownedClaudeRecovery) finish() {
@@ -67,6 +69,20 @@ func (s *ownedClaudeRecovery) confirmedEvent(ctx context.Context) (nativeStartEv
 	}
 }
 
+// boundSource re-inspects the static recovery source and rejects a native
+// artifact other than the one launched. On the wrapper path the profile witness
+// covers only the wrapper entry, so the artifact witness is the only binding.
+func (s *ownedClaudeRecovery) boundSource(ctx context.Context, profile domain.HostProfile, pins claudeRecoveryWrapperPins) (claudeRecoverySource, error) {
+	source, err := inspectClaudeRecoverySourceWith(ctx, profile, s.environment, pins)
+	if err != nil {
+		return claudeRecoverySource{}, err
+	}
+	if s.artifact == "" || source.Artifact != s.artifact {
+		return claudeRecoverySource{}, domain.ErrChanged
+	}
+	return source, nil
+}
+
 // RecoveryBinding does not establish exit: Runtime still requires the actual
 // child's successful Wait plus a durable exact execution receipt separately.
 func (c *ptyChild) RecoveryBinding(ctx context.Context) (domain.RecoveryBinding, error) {
@@ -82,7 +98,15 @@ func (c *ptyChild) RecoveryBinding(ctx context.Context) (domain.RecoveryBinding,
 		event.Plan.Store != c.target.Worktree().Store() || c.pid <= 0 {
 		return domain.RecoveryBinding{}, domain.ErrChanged
 	}
-	source, err := inspectClaudeRecoverySource(ctx, c.profile, s.environment)
+	// The registered entry must still answer the registered --version line at
+	// exit, exactly as explicit revalidation requires before resume.
+	if c.launcher == nil {
+		return domain.RecoveryBinding{}, domain.ErrUnsupported
+	}
+	if err := c.launcher.verifyVersion(ctx, c.profile); err != nil {
+		return domain.RecoveryBinding{}, err
+	}
+	source, err := s.boundSource(ctx, c.profile, claudeRecoveryPins)
 	if err != nil {
 		return domain.RecoveryBinding{}, err
 	}
@@ -98,7 +122,7 @@ func (c *ptyChild) RecoveryBinding(ctx context.Context) (domain.RecoveryBinding,
 	}
 	// Recheck local source and latest callback after the potentially slow native
 	// status operation. Never promote an earlier cached live binding at exit.
-	again, err := inspectClaudeRecoverySource(ctx, c.profile, s.environment)
+	again, err := s.boundSource(ctx, c.profile, claudeRecoveryPins)
 	if err != nil {
 		return domain.RecoveryBinding{}, err
 	}
