@@ -9,6 +9,8 @@ import (
 
 	app "github.com/duck8823/traceary/application/runtime"
 	domain "github.com/duck8823/traceary/domain/runtime"
+	"github.com/google/go-cmp/cmp"
+	"golang.org/x/xerrors"
 )
 
 // TestRuntimeResumeSurfacesAnUnpersistedRecoveryRecord proves that a store
@@ -22,6 +24,8 @@ func TestRuntimeResumeSurfacesAnUnpersistedRecoveryRecord(t *testing.T) {
 	}{
 		{name: "a refused record reports the limit", recordErr: domain.ErrLimit, want: domain.ErrLimit},
 		{name: "another store failure is reported as is", recordErr: domain.ErrUnsafe, want: domain.ErrUnsafe},
+		{name: "a timed out write reports a stable cause", recordErr: xerrors.Errorf("fixture store lease: %w", context.DeadlineExceeded), want: app.ErrRecoveryJournalTimeout},
+		{name: "a canceled write reports the same stable cause", recordErr: xerrors.Errorf("fixture store lease: %w", context.Canceled), want: app.ErrRecoveryJournalTimeout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			owner, request, factory, journal, _ := resumeFixture(t)
@@ -49,6 +53,9 @@ func TestRuntimeResumeSurfacesAnUnpersistedRecoveryRecord(t *testing.T) {
 			if !errors.Is(err, tc.want) || errors.Is(err, domain.ErrChanged) {
 				t.Fatalf("unpersisted recovery record was not surfaced: %v", err)
 			}
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				t.Fatalf("an exit-time timeout reads as the resume caller's own deadline: %v", err)
+			}
 			if factory.calls.Load() != 1 {
 				t.Fatal("a resume without a durable record started a native process")
 			}
@@ -71,5 +78,31 @@ func TestRuntimeResumeRefusesARetiredDormantRun(t *testing.T) {
 	}
 	if factory.calls.Load() != 0 {
 		t.Fatal("a resume of a retired run started a native process")
+	}
+}
+
+// TestRuntimeRecoveryStepsHaveTheirOwnBudget proves that a slow native binding
+// read does not shorten the budget of the recovery record write that follows.
+func TestRuntimeRecoveryStepsHaveTheirOwnBudget(t *testing.T) {
+	const delay = 600 * time.Millisecond
+	owner, request, factory, journal, _ := resumeFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := owner.Resume(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	factory.child.delay.Store(int64(delay))
+	factory.child.finish()
+	if err := owner.AwaitIdle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	journal.mu.Lock()
+	budget := journal.recordBudget
+	records := len(journal.records)
+	journal.mu.Unlock()
+	// A shared budget would leave at most 2s - 600ms; an own one nearly 2s.
+	got := []any{records, budget > 2*time.Second-delay/2}
+	if diff := cmp.Diff([]any{2, true}, got); diff != "" {
+		t.Fatalf("record write budget %v (-want +got):\n%s", budget, diff)
 	}
 }

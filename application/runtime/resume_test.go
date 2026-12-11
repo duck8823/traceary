@@ -22,6 +22,8 @@ type resumeJournal struct {
 	failPhase                                            domain.ResumePhase
 	// recordErr, when set, is the store failure SaveRecovery reports.
 	recordErr error
+	// recordBudget is the time SaveRecovery had left when it was last called.
+	recordBudget time.Duration
 	*controlJournal
 	mu       sync.Mutex
 	records  []domain.RecoveryRecordState
@@ -42,12 +44,15 @@ func (j *resumeJournal) ListResumeAttempts(context.Context) ([]domain.ResumeAtte
 	}
 	return out, nil
 }
-func (j *resumeJournal) SaveRecovery(_ context.Context, s domain.RecoveryRecordState) error {
+func (j *resumeJournal) SaveRecovery(ctx context.Context, s domain.RecoveryRecordState) error {
 	if j.failRecord {
 		return domain.ErrUnsafe
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if deadline, ok := ctx.Deadline(); ok {
+		j.recordBudget = time.Until(deadline)
+	}
 	if j.recordErr != nil {
 		return j.recordErr
 	}
@@ -116,9 +121,18 @@ type resumeOwnedChild struct {
 	gate    chan struct{}
 	entered chan struct{}
 	once    sync.Once
+	// delay, in nanoseconds, slows every later RecoveryBinding call.
+	delay atomic.Int64
 }
 
 func (c *resumeOwnedChild) RecoveryBinding(ctx context.Context) (domain.RecoveryBinding, error) {
+	if d := time.Duration(c.delay.Load()); d > 0 {
+		select {
+		case <-time.After(d):
+		case <-ctx.Done():
+			return domain.RecoveryBinding{}, xerrors.Errorf("fixture native binding: %w", ctx.Err())
+		}
+	}
 	if c.gate != nil {
 		c.once.Do(func() { close(c.entered) })
 		select {
