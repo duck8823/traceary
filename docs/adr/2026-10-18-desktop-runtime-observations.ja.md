@@ -19,6 +19,27 @@ D3/D4基盤にElectron/Wailsやnative UI/hardwareの前提を置かない。
 両framework未採用、#2424/#2414 open、Muse native保留を維持する。
 依存の分離でnative試験や安全性検証を免除しない。
 
+## 2026-12-11 の framework 判断：ネイティブ SwiftUI
+
+maintainer は 2026-12-11 に Desktop UI の framework を決めた。**SwiftUI によるネイティブ macOS アプリ**
+（SwiftUI に API がない箇所は AppKit）、macOS 26 以降、初回は macOS のみ。Human Interface Guidelines に従い、
+control layer（sidebar、toolbar、sheet）に Liquid Glass、content layer（terminal、diff）は不透明とする。
+同日先に記録した Electron 採用は置き換える。Electron には Liquid Glass の公式 API がないためである。
+
+- 以下の Electron / Wails v2 の計測、失敗、未実施 gate はすべて記録のまま残す。これらは SwiftUI の適格性を
+  示さない。**SwiftUI の計測はまだ存在しない。**
+- SwiftUI の spike は [計測前に固定した手順](../research/desktop-swiftui-spike-protocol.ja.md) で行い、
+  閾値は以下のものを変更せず引き継ぐ。terminal renderer と diff view はそこで評価する候補であり、
+  xterm.js と Monaco は候補から外す。
+- Electron の renderer 強化（sandbox、context isolation、Node 無効、CSP、fuse）は選んだ UI には適用しない。
+  代わりに App Sandbox、hardened runtime、コード署名、notarization を要件とする。Go daemon との型付き IPC 境界
+  （#2471 が所有する Unix socket contract）は維持する。
+- Windows/Linux の Desktop は初回の対象外のまま。
+
+変更しないもの：agent wrapper を使わない、Session はログのまとまりの識別子のまま、credential は各 host CLI が
+保持する、不明な host/version の状態は `unknown` のまま。Status は提案のままで、この判断で合格になる D0 gate はなく、
+D0 も受け入れない。#2424 と #2414 は open のまま。
+
 ## 要求と非対象
 
 Desktop は履歴を現在状態と混同せず、正しい worktree、端末、履歴、注意対象を表示する。
@@ -516,7 +537,7 @@ D4 は当初 exact host version を認定し、自動更新後は再検証まで
 
 CLI と daemon の双方が接続先 peer UID を検証する。
 user-owned state root から各 path component を検査し、symlink、不適切な owner/permission を拒否する。
-runtime directory は 0700 で作成し、umask 077 で bind し、bind/connect 後も path/socket owner と inode を再検証して検出した race を拒否する。
+runtime directory は 0700 で作成し、process の umask のまま bind して使用前に socket を 0600 へ狭め（process の umask は変更しない。[daemon lifecycle](../runtime/daemon-lifecycle.ja.md) 参照）、bind/connect 後も path/socket owner と inode を再検証して検出した race を拒否する。
 component 検査だけでは same-UID TOCTOU の防御を証明できない。実装では descriptor-relative/no-follow 操作と native negative test が必要である。
 主制御は private directory と peer identity であり、socket mode 単独ではない。
 Unix path 長超過では live を unavailable とし、履歴記録は継続する。
@@ -536,7 +557,7 @@ multiline paste を安全に区切れない host では preview と手動転送�
 
 executable/argv/env profile は明示確認した native host 設定からだけ変更する。
 renderer は allowlist の profile ID を参照し、任意 command を渡さない。
-D9 は配布前に app/update の署名、notarization、hardened runtime、Electron fuse の方針を検証する。
+D9 は配布前に app/update の署名、notarization、hardened runtime、App Sandbox の方針を検証する（Electron fuse は置き換えられた Electron 候補にだけ適用されていた）。
 ローカル fixture の ad-hoc 署名を配布認定にしない。
 
 ### 寿命、振る舞い試験、実装の対応
@@ -583,7 +604,7 @@ auto-start は opt-in のままとする。
 - [ ] 同等条件の native UI 計測とすべての必須手動 gate。
 - [x] 独立した Anthropic/Claude の packet レビューを実施。指摘は分類し、承認とは扱わない。
 - [x] 2026-10-18 に `5b0b41d6` の最終差分を独立した Anthropic/Claude がレビュー。文言・台帳の条件修正は主担当が別に確認する。
-- [ ] ユーザーによる architecture/framework の採用判断。
+- [ ] ユーザーによる architecture/framework の採用判断。framework は 2026-12-11 に決定済み（ネイティブ SwiftUI）。D1 への採用には spike の証跡が引き続き必要。
 - [ ] D0 全体の受入と Status の Accepted への変更。
 - [x] ownership、依存、正負の受入条件、検証、rollback 付き D1–D10 計画 sub-issue を作成。UIはUI D0受入まで実装禁止。headless runtimeは人間が受け入れたR0 #2471に従う。
 提案文書の delivery：2026-10-18 に、ユーザーは今回の PR に限り、主担当による復元・検証・独立レビューの手配・修正・merge・後片付けを明示承認し、従前の本人 UI 限定経路を置き換えた。
