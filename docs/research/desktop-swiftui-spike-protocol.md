@@ -228,3 +228,50 @@ adoption, and the result is recorded as is. This protocol grants no exception.
 Proceeding with a gate unexecuted is a separate maintainer decision recorded,
 dated, in the ADR; it does not change the gate's state, which stays unexecuted
 in D0. The adoption itself is also a maintainer decision recorded in the ADR.
+
+## Amendment 1 (2026-12-11, before any measurement)
+
+Issue [#2544](https://github.com/duck8823/traceary/issues/2544). Appended
+before the first measurement; it only clarifies or tightens the baseline. The
+first spike build (commit `5ac2be9b` on `spike/desktop-swiftui`, no measurement
+taken) prompted items 1–4.
+
+1. **Raw PTY.** On Darwin `cfmakeraw` clears `OPOST` but leaves the `ONLCR` bit
+   set; with `OPOST` off no output translation happens. "Raw PTY (no `ONLCR`
+   or other output translation)" means `OPOST`, `ICANON` and `ECHO` are clear on
+   the PTY, verified on each terminal before the load starts. A terminal that
+   fails this check aborts the run as a harness failure.
+2. **Latency start time.** The start of every injected sample is the harness's
+   own `mach_absolute_time` recorded immediately before `CGEventPostToPid`,
+   whatever timestamp the delivered event carries. The app's commit time is
+   read on the same clock. This includes event delivery time and is never
+   shorter than the baseline definition. The value the app observes in
+   `NSEvent.timestamp` is recorded beside it for diagnosis only.
+3. **Process set.** The app's resource coalition is enumerated with a
+   `proc_pidinfo` flavor that the public SDK does not declare. The run header
+   records the coalition ID and every member PID with its executable path at
+   the start and end of each trial; the process set is the union of both. If
+   enumeration fails at a trial's start, the run is a harness failure. If it
+   fails at a trial's end, after other measurements exist, the run is not
+   repeated: its other results stand, and CPU and memory are unexecuted for that
+   cohort.
+4. **Pasteboard.** The paste, clipboard and OSC 52 gates overwrite the general
+   pasteboard. They run only when the maintainer has agreed to a measurement
+   window, and the run header records that agreement. Without that agreement
+   those gates are unexecuted, which means no adoption.
+5. **Diff candidates.** T3 runs once per diff candidate, B1 then B2, each a
+   separate trial in the same cohort; the first complete T3 run of each
+   candidate is the one judged. The adopted diff candidate must pass on its own
+   T3 run: interaction p95, delivery and memory. "T1–T4" in the delivery
+   definition includes both T3 runs, so a delivery failure in either T3 run
+   fails the cohort. For memory and interaction, the T3 run of the candidate not
+   adopted is recorded but not used to judge the adopted candidate.
+6. **PTY source crash gate.** It runs in its own fifth load run (T5: foreground,
+   60 s, same load), with the source of terminal 2 killed at 30 s. T5 is not
+   used for interaction, resize, memory or delivery thresholds; delivery for
+   terminals 1 and 3 in T5 must still be byte-exact. "Does not hang" means the
+   app's main thread answers a harness ping within 1 s at every second from the
+   kill to the end of T5.
+7. **Permission state.** The run header records the harness's post-event
+   permission state (`CGPreflightPostEventAccess`) and Accessibility state. The
+   spike never changes them; if posting is denied, the run is a harness failure.
