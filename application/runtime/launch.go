@@ -361,6 +361,11 @@ func (s *Runtime) reconcile(run *ownedRun) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	journalErr := s.journal.SaveLaunch(ctx, snapshot)
 	cancel()
+	// The record is written after, and separately from, the exit. A launch
+	// retired by another admission in between makes SaveRecovery refuse the
+	// record as invalid; that cause is surfaced on resume and accepted (see
+	// the ADR "Retention of settled records"). recoveryErr lives in memory
+	// only and is not persisted.
 	var recoveryErr error
 	if exitKnown && journalErr == nil {
 		recoveryErr = s.persistOwnedRecovery(run.child, snapshot, run.recoveryExpected, published)
