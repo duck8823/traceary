@@ -189,13 +189,17 @@ func (s *Runtime) completeResume(t *resumeTicket, result ResumeResult, err error
 // completeDurableResume completes a ticket answered from its durable attempt.
 // Such a ticket owns no run, so nothing would ever release it; it gives back its
 // request slot now. A later duplicate is answered from the same attempt again,
-// so releasing it never replays or forgets anything.
+// even while admission is closed, so releasing it never replays, forgets or
+// changes an answer.
 func (s *Runtime) completeDurableResume(t *resumeTicket, result ResumeResult, err error) {
 	s.completeResume(t, result, err, false)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.resumes[t.request.RequestID] == t {
 		delete(s.resumes, t.request.RequestID)
+		// Like releaseSettledTicketLocked: later duplicates refused admission are
+		// still answered from the journal, and late lifecycle enrollment stays shut.
+		s.settledReleased = true
 		s.changedLocked()
 	}
 }
