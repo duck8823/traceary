@@ -5,6 +5,7 @@ import (
 	"time"
 
 	domain "github.com/duck8823/traceary/domain/runtime"
+	"golang.org/x/xerrors"
 )
 
 // RecoveryBindingSource belongs to the actual owned native child adapter, not
@@ -26,24 +27,26 @@ type RecoveryRecorder interface {
 // exit. Optional native evidence never changes a normal launch/exit outcome.
 // Publication uncertainty is not liveness: a separately observed exact owned
 // exit can still qualify; missing exit proof can never be replaced by a PID.
-func (s *Runtime) persistOwnedRecovery(child OwnedChild, snapshot domain.RunSnapshot, expected domain.RecoveryBinding, published bool) {
+// It returns only a journal failure to persist a qualified record; absent or
+// unqualified native evidence is not a failure and returns nil.
+func (s *Runtime) persistOwnedRecovery(child OwnedChild, snapshot domain.RunSnapshot, expected domain.RecoveryBinding, published bool) error {
 	source, ok := child.(RecoveryBindingSource)
 	if !ok {
-		return
+		return nil
 	}
 	journal, ok := s.journal.(RecoveryRecorder)
 	if !ok {
-		return
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	binding, err := source.RecoveryBinding(ctx)
 	if err != nil || ctx.Err() != nil {
-		return
+		return nil
 	}
 	state := binding.Snapshot()
 	if state.Identity != snapshot.Identity || state.Target != snapshot.Target || state.Profile != snapshot.Profile || state.PID != snapshot.PID || snapshot.State != domain.RunExited {
-		return
+		return nil
 	}
 	if expected != (domain.RecoveryBinding{}) {
 		wanted := expected.Snapshot()
@@ -58,17 +61,21 @@ func (s *Runtime) persistOwnedRecovery(child OwnedChild, snapshot domain.RunSnap
 		}
 		verified, err := domain.RecoveryBindingOf(wanted)
 		if err != nil || verified != binding {
-			return
+			return nil
 		}
 	}
 	record, err := domain.NewRecoveryRecord(binding)
 	if err != nil {
-		return
+		return nil
 	}
 	if err := record.ObserveOwnedExit(snapshot.Identity, snapshot.ExitCode); err != nil {
-		return
+		return nil
 	}
 	// Failure means recovery remains unavailable. Never rewrite process history,
 	// automatically retry this write, or mark a normal exit as a native failure.
-	_ = journal.SaveRecovery(ctx, record.Snapshot())
+	// The caller keeps the failure so a later Resume reports it, not "changed".
+	if err := journal.SaveRecovery(ctx, record.Snapshot()); err != nil {
+		return xerrors.Errorf("persist owned recovery record: %w", err)
+	}
+	return nil
 }

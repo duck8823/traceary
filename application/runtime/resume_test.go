@@ -19,6 +19,8 @@ import (
 type resumeJournal struct {
 	failReserve, failLaunchReserve, failLive, failRecord bool
 	failPhase                                            domain.ResumePhase
+	// recordErr, when set, is the store failure SaveRecovery reports.
+	recordErr error
 	*controlJournal
 	mu       sync.Mutex
 	records  []domain.RecoveryRecordState
@@ -45,6 +47,9 @@ func (j *resumeJournal) SaveRecovery(_ context.Context, s domain.RecoveryRecordS
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if j.recordErr != nil {
+		return j.recordErr
+	}
 	for i, r := range j.records {
 		if r.Binding.Snapshot().Identity == s.Binding.Snapshot().Identity {
 			j.records[i] = s

@@ -171,7 +171,7 @@ records that are live, uncertain or still recoverable:
 | `execution.json` launches | `exited` without publication uncertainty and not referenced by recovery records, resume attempts, control receipt groups or interruptions | `reserved`, `live`, any publication-uncertain record, any referenced record |
 | `receipts.json` control groups | run settled and every receipt `delivered`/`rejected` | any group holding a `pending`/`unknown` receipt |
 | `lifecycle.json` shutdowns | previous-epoch `draining`/`rejected` outcome | current-epoch, `pending` or `unknown` outcomes |
-| `recovery.json` records/attempts | none: they are recoverable state | all |
+| `recovery.json` recovery units (a record plus every resume attempt of its run, retired together) | record has an observed exit and its run is settled without publication uncertainty; every attempt of the run is `confirmed` or `failed_before_start`; each confirmed successor run is settled; no other non-confirmed attempt names the run as its successor. First choice: the oldest unit a `confirmed` resume consumed (settled). Only when none exists: the oldest never-resumed unit (no attempts, or only `failed_before_start`), so at the record bound the oldest never-resumed runs become non-resumable beyond the newest 1,024. At the attempt bound only units holding at least one attempt qualify, so a never-resumed unit with failed attempts can go while fewer than 1,024 records exist | any unit with a `reserved`/`started`/`unknown` attempt, a live or uncertain origin or successor, an unexited record, a record read as another attempt's successor receipt, the origin of the resume being admitted |
 
 Retirement happens only when admission would otherwise exceed the bound, removes
 the oldest eligible records, and is committed in the SAME atomic write as the new
@@ -179,8 +179,33 @@ record. The write records a `retired` summary (cumulative count and committing
 revision) and moves the envelope to version 2; older readers refuse it as
 unsupported instead of treating partial history as complete. Summaries carry no
 removed content. The metadata export reports `retired_runs`,
-`retired_control_runs` and `retired_shutdowns`. If nothing is eligible the new
-record is rejected with the limit error; nothing live or recoverable is evicted.
+`retired_control_runs`, `retired_shutdowns`, `retired_recovery_records` and
+`retired_resume_attempts`, plus `retired_dormant_recovery_records` for recovery.
+If nothing is eligible the new record is rejected with
+the limit error; nothing live or recoverable is evicted.
+
+`recovery.json` records `retired_records` and, once any were removed,
+`retired_attempts`, because a recovery unit is retired whole: an attempt alone
+keeps its run from being resumed twice and its request ID from being replayed,
+and a record alone would leave attempts dangling. Consumed (settled) units are
+retired first because that loses no resume capability. When none exists, the
+oldest never-resumed (dormant) unit is retired. At the record bound this keeps
+every new run's record and the newest 1,024 records resumable; the oldest
+never-resumed runs become non-resumable. At the attempt bound only a unit that
+holds at least one attempt frees a slot, so only such units qualify there; a
+never-resumed run with `failed_before_start` attempts can therefore become
+non-resumable even while fewer than 1,024 records exist. Those retirements are also counted in a separate
+`retired_dormant` summary (a subset of `retired_records`), because they are the
+only ones that removed a resume capability. Live, reserved, started, unknown or
+uncertain units, and the origin of the resume being admitted, are never retired;
+without any eligible unit the new entry is refused with the limit error. A
+resume of a retired run, or a duplicate of a retired attempt's request, finds no
+record and is answered as `changed` without starting anything. If the unit is
+retired by another run's admission after the resume read the records but before
+it reserved its attempt, the reservation finds no origin and the resume is
+refused as `invalid` with phase `unknown`; nothing starts.
+When an owned run's recovery record cannot be persisted, a later resume of that
+run reports the journal failure (for example `limit`) instead of `changed`.
 
 The unsettled bound (1,024) is the admission limit for launches. The total of
 4,096 covers it plus settled records still referenced by the separately bounded

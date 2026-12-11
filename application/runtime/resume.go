@@ -246,7 +246,7 @@ func (s *Runtime) resume(t *resumeTicket, journal RecoveryJournal) {
 		}
 	}
 	if selected == nil || !selected.Snapshot().ExitObserved {
-		s.completeResume(t, ResumeResult{}, domain.ErrChanged, false)
+		s.completeResume(t, ResumeResult{}, s.missingRecoveryCause(t.request.Selection.Identity), false)
 		return
 	}
 	binding := selected.Snapshot().Binding
@@ -409,6 +409,18 @@ func (s *Runtime) resume(t *resumeTicket, journal RecoveryJournal) {
 	}
 	s.completeResume(t, result, err, false)
 	go s.reconcile(run)
+}
+
+// missingRecoveryCause reports why a run has no usable recovery record. A run
+// this Runtime still owns whose record could not be persisted answers with that
+// journal failure (for example the limit error); otherwise the record is changed.
+func (s *Runtime) missingRecoveryCause(id domain.LaunchIdentity) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if run := s.runs[id.Run]; run != nil && run.descriptor.Snapshot().Identity == id && run.recoveryErr != nil {
+		return xerrors.Errorf("recovery record unavailable: %w", run.recoveryErr)
+	}
+	return domain.ErrChanged
 }
 func (s *Runtime) resumeBeforeStartFailure(t *resumeTicket, journal RecoveryJournal, attempt *domain.ResumeAttempt, result ResumeResult, cause error) {
 	before := attempt.Snapshot()

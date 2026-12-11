@@ -162,6 +162,15 @@ func (s *MetadataStore) readAudit(ctx context.Context, fd int) (metadataAuditSta
 	if controls.Retired != nil {
 		view.RetiredControlRuns = controls.Retired.Retired
 	}
+	if recovery.RetiredRecords != nil {
+		view.RetiredRecoveryRecords = recovery.RetiredRecords.Retired
+	}
+	if recovery.RetiredAttempts != nil {
+		view.RetiredResumeAttempts = recovery.RetiredAttempts.Retired
+	}
+	if recovery.RetiredDormant != nil {
+		view.RetiredDormantRecoveryRecords = recovery.RetiredDormant.Retired
+	}
 	view.RetainedUpdateDeferral = lifecycle.Update != nil
 	view.RetainedAutoStartOptIn = lifecycle.AutoStartOptIn
 	view.RetainedEndpointEvidence = endpointStamp != nil
@@ -334,7 +343,7 @@ func (state metadataAuditState) forgetWrites() ([]metadataReplacement, error) {
 	}
 	if len(state.recovery.Records) > 0 || len(state.recovery.Attempts) > 0 {
 		revision := *state.recovery.Revision + 1
-		doc := recoveryEnvelope{Version: 1, Revision: &revision, Records: []recoveryRecord{}, Attempts: []resumeAttemptRecord{}}
+		doc := recoveryEnvelope{Version: state.recovery.Version, Revision: &revision, Records: []recoveryRecord{}, Attempts: []resumeAttemptRecord{}, RetiredRecords: state.recovery.RetiredRecords, RetiredAttempts: state.recovery.RetiredAttempts, RetiredDormant: state.recovery.RetiredDormant}
 		data, err := encodeRecovery(doc, state.execution)
 		if err != nil {
 			return nil, err

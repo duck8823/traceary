@@ -52,7 +52,7 @@ func TestStrictDocumentClassification(t *testing.T) {
 		{name: "execution admits null tokens for the caller to reject", decode: formatFixture(executionDocument), data: `{"version":1,"name":null}`},
 		{name: "registry rejects version 2", decode: formatFixture(registryDocument), data: `{"version":2}`, want: domain.ErrUnsupported},
 		{name: "registry wraps duplicate keys", decode: formatFixture(registryDocument), data: `{"version":1,"version":1}`, want: domain.ErrInvalid},
-		{name: "recovery rejects version 2", decode: formatFixture(recoveryDocument), data: `{"version":2}`, want: domain.ErrUnsupported},
+		{name: "recovery rejects version 3", decode: formatFixture(recoveryDocument), data: `{"version":3}`, want: domain.ErrUnsupported},
 		{name: "recovery rejects unknown fields", decode: formatFixture(recoveryDocument), data: `{"version":1,"other":1}`, want: domain.ErrInvalid},
 		{name: "native private skips the version header", decode: formatFixture(nativePrivateDocument), data: `{"name":"a"}`},
 		{name: "native private rejects a trailing document", decode: formatFixture(nativePrivateDocument), data: `{"name":"a"} {}`, want: domain.ErrInvalid},

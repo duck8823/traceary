@@ -71,7 +71,7 @@ func (s *ExecutionStore) SaveRecovery(ctx context.Context, state domain.Recovery
 	if _, err := domain.RecoveryRecordFrom(state); err != nil {
 		return xerrors.Errorf("save recovery bookkeeping: %w", err)
 	}
-	return s.updateRecovery(ctx, func(doc *recoveryEnvelope, _ executionEnvelope) (bool, error) {
+	return s.updateRecovery(ctx, func(doc *recoveryEnvelope, execution executionEnvelope) (bool, error) {
 		for i, row := range doc.Records {
 			old, err := row.domainRecord()
 			if err != nil {
@@ -96,8 +96,12 @@ func (s *ExecutionStore) SaveRecovery(ctx context.Context, state domain.Recovery
 			doc.Records[i] = recordRecovery(old.Snapshot())
 			return true, nil
 		}
+		// A full document admits the record only by retiring the oldest
+		// eligible recovery unit in this same write; otherwise it is refused.
 		if len(doc.Records) >= domain.MaxLaunchRequests {
-			return false, domain.ErrLimit
+			if err := retireRecoveryUnit(doc, execution, "", false); err != nil {
+				return false, err
+			}
 		}
 		doc.Records = append(doc.Records, recordRecovery(state))
 		return true, nil
@@ -139,9 +143,6 @@ func (s *ExecutionStore) ReserveResume(ctx context.Context, proposal domain.Resu
 				return false, domain.ErrChanged
 			}
 		}
-		if len(doc.Attempts) >= domain.MaxLaunchRequests {
-			return false, domain.ErrLimit
-		}
 		for _, row := range doc.Attempts {
 			attempt, err := row.domainAttempt()
 			if err != nil {
@@ -176,6 +177,14 @@ func (s *ExecutionStore) ReserveResume(ctx context.Context, proposal domain.Resu
 			active := recoveryConversationActive(existing, next, receipt)
 			if existing.Binding.Snapshot().Identity.Run == proposal.Binding.Snapshot().Identity.Run || active && existing.Binding.ConversationKey() == proposal.Binding.ConversationKey() {
 				return false, domain.ErrChanged
+			}
+		}
+		// Only after every conflict check: a full document admits the attempt by
+		// retiring the oldest eligible unit that holds an attempt, other than its
+		// own origin, in this same write; otherwise it is refused.
+		if len(doc.Attempts) >= domain.MaxLaunchRequests {
+			if err := retireRecoveryUnit(doc, execution, proposal.Binding.Snapshot().Identity.Run, true); err != nil {
+				return false, err
 			}
 		}
 		// Cross-envelope and active-conversation validation below also handles a

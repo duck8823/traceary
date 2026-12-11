@@ -152,13 +152,24 @@ registry/receipt/run/ユーザーdraftを黙って消去しない。
 | `execution.json` launch | publication不確定のない`exited`で、recovery record・resume attempt・control receipt group・interruptionから参照されていない | `reserved`、`live`、publication不確定、参照されているrecord |
 | `receipts.json` control group | runが決着済みで全receiptが`delivered`/`rejected` | `pending`/`unknown` receiptを含むgroup |
 | `lifecycle.json` shutdown | 前epochの`draining`/`rejected` | 現epoch、`pending`、`unknown` |
-| `recovery.json` record/attempt | なし（復旧可能な状態） | すべて |
+| `recovery.json` recovery unit（recordとそのrunの全resume attemptを一体で退役） | recordの終了を観測済みでrunがpublication不確定なしに決着済み。runの全attemptが`confirmed`か`failed_before_start`。confirmed後継runが決着済み。他のconfirmedでないattemptがそのrunを後継としていない。第一候補は`confirmed` resumeで消費済みの最も古いunit（決着済み）。それがない場合に限り、一度もresumeしていない最も古いunit（attemptなし、または`failed_before_start`のみ）。record上限では最新1,024件を超えた最も古い未resumeのrunがresume不能になる。attempt上限ではattemptを1件以上持つunitだけが対象なので、record数が1,024未満でもfailed attemptを持つ未resumeのunitが退役しうる | `reserved`/`started`/`unknown` attemptを含むunit、liveまたは不確定な元runや後継、終了未観測のrecord、他attemptの後継receiptとして読まれるrecord、admission中のresumeの元run |
 
 退役はadmissionが上限を超える場合に限り、最も古い対象recordを除き、新recordと**同一の**atomic writeでcommitする。
 そのwriteは`retired` summary（累積件数とcommit revision）を記録し、envelopeをversion 2へ進める。
 旧readerはunsupportedとして拒否し、欠けた履歴を完全とみなさない。
-summaryは除いた内容を含まない。metadata exportは`retired_runs`、`retired_control_runs`、`retired_shutdowns`を報告する。
+summaryは除いた内容を含まない。metadata exportは`retired_runs`、`retired_control_runs`、`retired_shutdowns`、`retired_recovery_records`、`retired_resume_attempts`、`retired_dormant_recovery_records`を報告する。
 対象がなければ新recordを上限errorで拒否し、liveまたは復旧可能なrecordをevictしない。
+
+`recovery.json`はrecovery unitを一体で退役するため、`retired_records`と、attemptを除いた場合は`retired_attempts`のsummaryを記録する。
+attemptだけを除くとrunの二重resumeやrequest IDの再実行を許し、recordだけを除くとattemptが参照先を失うためである。
+消費済み（決着済み）unitはresume能力を失わないため先に退役する。
+それがない場合は一度もresumeしていない（dormant）最も古いunitを退役する。record上限では新しいrunが必ずrecordを得て最新1,024件がresume可能なままとなり、最も古い未resumeのrunはresume不能になる。
+attempt上限ではattemptを1件以上持つunitだけがslotを空けるので、そのunitだけを対象とする。したがって`failed_before_start` attemptを持つ未resumeのrunは、record数が1,024未満でもresume不能になりうる。
+この退役はresume能力を除いた唯一の退役なので、`retired_records`の部分集合として別の`retired_dormant` summaryにも数える。
+live・reserved・started・unknown・不確定なunitとadmission中のresumeの元runは退役しない。対象がなければ新しい記録を上限errorで拒否する。
+退役済みrunのresumeや退役済みattemptのrequestの重複はrecordが見つからず`changed`として回答し、何も起動しない。
+resumeがrecordを読んでからattemptを予約するまでの間に別runのadmissionでunitが退役した場合、予約は元recordを見つけられず、resumeはphase `unknown`の`invalid`として拒否され、何も起動しない。
+所有runの復旧recordを永続化できなかった場合、そのrunの後続resumeは`changed`ではなくjournalの失敗（例: `limit`）を報告する。
 
 未決着上限1,024がlaunchのadmission上限である。
 総数4,096は、それに加えて別々に有界なrecovery record・resume attempt・control group（各1,024）から参照される決着済みrecordを覆う。
