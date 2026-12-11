@@ -3,6 +3,7 @@ package runtime_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -520,4 +521,46 @@ func TestRuntimeResumeRefusesDisabledChangedTargetAndNativeSourceBeforeStart(t *
 			}
 		})
 	}
+}
+
+func TestRuntimeResumeDurableDuplicatesReleaseTheirRequestSlot(t *testing.T) {
+	owner, request, factory, journal, _ := resumeFixture(t)
+	record, err := domain.RecoveryRecordFrom(journal.records[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := domain.LaunchIdentity{Run: strings.Repeat("4", 32), Generation: strings.Repeat("5", 32), Epoch: request.Epoch}
+	total := domain.MaxLaunchRequests + 8
+	for i := range total {
+		id := fmt.Sprintf("stored-%d", i)
+		attempt, err := domain.NewResumeAttempt(id, record, next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// failed_before_start never occupies the origin, so the record stays
+		// resumable by a fresh request once admission has room.
+		if err := attempt.FailBeforeStart(); err != nil {
+			t.Fatal(err)
+		}
+		journal.attempts[id] = attempt.Snapshot()
+	}
+	// Each retried resume ID is answered from its durable attempt; none may keep
+	// a request slot, or the ledger would refuse new work after 1,024 of them.
+	for i := range total {
+		retry := request
+		retry.RequestID = fmt.Sprintf("stored-%d", i)
+		result, err := owner.Resume(context.Background(), retry)
+		if !errors.Is(err, app.ErrRuntimeRejected) || result.Phase != domain.ResumeFailedBeforeStart || result.Owned {
+			t.Fatalf("stored resume %d: %+v %v", i, result, err)
+		}
+	}
+	if factory.calls.Load() != 0 {
+		t.Fatal("a stored resume started a native session")
+	}
+	result, err := owner.Resume(context.Background(), request)
+	if err != nil || result.Phase != domain.ResumeConfirmed || !result.Owned || factory.calls.Load() != 1 {
+		t.Fatalf("a new resume was not admitted after retried stored ones: %+v %v", result, err)
+	}
+	factory.child.finish()
+	awaitIdle(t, owner)
 }

@@ -194,3 +194,106 @@ func indexOfRun(runs []domain.RunSnapshot, id domain.LaunchIdentity) int {
 	}
 	return -1
 }
+
+// busyFirstFactory gives the first launch a control child whose effect blocks
+// until released, and every later launch an independent plain child.
+type busyFirstFactory struct {
+	perLaunchFactory
+	first *controlChild
+}
+
+func (f *busyFirstFactory) Start(ctx context.Context, d domain.LaunchDescriptor) (app.OwnedChild, error) {
+	f.mu.Lock()
+	first := f.calls == 0
+	f.mu.Unlock()
+	if !first {
+		return f.perLaunchFactory.Start(ctx, d)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.children = append(f.children, f.first.fakeChild)
+	return f.first, nil
+}
+
+func TestRuntimeSettledEvictionSkipsARunWithAnInFlightControl(t *testing.T) {
+	_, req, _, registry := runtimeFixture(t, false)
+	profile, err := domain.HostProfileFrom(domain.HostProfileState{ID: "codex-fixture", Host: "codex", Executable: "/owned/agent", ExecutableWitness: "fixture", Version: "fixture 1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	busy := &controlChild{fakeChild: &fakeChild{exited: make(chan struct{})}, entered: make(chan struct{}), release: make(chan struct{}), result: app.ControlEffect{Outcome: domain.ControlDelivered, WrittenBytes: 1}}
+	factory := &busyFirstFactory{first: busy}
+	service, err := app.NewRuntime(registry, launchProfiles{profile}, factory, &controlJournal{launchJournal: &launchJournal{}}, req.Epoch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := false
+	t.Cleanup(func() {
+		if !released {
+			close(busy.release)
+		}
+		factory.mu.Lock()
+		defer factory.mu.Unlock()
+		for _, child := range factory.children {
+			child.finish()
+		}
+	})
+
+	req.RequestID = "busy"
+	run, err := service.Launch(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection := app.OutputSelection{Identity: run.Identity, Worktree: run.Target.Worktree().ID(), Profile: run.Profile.ID()}
+	intent, err := domain.ControlIntentFrom(domain.ControlIntentState{RequestID: "in-flight", Kind: domain.ControlInput, ManualTerminal: true, InputBytes: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	controlDone := make(chan error, 1)
+	go func() {
+		_, err := service.Control(context.Background(), app.ControlRequest{Selection: selection, Intent: intent, Data: []byte("x")})
+		controlDone <- err
+	}()
+	select {
+	case <-busy.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("control effect never started")
+	}
+	// The run settles while its control coordinator is still in flight.
+	busy.finish()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	exited, err := service.AwaitExit(ctx, run.Identity)
+	cancel()
+	if err != nil || exited.State != domain.RunExited {
+		t.Fatalf("busy run did not settle: %v", err)
+	}
+	// Push the busy run, the oldest settled one, well past the retention bound.
+	for i := range domain.MaxRetainedSettledRuns + 8 {
+		req.RequestID = fmt.Sprintf("settled-%d", i)
+		next, err := service.Launch(context.Background(), req)
+		if err != nil {
+			t.Fatalf("launch %d: %v", i, err)
+		}
+		factory.last().finish()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_, err = service.AwaitExit(ctx, next.Identity)
+		cancel()
+		if err != nil {
+			t.Fatalf("launch %d did not settle: %v", i, err)
+		}
+	}
+	if indexOfRun(service.List(), run.Identity) < 0 {
+		t.Fatal("a run with an in-flight control was evicted")
+	}
+	if _, err := service.Receipt(selection, "in-flight"); err != nil {
+		t.Fatalf("receipt of the in-flight control: %v", err)
+	}
+	close(busy.release)
+	released = true
+	select {
+	case <-controlDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("released control never completed")
+	}
+}
