@@ -9,11 +9,24 @@
 
 This document fixes the machine, candidates, fixtures, measurement definitions,
 thresholds and adoption rule for the SwiftUI spike **before any SwiftUI
-measurement**. The commit that merges this document is the protocol baseline.
-After the first measurement, thresholds, fixtures and definitions do not change.
-A later change is a dated amendment appended at the end; results measured under
-the earlier text stay recorded under it, and a failed result is never re-labelled
-by an amendment.
+measurement**. The commit that merges this document is the **protocol baseline**.
+
+## Change and rerun rules
+
+- Adoption is judged only against the baseline text: its fixtures, definitions
+  and thresholds. No later text relaxes them.
+- An amendment is dated and appended at the end. It may only name an additional
+  candidate before that candidate is measured, or tighten or clarify a rule. It
+  never loosens a threshold, a fixture, a sample count or a definition.
+- A **cohort** is one resolved build: spike commit plus `Package.resolved`.
+  Every run of every cohort is recorded, including failed and aborted runs.
+- A cohort is judged by its **first complete run** of each gate. There is no
+  best-of selection and no rerun until a gate passes.
+- A run may be repeated only when the harness itself failed before producing a
+  measurement (for example the harness crashed at launch). The aborted run and
+  its cause stay recorded. A run that produced a measurement is never discarded.
+- A failed result is never re-labelled by an amendment or a later cohort. A new
+  cohort can pass on its own first complete runs; the earlier failure stays.
 
 ## Why a new spike
 
@@ -33,10 +46,9 @@ native diff view. No D0 gate is passed by the framework decision itself.
 | Build | Release configuration, ad-hoc signed, hardened runtime on, App Sandbox on |
 | Spike location | An unmerged branch `spike/desktop-swiftui`; never merged and never imported by production packages |
 
-Candidate dependency versions are resolved once, before the first measurement,
-and recorded with their source hashes in the run header (`Package.resolved`
-contents and its SHA-256). Changing a resolved version starts a new cohort; it
-does not replace an earlier one.
+Candidate dependency versions are resolved once and committed to the spike
+branch (`Package.resolved` and its SHA-256 in the run header) **before** the
+first measurement. Changing a resolved version starts a new cohort.
 
 Only one built-in display exists. The multi-monitor gate stays **unexecuted**
 unless a second display is supplied; it is never marked passed or waived.
@@ -46,26 +58,34 @@ unless a second display is supplied; it is never marked passed or waived.
 | Surface | Candidate | Notes fixed now |
 |---|---|---|
 | App shell | SwiftUI `NavigationSplitView` + toolbar, Liquid Glass on the control layer only | Terminal and diff content are opaque. Reduce Transparency and Increase Contrast must change the rendering. |
-| Terminal renderer | A: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) `TerminalView` (AppKit `NSView`, MIT) in `NSViewRepresentable`, fed by a Traceary-owned PTY reader | Its upstream README calls accessibility a known gap; the VoiceOver gate decides. Its own `LocalProcess` is not used, because the daemon owns PTYs. |
+| Terminal renderer | A: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) `TerminalView` (AppKit `NSView`, MIT licence) in `NSViewRepresentable`, fed by a spike-owned raw PTY reader | Its upstream README describes it as advanced "modulo Selection/Accessibility"; the VoiceOver gate decides. Its own `LocalProcess` is not used, because the daemon owns PTYs in the product. |
 | Diff view | B1: SwiftUI `List`/`LazyVStack` of pre-split lines; B2: AppKit `NSTextView` (TextKit 2) with per-line attributes | No web view. Syntax highlighting is not part of the spike. |
 
-If candidate A fails a correctness gate, the failure is recorded and the spike
-may continue with a further terminal candidate only through a dated amendment
-that names it **before** it is measured. Candidates are never adopted without
-evidence.
+If candidate A fails a correctness gate, the failure is recorded. The spike may
+continue with a further terminal candidate only through an amendment that names
+it **before** it is measured. Candidates are never adopted without evidence.
 
-## Fixtures (carried over unchanged)
+## Fixtures
 
-These match the recorded Electron/Wails protocol so the surfaces are comparable:
+Carried over from the recorded Electron/Wails protocol:
 
-- three terminals at 80x12, 1,000-line scrollback each
+- three terminals at 80x12, 1,000-line scrollback each, each on a **raw** PTY
+  (no `ONLCR` or other output translation), so delivered bytes are comparable
 - a 2 MiB in-flight cap per terminal
 - a load of 1 MiB/s per terminal for 60 seconds from a deterministic generator,
   with the SHA-256 of every byte sent recorded
-- 200 resize requests
+- 200 resize requests at a fixed 150 ms cadence, each with a bounded request
+  identity; the storm is never slowed
 - 100,000 generated diff input lines with an explicit 5,000-line preview
-- a decomposed Unicode paste string, fixed now because the earlier full string was
-  not recorded: `cafe` U+0301, a space, `か` U+3099 (UTF-16 length 8, UTF-8
+- each load trial is run twice: **foreground** (app active and its window key,
+  sampled every second) and **minimized/background**. App Nap and activity
+  state are recorded, not suppressed by the spike unless the product would do
+  the same
+
+New for this spike, fixed now:
+
+- a decomposed Unicode paste string, because the earlier full string was not
+  recorded: `cafe` U+0301, a space, `か` U+3099 (UTF-16 length 8, UTF-8
   13 bytes: `63 61 66 65 cc 81 20 e3 81 8b e3 82 99`). It contains the same
   U+0065 U+0301 pair that Wails composed to U+00E9
 - a TUI fixture with CJK wide characters, an emoji ZWJ sequence, combining marks,
@@ -76,49 +96,75 @@ the run header before the first measurement.
 
 ## Measurement definitions
 
+All times use `mach_absolute_time` converted with `mach_timebase_info`.
+
 **Startup.** From `posix_spawn` of the app executable by the harness to the
-first window's first committed frame: the app records `CACurrentMediaTime()` in
-the completion block of the `CATransaction` that follows the root view's first
-`onAppear`. The harness converts both to the same `mach_absolute_time` timebase.
-Five fresh-process launches; report each value and the nearest-rank p95 (at n=5
-this is the maximum). No cold-cache claim.
+first window's first commit: the app records `CACurrentMediaTime()` in the
+completion block of the `CATransaction` that follows the root view's first
+`onAppear`. This is a commit, not a displayed frame. Five fresh-process launches;
+report each value and the nearest-rank p95 (at n=5, the maximum). No cold-cache
+claim.
 
-**Native input latency.** From `NSEvent.timestamp` of a key or paste event to the
-completion of the first `CATransaction` that commits the view change caused by
-that input, same timebase. This is input-to-commit, not photon latency. Echo
-input goes through a real PTY to a fixture process and back; a sample counts only
-when the echoed bytes match the sent bytes.
+**Input injection.** Automated input is a `CGEvent` posted to the app's process
+(`CGEventPostToPid`); paste is the Command-V key event after the fixture string
+is placed on the pasteboard. The event's timestamp is the start time. Human
+input (IME) uses the received `NSEvent.timestamp`.
 
-**Interaction p95.** Native input latency samples taken while the 3 × 1 MiB/s load
-runs, plus scroll-step samples in the diff view (from the scroll event timestamp
-to the commit that shows the new rows). At least 200 samples per surface.
+**Native input latency.** From the input event's timestamp to the completion of
+the first `CATransaction` that commits the view change caused by that input.
+This is input-to-commit, not photon latency. Echo input goes through a raw PTY
+to a fixture process and back.
 
-**CPU.** Cumulative user+system CPU time from `proc_pid_rusage` for the app
-process and every process it spawns except PTY children and their descendants,
-sampled at the start and end of a 60 s idle window that begins 10 s after
-startup. Reported as percent of one logical CPU.
+**Interaction p95.** Measured per surface, each judged on its own:
 
-**RSS.** `ri_phys_footprint` from `proc_pid_rusage` for the same process set,
-sampled every second during the load run. Report the maximum sampled value; it is
-not an all-time peak, and summing processes can count shared pages twice.
+- terminal: **400** input samples, injected at a fixed 250 ms cadence across the
+  three terminals while the 3 × 1 MiB/s load runs (foreground trial)
+- diff: **400** scroll steps in the 5,000-line preview at a fixed 150 ms cadence,
+  also while the terminal load runs, from the scroll event timestamp to the
+  commit that shows the new rows
+
+A sample whose echo does not match the sent bytes, or that has no commit within
+1 s, is a **failed sample** and enters the p95 as +∞. The sample count is fixed;
+no sample is dropped.
+
+**CPU.** Cumulative user+system CPU time from `proc_pid_rusage` (Mach time units,
+converted with the timebase) for every process in the app's resource coalition,
+which includes XPC services launched for it. PTY fixture children and their
+descendants are excluded. The spike's PTY reader runs inside the app and is
+counted. The idle window is 60 s, starting 10 s after startup, with the three
+terminals attached and no output. Reported as percent of one logical CPU.
+
+**Memory.** `ri_phys_footprint` from `proc_pid_rusage` for the same process set,
+sampled every second during each load trial; report the maximum sampled sum.
+This replaces the sampled RSS the earlier protocol used and is judged against
+the same 1 GiB threshold. It is not an all-time peak.
 
 **Package size.** Regular-file bytes of the Release `.app` bundle. Reported only;
 no threshold, because the recorded Electron/Wails bundles are not equivalent
 builds.
 
-**Delivery.** For the load run: bytes received by the renderer equal bytes sent
-(SHA-256 match), and the in-flight count per terminal never exceeds 2 MiB.
+**Delivery.** For each load trial: bytes received by the renderer equal bytes
+sent (SHA-256 match), and the in-flight count per terminal never exceeds 2 MiB.
 
-## Thresholds (carried over unchanged)
+**Resize.** Each request carries its identity; the app acknowledges it from the
+main thread with the bounds it applied, and the PTY receives `TIOCSWINSZ` with
+that size. Request, applied bounds, comparison and acknowledgement come from the
+same capture. A missing, duplicate or out-of-order acknowledgement, or one later
+than 1 s after its request, is a failure.
+
+## Thresholds
+
+The first four rows are carried over unchanged from the recorded protocol. The
+last two are added here and only make the gate stricter.
 
 | Measure | Threshold |
 |---|---|
 | Startup p95 over five launches | ≤ 3 s |
-| Interaction p95 under load | ≤ 100 ms |
+| Interaction p95 under load, per surface | ≤ 100 ms |
 | Idle CPU mean over 60 s | ≤ 5% of one logical CPU |
-| Total app RSS, agents excluded | ≤ 1 GiB |
-| Delivery | 100% byte-exact, cap never exceeded |
-| Resize | 200/200 requests reach the PTY as `TIOCSWINSZ`; the fixture child observes the final size |
+| Total app memory, agents excluded | ≤ 1 GiB (`ri_phys_footprint`) |
+| Delivery, foreground and background trials | 100% byte-exact, cap never exceeded |
+| Resize, foreground and background trials | 200/200 acknowledged per the resize definition |
 
 ## Correctness gates
 
@@ -128,31 +174,40 @@ Each gate is pass, fail, or unexecuted. Unexecuted is never pass.
 |---|---|---|
 | Japanese IME commit | The PTY receives exactly the committed UTF-8 bytes once; marked text is shown inline and never sent | Human (real IME), byte log captured automatically |
 | Japanese IME cancel | Cancel sends zero bytes | Human, byte log |
-| Decomposed Unicode paste | PTY bytes equal the fixture bytes; no normalization | Automated (pasteboard + paste action) |
+| Decomposed Unicode paste | PTY bytes equal the fixture bytes; no normalization | Automated |
 | TUI/Unicode rendering | Terminal buffer cells equal the expected grid for the TUI fixture | Automated buffer comparison; human visual confirmation |
 | Clipboard copy | Copied selection equals the expected text | Automated |
 | OSC 52 | An OSC 52 write from the PTY does not change the pasteboard | Automated |
-| Resize storm | Threshold row above | Automated |
-| Large output | Delivery and interaction thresholds above | Automated |
-| Diff view | 5,000-line preview renders; interaction threshold met | Automated |
+| Resize storm | Resize threshold, both trials | Automated |
+| Large output | Delivery threshold both trials; interaction threshold | Automated |
+| Diff view | 5,000-line preview renders; diff interaction threshold met | Automated |
+| PTY source crash | Killing the PTY reader's source mid-load shows a disconnected state; the app does not crash or hang; other terminals keep delivering | Automated |
+| App crash and relaunch | After `SIGKILL` of the app, relaunch starts cleanly and shows no stale live state | Automated |
 | VoiceOver | Sidebar, toolbar, terminal focus and diff rows are reachable and announced | Human |
 | Reduce Transparency / Increase Contrast | Glass surfaces become opaque / high contrast | Human visual, settings change recorded |
 | Close/reopen and menus | Window close detaches; reopen restores; Quit leaves no app process | Human + process check |
 | Sleep/wake | After a physical sleep/wake, terminals resume output with no lost bytes | Human (authorized physical sleep) |
-| Multi-monitor | Window moves between displays and keeps rendering | Unexecuted unless a second display is supplied |
+| Multi-monitor | Window moves between displays and keeps rendering | Human; unexecuted unless a second display is supplied |
+
+Daemon crash recovery with real host agents belongs to #2471/#2464 and is not
+claimed here; the two crash gates above cover only the UI side.
 
 ## Evidence
 
 Results go to `docs/adr/evidence/desktop-d0-swiftui-<date>.json` with: run start
 UTC, spike commit SHA, `Package.resolved` SHA-256, fixture hashes, the fixed
-environment above, every raw sample, and pass/fail/unexecuted per gate. Human
-gates record who observed, when, and the captured byte log. No transcript,
-credential, prompt or terminal content beyond the synthetic fixtures is stored.
+environment above, every run (including aborted ones and their causes), every
+raw sample, foreground/background and App Nap state per trial, and pass, fail or
+unexecuted per gate. Human gates record who observed, when, and the captured
+byte log. No transcript, credential, prompt or terminal content beyond the
+synthetic fixtures is stored.
 
 ## Adoption rule
 
-SwiftUI with a named terminal and diff candidate is adopted for D1 only when
-every automated gate and every threshold passes and every human gate is pass,
-except multi-monitor, which may stay unexecuted with that state recorded. Any
-fail or other unexecuted gate means no adoption; the result is recorded as is.
-The adoption itself is a maintainer decision recorded in the ADR.
+SwiftUI with a named terminal and diff candidate is adopted for D1 only when, in
+one cohort's first complete runs, every threshold and every gate in the table
+above passes. Any fail or unexecuted gate, including multi-monitor, means no
+adoption, and the result is recorded as is. This protocol grants no exception.
+Proceeding with a gate unexecuted is a separate maintainer decision recorded,
+dated, in the ADR; it does not change the gate's state, which stays unexecuted
+in D0. The adoption itself is also a maintainer decision recorded in the ADR.
