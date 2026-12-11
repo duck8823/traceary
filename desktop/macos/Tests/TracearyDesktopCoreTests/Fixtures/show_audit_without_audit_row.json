@@ -1,0 +1,12 @@
+{
+  "event": {
+    "event_id": "event-fixture-audit-3",
+    "kind": "command_executed",
+    "client": "cli",
+    "agent": "agent-a",
+    "session_id": "session-fixture-1",
+    "workspace": "example/demo",
+    "message": "ls",
+    "created_at": "2026-04-08T14:32:00Z"
+  }
+}

@@ -37,6 +37,12 @@ release/check: ## Verify release marketplace and plugin manifests
 landing/check: ## Verify docs/landing/ stays in sync with VERSION
 	@go run ./cmd/repo-tooling docs verify-landing
 
+desktop/test: ## Build and test the macOS Desktop shell (Swift, macOS 26+)
+	@cd desktop/macos && swift build && swift test
+
+desktop/app: ## Build the ad-hoc signed macOS Desktop app into desktop/macos/build/
+	@./desktop/macos/scripts/build-app.sh
+
 release/gemini-extension: ## Package Gemini CLI extension archive to dist/
 	@./scripts/package_gemini_extension.sh
 

@@ -1,0 +1,18 @@
+{
+  "event": {
+    "event_id": "event-fixture-audit-2",
+    "kind": "command_executed",
+    "client": "cli",
+    "agent": "agent-a",
+    "session_id": "session-fixture-1",
+    "workspace": "example/demo",
+    "message": "go test ./...",
+    "created_at": "2026-04-08T14:31:00Z"
+  },
+  "command_audit": {
+    "command": "go test ./...",
+    "command_name": "go",
+    "output": "",
+    "failure_reason": "none"
+  }
+}

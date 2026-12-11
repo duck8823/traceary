@@ -1,0 +1,1 @@
+Error: failed to execute CLI command: failed to get event details: failed to get event details: event not found: event-missing
