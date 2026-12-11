@@ -51,6 +51,20 @@ func (c *RootCLI) runHookQuota(ctx context.Context, input io.Reader, hostName, d
 	}
 	ctx, cancel := context.WithTimeout(ctx, quotaHookTimeout)
 	defer cancel()
+	// Read and decode stdin before touching the store, so a slow or failing
+	// store never stalls the statusline command this hook is composed with
+	// (for example through tee). The decoder keeps at most its payload
+	// limit; whatever it leaves (an oversized payload) is discarded so the
+	// writer never blocks on a full pipe.
+	capture, decodeErr := c.quota.DecodeStatusline(ctx, host, input)
+	_, _ = io.Copy(io.Discard, input)
+	if decodeErr != nil {
+		return xerrors.Errorf("failed to capture %s quota: %w", host, decodeErr)
+	}
+	if capture.Empty() {
+		// Nothing to record (no rate limits yet): leave the store closed.
+		return nil
+	}
 	resolvedDBPath, err := resolveDBPath(dbPath)
 	if err != nil {
 		return err
@@ -59,7 +73,7 @@ func (c *RootCLI) runHookQuota(ctx context.Context, input io.Reader, hostName, d
 	if err := c.storeManagement.Initialize(ctx); err != nil {
 		return xerrors.Errorf("failed to initialize store: %w", err)
 	}
-	if _, err := c.quota.CaptureStatusline(ctx, host, input); err != nil {
+	if _, err := c.quota.SaveCapture(ctx, capture); err != nil {
 		return xerrors.Errorf("failed to capture %s quota: %w", host, err)
 	}
 	return nil
