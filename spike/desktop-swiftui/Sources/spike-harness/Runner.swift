@@ -149,6 +149,20 @@ final class Runner {
         return ProcessSetUnion.measured(start: start, end: snap, fixtureExecutable: TerminalFixture.executable)
     }
 
+    // MARK: Pane switching
+
+    /// Sends `show` with the shared control vocabulary and requires the app to
+    /// confirm it applied the switch; otherwise a harness failure.
+    func show(_ conn: AppConnection, _ pane: ControlPane, candidate: String? = nil) throws {
+        let reply = try conn.request("show", ShowRequest.arguments(pane, candidate: candidate))
+        let applied = reply.bool("ok") == true && reply.str("pane") == pane.rawValue
+            && (candidate == nil || reply.str("candidate") == candidate)
+        guard applied else {
+            throw HarnessError.harnessFailure(
+                "show \(pane.rawValue)\(candidate.map { " " + $0 } ?? "") was not applied: \(reply.str("error") ?? "pane \(reply.str("pane") ?? "nil"), candidate \(reply.str("candidate") ?? "nil")")")
+        }
+    }
+
     // MARK: Readiness handshake
 
     /// Asks the app over the control channel whether `target` is ready for
@@ -181,6 +195,11 @@ final class Runner {
         var run = Evidence.Run(name: "correlationSelfCheck", startedUTC: Self.utcNow(), status: .complete)
         run.coalition = co
         run.appPid = conn.pid
+        // Probe results are written to the header as they are taken, so a
+        // later abort (readiness, show, missing probe) keeps them.
+        var results: [CorrelationSelfCheck.Result] = [] {
+            didSet { evidence.correlationSelfCheck.results = results }
+        }
         func fail(_ reason: String) throws -> Never {
             evidence.correlationSelfCheck.passed = false
             evidence.correlationSelfCheck.failure = reason
@@ -192,16 +211,18 @@ final class Runner {
         func ready(_ target: Readiness.Target) throws -> Readiness.Report {
             do { return try awaitReady(conn, target) } catch HarnessError.harnessFailure(let reason) { try fail(reason) }
         }
+        func showChecked(_ pane: ControlPane, candidate: String? = nil) throws {
+            do { try show(conn, pane, candidate: candidate) } catch HarnessError.harnessFailure(let reason) { try fail(reason) }
+        }
         do {
             _ = try conn.waitEvent(type: "startup", timeout: 30) { $0["firstCommitMach"] != nil }
             try conn.request("restore")
-            try conn.request("show", ["pane": "terminals"])
+            try showChecked(.terminals)
             let spawn = try conn.request("spawn", ["mode": "idle"], timeout: 10)
             let raw = (spawn["rawModeVerified"] as? [NSNumber])?.map(\.boolValue) ?? []
             if raw.count != 3 || raw.contains(false) {
                 try fail("raw PTY check failed before the self-check: rawModeVerified=\(raw) errors=\(spawn["errors"] ?? "")")
             }
-            var results: [CorrelationSelfCheck.Result] = []
             for terminal in 0..<3 {
                 let focus = try conn.request("focus", ["terminal": terminal], timeout: 2)
                 guard focus.bool("ok") == true else { try fail("could not focus terminal \(terminal + 1) for the self-check") }
@@ -218,7 +239,7 @@ final class Runner {
             }
             // One tagged scroll event on the diff pane per candidate, B1 then B2.
             for candidate in CohortJudgement.diffCandidates {
-                try conn.request("show", ["pane": "diff", "candidate": candidate])
+                try showChecked(.diff, candidate: candidate)
                 let report = try ready(.diff(candidate))
                 evidence.correlationSelfCheck.readiness.append(report)
                 guard let location = report.eventLocation else { try fail("readiness for diff \(candidate) gave no event location") }
@@ -232,8 +253,7 @@ final class Runner {
                                                                    startMach: posted.startMach,
                                                                    events: conn.eventsSnapshot(type: "scrollSample")))
             }
-            try conn.request("show", ["pane": "terminals"])
-            evidence.correlationSelfCheck.results = results
+            try showChecked(.terminals)
             if let reason = CorrelationSelfCheck.failure(results) { try fail(reason) }
             evidence.correlationSelfCheck.passed = true
             run.notes = results.map { "\($0.probe): id \($0.postedId) matched in \($0.latencyMs ?? -1) ms (not a sample)" }
@@ -253,7 +273,7 @@ final class Runner {
         run.appPid = conn.pid
         do {
             let ev = try conn.waitEvent(type: "startup", timeout: 30) { $0["firstCommitMach"] != nil }
-            try conn.request("show", ["pane": "terminals"])
+            try show(conn, .terminals)
             try conn.request("spawn", ["mode": "idle"])
             let startAt = ev.u64("firstCommitMach")! + MachTime.ticks(fromNanoseconds: UInt64(TrialSchedule.idleCPUDelayAfterStartup * 1e9))
             sleepUntil(startAt)
@@ -271,7 +291,10 @@ final class Runner {
                 ? CPUAccounting.percentOfOneCPU(start: start, end: end, windowNs: MachTime.nanoseconds(fromTicks: s1 - s0)) : nil
             run.idleCPU = Evidence.IdleCPURecord(windowStartMach: s0, windowEndMach: s1, pids: set, percentOfOneCPU: pct)
         } catch let e as HarnessError {
-            if case .harnessFailure = e { throw e }
+            if case .harnessFailure(let reason) = e {
+                recordHarnessFailure(&run, reason)
+                throw e
+            }
             run.status = .aborted
             run.abortCause = "\(e)"
         } catch {

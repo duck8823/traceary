@@ -36,7 +36,7 @@ extension Runner {
 
     private func spawnAndFocus(_ conn: AppConnection, mode: String, terminal: Int = 0) throws {
         try conn.request("restore")
-        try conn.request("show", ["pane": "terminals"])
+        try show(conn, .terminals)
         try conn.request("spawn", ["mode": mode])
         try conn.request("focus", ["terminal": terminal])
         Thread.sleep(forTimeInterval: 0.5)

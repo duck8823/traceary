@@ -67,10 +67,23 @@ final class SpikeModel: ObservableObject {
                    "errors": sessions.compactMap(\.spawnError)])
 
         case "show":
-            if let p = msg["pane"] as? String { pane = Pane(rawValue: p) ?? pane }
-            if let c = msg["candidate"] as? String { diffCandidate = DiffCandidate(rawValue: c) ?? diffCandidate }
-            DiffScrollProbe.activeCandidate = pane == .diff ? diffCandidate.rawValue : nil
-            CommitProbe.afterCommit { commit, _ in reply(["ok": true, "commitMach": commit]) }
+            // Control-channel names come from SpikeCore (`ControlPane`), not
+            // from the display labels; unknown names are rejected, never
+            // acknowledged as if applied.
+            switch ShowRequest.parse(pane: msg["pane"] as? String, candidate: msg["candidate"] as? String) {
+            case .failure(let rejection):
+                reply(["ok": false, "error": rejection.description])
+            case .success(let parsed):
+                if let p = parsed.pane { pane = p == .diff ? .diff : .terminals }
+                if let c = parsed.candidate, let d = DiffCandidate(rawValue: c) { diffCandidate = d }
+                DiffScrollProbe.activeCandidate = pane == .diff ? diffCandidate.rawValue : nil
+                CommitProbe.afterCommit { [weak self] commit, _ in
+                    MainActor.assumeIsolated {
+                        reply(["ok": true, "commitMach": commit, "pane": self?.pane == .diff ? "diff" : "terminals",
+                               "candidate": self?.diffCandidate.rawValue ?? ""])
+                    }
+                }
+            }
 
         case "focus":
             let n = msg["terminal"] as? Int ?? 0

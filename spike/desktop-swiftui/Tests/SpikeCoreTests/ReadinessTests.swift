@@ -122,3 +122,33 @@ struct ReadinessTests {
         #expect(Readiness.Target.diff("B1").arguments as NSDictionary == ["target": "diff", "candidate": "B1"] as NSDictionary)
     }
 }
+
+@Suite("ShowRequest")
+struct ShowRequestTests {
+    @Test("the harness's own arguments parse to the pane and candidate it asked for", arguments: [
+        (ControlPane.terminals, nil as String?), (.diff, "B1"), (.diff, "B2"),
+    ])
+    func harnessVocabularyRoundTrip(pane: ControlPane, candidate: String?) {
+        let a = ShowRequest.arguments(pane, candidate: candidate)
+        let r = ShowRequest.parse(pane: a["pane"] as? String, candidate: a["candidate"] as? String)
+        #expect(r == .success(.init(pane: pane, candidate: candidate)))
+    }
+
+    @Test("pane and candidate match case-insensitively (the run-2 defect sent \"diff\" to an app matching \"Diff\")",
+          arguments: ["diff", "Diff", "DIFF", " diff "])
+    func caseInsensitive(pane: String) {
+        #expect(ShowRequest.parse(pane: pane, candidate: "b2") == .success(.init(pane: .diff, candidate: "B2")))
+    }
+
+    @Test("unknown names are rejected, never silently ignored")
+    func rejections() {
+        #expect(ShowRequest.parse(pane: "diffs", candidate: nil) == .failure(.unknownPane("diffs")))
+        #expect(ShowRequest.parse(pane: "diff", candidate: "B3") == .failure(.unknownCandidate("B3")))
+        #expect(ShowRequest.parse(pane: nil, candidate: nil) == .failure(.empty))
+    }
+
+    @Test("a candidate alone keeps the current pane")
+    func candidateOnly() {
+        #expect(ShowRequest.parse(pane: nil, candidate: "B1") == .success(.init(pane: nil, candidate: "B1")))
+    }
+}

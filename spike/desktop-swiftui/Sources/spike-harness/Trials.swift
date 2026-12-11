@@ -15,9 +15,7 @@ extension Runner {
         let foreground = base != "T4"
         do {
             try conn.request("restore")
-            var show: [String: Any] = ["pane": base == "T3" ? "diff" : "terminals"]
-            if let candidate { show["candidate"] = candidate }
-            try conn.request("show", show)
+            try show(conn, base == "T3" ? .diff : .terminals, candidate: candidate)
             if base == "T4" { try conn.request("minimize") }
             // Readiness before the sample stream, before the load starts and
             // outside every measurement window.
@@ -129,7 +127,7 @@ extension Runner {
         run.appPid = conn.pid
         do {
             try conn.request("restore")
-            try conn.request("show", ["pane": "terminals"])
+            try show(conn, .terminals)
             try conn.request("focus", ["terminal": 0], timeout: 2)
             let readiness = try awaitReady(conn, .terminal(0)) // before the load, outside the ping window
             let startSnap = try startSnapshot(&run, appPid: conn.pid)
