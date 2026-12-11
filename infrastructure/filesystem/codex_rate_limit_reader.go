@@ -67,6 +67,7 @@ func (r *CodexAppServerRateLimitReader) ReadWindows(ctx context.Context) ([]appl
 	cmd := exec.CommandContext(ctx, r.command, r.args...) //nolint:gosec // fixed host binary or test-injected command; no user-controlled shell
 	cmd.Stderr = nil
 	cmd.WaitDelay = time.Second
+	configureCodexAppServerProcess(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, quotaReadError(application.QuotaReadErrorSpawnFailed)
@@ -78,13 +79,7 @@ func (r *CodexAppServerRateLimitReader) ReadWindows(ctx context.Context) ([]appl
 	if err := cmd.Start(); err != nil {
 		return nil, quotaReadError(application.QuotaReadErrorSpawnFailed)
 	}
-	defer func() {
-		_ = stdin.Close()
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = cmd.Wait()
-	}()
+	defer stopCodexAppServer(cmd, stdin)
 
 	messages := make(chan codexRPCMessage)
 	go readCodexRPCMessages(ctx, stdout, messages)
@@ -97,6 +92,32 @@ func (r *CodexAppServerRateLimitReader) ReadWindows(ctx context.Context) ([]appl
 		return nil, err
 	}
 	return codexWindowReadings(result)
+}
+
+// codexAppServerShutdownGrace is how long the app-server may take to exit
+// after its stdin closes before its process group is killed.
+const codexAppServerShutdownGrace = 500 * time.Millisecond
+
+// stopCodexAppServer closes stdin so the app-server can exit on its own,
+// waits at most codexAppServerShutdownGrace, then kills the whole process
+// group: an npm-installed Codex runs a node shim whose native child would
+// otherwise survive. It returns within the grace plus cmd.WaitDelay.
+func stopCodexAppServer(cmd *exec.Cmd, stdin io.Closer) {
+	_ = stdin.Close()
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	grace := time.NewTimer(codexAppServerShutdownGrace)
+	defer grace.Stop()
+	select {
+	case <-exited:
+	case <-grace.C:
+	}
+	// Also after a clean exit: a grandchild in the group may still run.
+	_ = killCodexAppServerProcessGroup(cmd)
+	<-exited
 }
 
 func (r *CodexAppServerRateLimitReader) exchange(ctx context.Context, stdin io.Writer, messages <-chan codexRPCMessage) (json.RawMessage, error) {
