@@ -13,9 +13,9 @@ func TestRuntimeProfileViewShowsMatchedContractAndObservedVersion(t *testing.T) 
 		name, host, version string
 		want                runtimeProfileView
 	}{
-		{"claude installed version matches contract", "claude", "2.1.341 (Claude Code)", runtimeProfileView{Contract: "claude-code-hooks.v1", ContractVerifiedVersions: []string{"2.1.318 (Claude Code)"}}},
-		{"codex installed version matches contract", "codex", "codex-cli 0.175.0", runtimeProfileView{Contract: "codex-cli-hooks.v1", ContractVerifiedVersions: []string{"codex-cli 0.166.0"}}},
-		{"antigravity installed version matches contract", "antigravity", "1.5.28", runtimeProfileView{Contract: "antigravity-hooks.v1", ContractVerifiedVersions: []string{"1.5.0"}}},
+		{"claude installed version matches contract", "claude", "2.1.345 (Claude Code)", runtimeProfileView{Contract: "claude-code-hooks.v1", ContractVerifiedVersions: []string{"2.1.318 (Claude Code)", "2.1.345 (Claude Code)"}}},
+		{"codex installed version matches contract", "codex", "codex-cli 0.175.0", runtimeProfileView{Contract: "codex-cli-hooks.v1", ContractVerifiedVersions: []string{"codex-cli 0.166.0", "codex-cli 0.175.0"}}},
+		{"antigravity installed version matches contract", "antigravity", "1.5.28", runtimeProfileView{Contract: "antigravity-hooks.v1", ContractVerifiedVersions: []string{"1.5.0", "1.5.28"}}},
 		{"claude next major is unknown", "claude", "3.0.0 (Claude Code)", runtimeProfileView{Contract: domain.HostContractUnknown, ContractVerifiedVersions: []string{}}},
 		{"grok stays unknown", "grok", "1.0.62", runtimeProfileView{Contract: domain.HostContractUnknown, ContractVerifiedVersions: []string{}}},
 	}

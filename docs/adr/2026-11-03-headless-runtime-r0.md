@@ -447,8 +447,10 @@ change.
   native-format check of the resolved artifact. The fixed
   operator wrapper digests (`claude-print-wif` entry, router, verifier) remain
   integrity checks of that wrapper, not host pins.
-- Verified versions stay in `docs/runtime/evidence/` and in the contract as
-  provenance only. `traceary runtime profile list` reports `version`,
+- Verified versions stay as provenance only: full qualification runs in
+  `docs/runtime/evidence/`, and redacted live hook payloads in the contract
+  fixtures under `infrastructure/filesystem/testdata/host_contracts/` (the
+  #2543 versions were recorded this way). `traceary runtime profile list` reports `version`,
   `contract` (`unknown` when unmatched) and `contract_verified_versions`.
   `traceary doctor` reports the same contract and the observed `--version`
   line per host as `<client>-host-contract` (#2531).
@@ -458,13 +460,16 @@ change.
   release is 10 or more minors past the newest verified release. #2516 accepted
   `codex-cli 0.175.0`, nine minors past the evidenced 0.166.0, on schema
   documentation alone, so 10 is the first distance beyond that accepted gap.
-  Appending newer live evidence to the contract moves the window. Claude and
-  Antigravity have no advisory ceiling.
+  Appending newer live evidence to the contract moves the window: #2543
+  verified `codex-cli 0.175.0` from live hook payloads, so the distance now
+  counts from 0.175.0 and doctor warns from 0.185.0. Claude and Antigravity
+  have no advisory ceiling.
 - Fixtures under `infrastructure/filesystem/testdata/host_contracts/` cover the
-  evidenced and the installed version of each first-class host. Fixtures for
-  installed versions are built from the documented hook schema and still need
-  live payload confirmation (tracked in #2543). They are not native
-  qualification evidence.
+  evidenced and the installed version of each first-class host. The Claude
+  2.1.345, Codex 0.175.0 and Antigravity 1.5.28 fixtures come from redacted
+  live hook payloads captured in a throwaway directory and store (#2543), and
+  each version is appended to its contract's verified list. Fixtures are not
+  native qualification evidence.
 
 Rollback: revert the change. The evidence files and stored registry are
 unchanged, so earlier exact pins come back without migration. A host whose

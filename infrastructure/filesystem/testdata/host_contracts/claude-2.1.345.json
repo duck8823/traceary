@@ -1,7 +1,7 @@
 {
   "host": "claude",
-  "version": "2.1.341 (Claude Code)",
-  "provenance": "documented schema: https://code.claude.com/docs/en/hooks common and event fields; installed --version observed 2026-12-11; needs live payload confirmation",
+  "version": "2.1.345 (Claude Code)",
+  "provenance": "live redacted capture 2026-12-11: claude -p with a project-local .claude/settings.json command hook in a throwaway directory (--setting-sources project, --no-session-persistence, throwaway TRACEARY_DB_PATH); field names, nesting and types as observed; values redacted to placeholders; PreToolUse tool_input.session_id=\"foreign\" injected as a nested-alias guard",
   "cases": [
     {
       "boundary": "session_boundary",
@@ -10,10 +10,7 @@
         "transcript_path": "/synthetic/t.jsonl",
         "cwd": "/synthetic",
         "hook_event_name": "SessionStart",
-        "source": "startup",
-        "model": "claude-synthetic",
-        "agent_id": "a",
-        "agent_type": "Explore"
+        "source": "startup"
       },
       "session_id": "00000000-0000-4000-8000-000000000001",
       "turn_id": ""
@@ -24,10 +21,9 @@
         "session_id": "00000000-0000-4000-8000-000000000001",
         "transcript_path": "/synthetic/t.jsonl",
         "cwd": "/synthetic",
+        "prompt_id": "p",
         "hook_event_name": "SessionEnd",
-        "reason": "other",
-        "agent_id": "a",
-        "agent_type": "Explore"
+        "reason": "other"
       },
       "session_id": "00000000-0000-4000-8000-000000000001",
       "turn_id": ""
@@ -38,12 +34,10 @@
         "session_id": "00000000-0000-4000-8000-000000000001",
         "transcript_path": "/synthetic/t.jsonl",
         "cwd": "/synthetic",
-        "hook_event_name": "UserPromptSubmit",
         "prompt_id": "p",
         "permission_mode": "default",
-        "prompt": "SYNTHETIC",
-        "agent_id": "a",
-        "agent_type": "Explore"
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "SYNTHETIC"
       },
       "session_id": "00000000-0000-4000-8000-000000000001",
       "turn_id": ""
@@ -54,14 +48,22 @@
         "session_id": "00000000-0000-4000-8000-000000000001",
         "transcript_path": "/synthetic/t.jsonl",
         "cwd": "/synthetic",
+        "prompt_id": "p",
+        "permission_mode": "default",
+        "effort": {
+          "level": "high"
+        },
+        "model": "synthetic",
+        "context_window": {
+          "context_window_size": 200000
+        },
         "hook_event_name": "PreToolUse",
         "tool_name": "Read",
         "tool_input": {
+          "file_path": "/synthetic/probe.txt",
           "session_id": "foreign"
         },
-        "tool_use_id": "t",
-        "agent_id": "a",
-        "agent_type": "Explore"
+        "tool_use_id": "t"
       },
       "session_id": "00000000-0000-4000-8000-000000000001",
       "turn_id": ""
@@ -72,13 +74,32 @@
         "session_id": "00000000-0000-4000-8000-000000000001",
         "transcript_path": "/synthetic/t.jsonl",
         "cwd": "/synthetic",
+        "prompt_id": "p",
+        "permission_mode": "default",
+        "effort": {
+          "level": "high"
+        },
+        "model": "synthetic",
+        "context_window": {
+          "context_window_size": 200000
+        },
         "hook_event_name": "PostToolUse",
         "tool_name": "Read",
-        "tool_input": {},
-        "tool_response": {},
+        "tool_input": {
+          "file_path": "/synthetic/probe.txt"
+        },
+        "tool_response": {
+          "type": "text",
+          "file": {
+            "filePath": "/synthetic/probe.txt",
+            "content": "SYNTHETIC",
+            "numLines": 1,
+            "startLine": 1,
+            "totalLines": 1
+          }
+        },
         "tool_use_id": "t",
-        "agent_id": "a",
-        "agent_type": "Explore"
+        "duration_ms": 1
       },
       "session_id": "00000000-0000-4000-8000-000000000001",
       "turn_id": ""
@@ -89,14 +110,20 @@
         "session_id": "00000000-0000-4000-8000-000000000001",
         "transcript_path": "/synthetic/t.jsonl",
         "cwd": "/synthetic",
-        "hook_event_name": "Stop",
-        "stop_hook_active": false,
-        "last_assistant_message": "SYNTHETIC",
+        "prompt_id": "p",
+        "permission_mode": "default",
         "effort": {
           "level": "high"
         },
-        "agent_id": "a",
-        "agent_type": "Explore"
+        "model": "synthetic",
+        "context_window": {
+          "context_window_size": 200000
+        },
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "last_assistant_message": "SYNTHETIC",
+        "background_tasks": [],
+        "session_crons": []
       },
       "session_id": "00000000-0000-4000-8000-000000000001",
       "turn_id": ""

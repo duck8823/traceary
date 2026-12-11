@@ -13,7 +13,7 @@ func TestHostContractForSelectsByVersionLineFamilyNotEquality(t *testing.T) {
 		name, host, version, want string
 	}{
 		{"claude evidenced version", "claude", "2.1.318 (Claude Code)", "claude-code-hooks.v1"},
-		{"claude installed version", "claude", "2.1.341 (Claude Code)", "claude-code-hooks.v1"},
+		{"claude installed version", "claude", "2.1.345 (Claude Code)", "claude-code-hooks.v1"},
 		{"claude next minor stays in family", "claude", "2.2.0 (Claude Code)", "claude-code-hooks.v1"},
 		{"claude older than evidence is unknown", "claude", "2.1.317 (Claude Code)", domain.HostContractUnknown},
 		{"claude next major is unknown", "claude", "3.0.0 (Claude Code)", domain.HostContractUnknown},
@@ -130,7 +130,7 @@ func TestHostContractCapabilitiesAndProvenance(t *testing.T) {
 		})
 	}
 	verified := claude.VerifiedVersions()
-	if diff := cmp.Diff([]string{"2.1.318 (Claude Code)"}, verified); diff != "" {
+	if diff := cmp.Diff([]string{"2.1.318 (Claude Code)", "2.1.345 (Claude Code)"}, verified); diff != "" {
 		t.Fatalf("provenance (-want +got):\n%s", diff)
 	}
 	verified[0] = "mutated"
@@ -214,11 +214,12 @@ func TestHostContractEvidenceDriftIsAdvisoryNotAcceptance(t *testing.T) {
 		want                domain.HostContractDrift
 		wantOK              bool
 	}{
-		{"codex evidenced version has no drift", "codex", "codex-cli 0.166.0", domain.HostContractDrift{Ceiling: domain.CodexEvidenceMinorDriftWarn}, true},
+		{"codex earlier verified version has no drift", "codex", "codex-cli 0.166.0", domain.HostContractDrift{Ceiling: domain.CodexEvidenceMinorDriftWarn}, true},
 		{"codex patch past evidence has no minor drift", "codex", "codex-cli 0.166.9", domain.HostContractDrift{Ceiling: domain.CodexEvidenceMinorDriftWarn}, true},
-		{"codex installed version stays under ceiling", "codex", "codex-cli 0.175.0", domain.HostContractDrift{MinorsPast: 9, Ceiling: domain.CodexEvidenceMinorDriftWarn}, true},
-		{"codex at ceiling is exceeded", "codex", "codex-cli 0.176.0", domain.HostContractDrift{MinorsPast: 10, Ceiling: domain.CodexEvidenceMinorDriftWarn, Exceeded: true}, true},
-		{"codex far past ceiling is exceeded", "codex", "codex-cli 0.200.3", domain.HostContractDrift{MinorsPast: 34, Ceiling: domain.CodexEvidenceMinorDriftWarn, Exceeded: true}, true},
+		{"codex newest verified version has no drift", "codex", "codex-cli 0.175.0", domain.HostContractDrift{Ceiling: domain.CodexEvidenceMinorDriftWarn}, true},
+		{"codex next minor stays under ceiling", "codex", "codex-cli 0.176.0", domain.HostContractDrift{MinorsPast: 1, Ceiling: domain.CodexEvidenceMinorDriftWarn}, true},
+		{"codex at ceiling is exceeded", "codex", "codex-cli 0.185.0", domain.HostContractDrift{MinorsPast: 10, Ceiling: domain.CodexEvidenceMinorDriftWarn, Exceeded: true}, true},
+		{"codex far past ceiling is exceeded", "codex", "codex-cli 0.200.3", domain.HostContractDrift{MinorsPast: 25, Ceiling: domain.CodexEvidenceMinorDriftWarn, Exceeded: true}, true},
 		{"claude has no ceiling", "claude", "2.9.0 (Claude Code)", domain.HostContractDrift{MinorsPast: 8}, true},
 		{"antigravity has no ceiling", "antigravity", "1.5.28", domain.HostContractDrift{}, true},
 		{"codex unknown line has no drift", "codex", "codex-cli 0.165.0", domain.HostContractDrift{}, false},
