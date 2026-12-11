@@ -2,11 +2,24 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	domain "github.com/duck8823/traceary/domain/runtime"
 	"golang.org/x/xerrors"
 )
+
+// ErrRecoveryJournalTimeout is the stable cause kept for a run whose qualified
+// recovery record could not be written within its budget. It deliberately does
+// not wrap context.DeadlineExceeded: the deadline belonged to the exit-time
+// write, not to the later resume request that reports it, so a caller must not
+// read it as its own timeout. Over the daemon protocol it answers "rejected".
+var ErrRecoveryJournalTimeout = errors.New("recovery record write timed out; the run cannot be resumed")
+
+// recoveryStepBudget bounds each exit-time recovery step on its own: reading
+// the native binding and writing the record. A slow binding source therefore
+// never consumes the time the journal write needs.
+const recoveryStepBudget = 2 * time.Second
 
 // RecoveryBindingSource belongs to the actual owned native child adapter, not
 // hook/client observations. At explicit resume confirmation or after Wait, it returns metadata only if its exact
@@ -38,10 +51,8 @@ func (s *Runtime) persistOwnedRecovery(child OwnedChild, snapshot domain.RunSnap
 	if !ok {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	binding, err := source.RecoveryBinding(ctx)
-	if err != nil || ctx.Err() != nil {
+	binding, err := readRecoveryBinding(source)
+	if err != nil {
 		return nil
 	}
 	state := binding.Snapshot()
@@ -74,8 +85,28 @@ func (s *Runtime) persistOwnedRecovery(child OwnedChild, snapshot domain.RunSnap
 	// Failure means recovery remains unavailable. Never rewrite process history,
 	// automatically retry this write, or mark a normal exit as a native failure.
 	// The caller keeps the failure so a later Resume reports it, not "changed".
+	ctx, cancel := context.WithTimeout(context.Background(), recoveryStepBudget)
+	defer cancel()
 	if err := journal.SaveRecovery(ctx, record.Snapshot()); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			return xerrors.Errorf("persist owned recovery record: %w", ErrRecoveryJournalTimeout)
+		}
 		return xerrors.Errorf("persist owned recovery record: %w", err)
 	}
 	return nil
+}
+
+// readRecoveryBinding asks the owned child for its native binding within its
+// own budget. A late answer is treated like a missing one.
+func readRecoveryBinding(source RecoveryBindingSource) (domain.RecoveryBinding, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), recoveryStepBudget)
+	defer cancel()
+	binding, err := source.RecoveryBinding(ctx)
+	if err != nil {
+		return domain.RecoveryBinding{}, xerrors.Errorf("read owned recovery binding: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return domain.RecoveryBinding{}, xerrors.Errorf("read owned recovery binding: %w", err)
+	}
+	return binding, nil
 }
