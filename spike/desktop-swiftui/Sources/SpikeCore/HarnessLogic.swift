@@ -64,11 +64,12 @@ public enum TrialSchedule {
     /// Terminal for T1 sample i: rotating over the three terminals in order.
     public static func terminal(forSample i: Int) -> Int { i % 3 }
 
-    /// Alternating window content sizes for the resize storm. Each request has
-    /// a size that differs from the previous one so every request applies.
+    /// Terminal view sizes in points for the resize storm (each of the three
+    /// terminal views is set to this size). Each request differs from the
+    /// previous one so every request applies and changes the PTY grid.
     public static func resizeSize(index i: Int) -> (width: Double, height: Double) {
-        let widths: [Double] = [1100, 1180, 1260, 1020]
-        let heights: [Double] = [760, 720, 800, 680, 740]
+        let widths: [Double] = [600, 680, 560, 720]
+        let heights: [Double] = [150, 170, 190, 160, 180]
         return (widths[i % widths.count], heights[i % heights.count])
     }
 

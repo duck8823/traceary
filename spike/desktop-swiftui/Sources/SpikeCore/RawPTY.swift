@@ -30,7 +30,28 @@ public struct RawPTY: Sendable {
         var tio = termios()
         guard tcgetattr(slave, &tio) == 0 else { let e = errno; close(master); close(slave); throw PTYError.call("tcgetattr", e) }
         cfmakeraw(&tio)
-        guard tcsetattr(slave, TCSANOW, &tio) == 0 else { let e = errno; close(master); close(slave); throw PTYError.call("tcsetattr", e) }
+        // Under App Sandbox, tcsetattr on the slave fd fails with EPERM (observed
+        // 2026-12-11, macOS 26 / Xcode 27.2). The termios belongs to the pty pair,
+        // so retry through the master fd before giving up.
+        var via = "slave"
+        if tcsetattr(slave, TCSANOW, &tio) != 0 {
+            let slaveErr = errno
+            guard slaveErr == EPERM, tcsetattr(master, TCSANOW, &tio) == 0 else {
+                let e = slaveErr == EPERM ? errno : slaveErr
+                close(master); close(slave)
+                throw PTYError.call(slaveErr == EPERM ? "tcsetattr(slave EPERM, master)" : "tcsetattr", e)
+            }
+            via = "master after slave EPERM"
+        }
+
+        var check = termios()
+        guard tcgetattr(master, &check) == 0, check.c_oflag & tcflag_t(OPOST | ONLCR) == 0,
+              check.c_lflag & tcflag_t(ICANON | ECHO) == 0 else {
+            close(master); close(slave)
+            // Observed under App Sandbox: tcsetattr(master) returns 0 but the
+            // pair keeps OPOST/ONLCR/ICANON/ECHO.
+            throw PTYError.call("raw termios not applied (tcsetattr via \(via) returned 0)", EINVAL)
+        }
 
         var pipeFDs: [Int32] = [-1, -1]
         guard pipe(&pipeFDs) == 0 else { let e = errno; close(master); close(slave); throw PTYError.call("pipe", e) }

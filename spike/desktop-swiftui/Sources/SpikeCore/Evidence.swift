@@ -69,6 +69,7 @@ public struct Evidence: Codable, Sendable {
     }
 
     public struct StartupRecord: Codable, Sendable {
+        public init(launchMach: UInt64, rootOnAppearMach: UInt64?, firstCommitMach: UInt64?, firstCommitMediaTime: Double?, startupMs: LatencyValue) { self.launchMach = launchMach; self.rootOnAppearMach = rootOnAppearMach; self.firstCommitMach = firstCommitMach; self.firstCommitMediaTime = firstCommitMediaTime; self.startupMs = startupMs }
         public var launchMach: UInt64
         public var rootOnAppearMach: UInt64?
         public var firstCommitMach: UInt64?
@@ -77,6 +78,7 @@ public struct Evidence: Codable, Sendable {
     }
 
     public struct IdleCPURecord: Codable, Sendable {
+        public init(windowStartMach: UInt64, windowEndMach: UInt64, pids: [ProcessRecord], percentOfOneCPU: Double) { self.windowStartMach = windowStartMach; self.windowEndMach = windowEndMach; self.pids = pids; self.percentOfOneCPU = percentOfOneCPU }
         public var windowStartMach: UInt64
         public var windowEndMach: UInt64
         public var pids: [ProcessRecord]
@@ -84,6 +86,7 @@ public struct Evidence: Codable, Sendable {
     }
 
     public struct WindowStateSample: Codable, Sendable {
+        public init(offsetSeconds: Double, appActive: Bool, windowKey: Bool, miniaturized: Bool, occlusionVisible: Bool, frontmostIsApp: Bool) { self.offsetSeconds = offsetSeconds; self.appActive = appActive; self.windowKey = windowKey; self.miniaturized = miniaturized; self.occlusionVisible = occlusionVisible; self.frontmostIsApp = frontmostIsApp }
         public var offsetSeconds: Double
         public var appActive: Bool
         public var windowKey: Bool
@@ -113,6 +116,7 @@ public struct Evidence: Codable, Sendable {
     }
 
     public struct InteractionSample: Codable, Sendable {
+        public init(index: Int, terminal: Int?, scheduledOffset: Double, eventTimestamp: UInt64, commitMach: UInt64?, echoMatched: Bool?, latencyMs: LatencyValue, failure: String?) { self.index = index; self.terminal = terminal; self.scheduledOffset = scheduledOffset; self.eventTimestamp = eventTimestamp; self.commitMach = commitMach; self.echoMatched = echoMatched; self.latencyMs = latencyMs; self.failure = failure }
         public var index: Int
         public var terminal: Int?
         public var scheduledOffset: Double
@@ -124,12 +128,14 @@ public struct Evidence: Codable, Sendable {
     }
 
     public struct MemorySample: Codable, Sendable {
+        public init(offsetSeconds: Double, footprintBytes: UInt64, pids: [Int32]) { self.offsetSeconds = offsetSeconds; self.footprintBytes = footprintBytes; self.pids = pids }
         public var offsetSeconds: Double
         public var footprintBytes: UInt64
         public var pids: [Int32]
     }
 
     public struct DeliveryRecord: Codable, Sendable {
+        public init(terminal: Int, sentBytes: Int?, sentSHA256: String?, deliveredBytes: Int, deliveredSHA256: String, maxInFlight: Int, cap: Int, byteExact: Bool, capRespected: Bool) { self.terminal = terminal; self.sentBytes = sentBytes; self.sentSHA256 = sentSHA256; self.deliveredBytes = deliveredBytes; self.deliveredSHA256 = deliveredSHA256; self.maxInFlight = maxInFlight; self.cap = cap; self.byteExact = byteExact; self.capRespected = capRespected }
         public var terminal: Int
         public var sentBytes: Int?
         public var sentSHA256: String?

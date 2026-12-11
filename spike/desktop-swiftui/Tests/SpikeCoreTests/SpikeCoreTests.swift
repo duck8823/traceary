@@ -186,3 +186,54 @@ import Testing
         #expect(snap.backpressureWaits == 1)
     }
 }
+
+@Suite struct TUICompareTests {
+    func dump(from grid: Fixtures.ExpectedGrid) -> [String: Any] {
+        ["cols": grid.cols, "rows": grid.rows, "alternateScreen": grid.alternateScreen,
+         "cells": grid.cells.map { c -> [String: Any] in
+             ["row": c.row, "col": c.col, "text": c.text, "width": c.width, "fg": c.fg ?? "default", "bg": c.bg ?? "default"]
+         }]
+    }
+
+    @Test("a dump equal to the expected grid has no differences")
+    func equal() {
+        #expect(TUICompare.compare(expected: Fixtures.tuiExpected, dump: dump(from: Fixtures.tuiExpected)).isEmpty)
+    }
+
+    @Test("a split ZWJ sequence, a wrong colour and a stray cell are reported")
+    func differences() {
+        var g = Fixtures.tuiExpected
+        let zwj = g.cells.firstIndex { $0.row == 3 && $0.col == 0 }!
+        g.cells[zwj].text = "\u{1F469}"
+        let red = g.cells.firstIndex { $0.row == 4 && $0.col == 0 }!
+        g.cells[red].fg = "ansi256:1"
+        g.cells.append(Fixtures.ExpectedCell(row: 2, col: 40, text: "x", width: 1, fg: nil, bg: nil))
+        #expect(TUICompare.compare(expected: Fixtures.tuiExpected, dump: dump(from: g)).count == 3)
+    }
+
+    @Test("expected copy text and normalization")
+    func text() {
+        let t = TUICompare.normalize(TUICompare.text(of: Fixtures.tuiExpected))
+        #expect(t.split(separator: "\n", omittingEmptySubsequences: false).count == 7)
+        #expect(t.hasPrefix("┌──────────┐\n│ 日本語 │\n"))
+        #expect(TUICompare.normalize("a  \r\nb\n\n") == "a\nb")
+    }
+
+    @Test("evidence encodes failed samples as +inf and lists every protocol gate")
+    func evidence() throws {
+        var e = Evidence(runStartUTC: "2026-12-11T00:00:00Z", spikeCommit: "abc", packageResolvedSHA256: "def",
+                         fixtureHashes: ["paste.bin": sha256Hex(Fixtures.pasteBytes)],
+                         environment: .init(machine: "synthetic", cpuCores: 1, memoryBytes: 1, displays: 1, osVersion: "0", osBuild: "0", arch: "arm64", toolchain: "t"))
+        var run = Evidence.Run(name: "T1", startedUTC: "x", status: .aborted)
+        var trial = Evidence.TrialRecord(trial: "T1", foreground: true, loadStartMach: 1)
+        trial.interactionSamples = [.init(index: 0, terminal: 0, scheduledOffset: 5, eventTimestamp: 2, commitMach: nil, echoMatched: nil, latencyMs: .failed, failure: "synthetic")]
+        run.trial = trial
+        run.abortCause = "synthetic"
+        e.runs = [run]
+        e.gates = Evidence.protocolGates.map { .init(gate: $0, state: .unexecuted, detail: "") }
+        let json = String(decoding: try e.encoded(), as: UTF8.self)
+        #expect(json.contains("\"latencyMs\" : \"+inf\""))
+        #expect(json.contains("\"Multi-monitor\""))
+        #expect(Evidence.protocolGates.count == 16)
+    }
+}
