@@ -111,6 +111,9 @@ func TestDoctorCheckSurfaceCategorySuffixes(t *testing.T) {
 		{"claude-host-capabilities", "capability:hook-delivery-and-spool"},
 		{"claude-hooks", "capability:hook-delivery-and-spool"},
 		{"codex-plugin", "capability:hook-delivery-and-spool"},
+		{"claude-host-contract", "capability:hook-delivery-and-spool"},
+		{"codex-host-contract", "capability:hook-delivery-and-spool"},
+		{"antigravity-host-contract", "capability:hook-delivery-and-spool"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -134,6 +137,7 @@ func doctorCheckSurfaceCategory(name string) string {
 	case strings.HasSuffix(name, "-plugin-version"),
 		strings.HasSuffix(name, "-inspect"),
 		strings.HasSuffix(name, "-host-capabilities"),
+		strings.HasSuffix(name, "-host-contract"),
 		strings.HasSuffix(name, "-config"),
 		strings.HasSuffix(name, "-hooks"),
 		strings.HasSuffix(name, "-plugin"):

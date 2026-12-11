@@ -11,6 +11,19 @@ import (
 type doctorCheckDetails struct {
 	HostCapabilities *doctorHostCapabilitiesDetails `json:"host_capabilities,omitempty"`
 	CodexCapture     *doctorCodexCaptureDetails     `json:"codex_capture,omitempty"`
+	HostContract     *doctorHostContractDetails     `json:"host_contract,omitempty"`
+}
+
+// doctorHostContractDetails reports the observed host --version line and the
+// contract it selects. Verified versions are provenance only; the minor drift
+// fields are advisory and never change binding.
+type doctorHostContractDetails struct {
+	Host               string   `json:"host"`
+	ObservedVersion    string   `json:"observed_version"`
+	Contract           string   `json:"contract"`
+	VerifiedVersions   []string `json:"contract_verified_versions"`
+	MinorsPastEvidence int      `json:"minors_past_evidence"`
+	MinorDriftCeiling  int      `json:"minor_drift_ceiling"`
 }
 
 // doctorHostCapabilitiesDetails projects the application/hostcoverage matrix
