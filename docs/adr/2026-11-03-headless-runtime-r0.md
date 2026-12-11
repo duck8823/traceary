@@ -171,7 +171,7 @@ records that are live, uncertain or still recoverable:
 | `execution.json` launches | `exited` without publication uncertainty and not referenced by recovery records, resume attempts, control receipt groups or interruptions | `reserved`, `live`, any publication-uncertain record, any referenced record |
 | `receipts.json` control groups | run settled and every receipt `delivered`/`rejected` | any group holding a `pending`/`unknown` receipt |
 | `lifecycle.json` shutdowns | previous-epoch `draining`/`rejected` outcome | current-epoch, `pending` or `unknown` outcomes |
-| `recovery.json` records/attempts | none: they are recoverable state | all |
+| `recovery.json` recovery units (a record plus every resume attempt of its run, retired together) | record has an observed exit, its run is settled, and a `confirmed` resume consumed it; every attempt of the run is `confirmed` or `failed_before_start`; each confirmed successor run is settled; no other non-confirmed attempt names the run as its successor | a record never resumed (still resumable), any unit with a `reserved`/`started`/`unknown` attempt, a live or uncertain successor, an unexited record, a record read as another attempt's successor receipt |
 
 Retirement happens only when admission would otherwise exceed the bound, removes
 the oldest eligible records, and is committed in the SAME atomic write as the new
@@ -179,8 +179,19 @@ record. The write records a `retired` summary (cumulative count and committing
 revision) and moves the envelope to version 2; older readers refuse it as
 unsupported instead of treating partial history as complete. Summaries carry no
 removed content. The metadata export reports `retired_runs`,
-`retired_control_runs` and `retired_shutdowns`. If nothing is eligible the new
-record is rejected with the limit error; nothing live or recoverable is evicted.
+`retired_control_runs`, `retired_shutdowns`, `retired_recovery_records` and
+`retired_resume_attempts`. If nothing is eligible the new record is rejected with
+the limit error; nothing live or recoverable is evicted.
+
+`recovery.json` records two summaries, `retired_records` and `retired_attempts`,
+because a recovery unit is retired whole: an attempt alone keeps its run from
+being resumed twice and its request ID from being replayed, and a record alone
+would leave attempts dangling. A run whose record was never resumed stays
+resumable and is never retired, so independent conversations still count toward
+the 1,024 bound and are refused visibly at it. A duplicate of a retired attempt's
+request finds no record and is answered as changed without starting anything.
+When an owned run's recovery record cannot be persisted, a later resume of that
+run reports the journal failure (for example `limit`) instead of `changed`.
 
 The unsettled bound (1,024) is the admission limit for launches. The total of
 4,096 covers it plus settled records still referenced by the separately bounded

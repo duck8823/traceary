@@ -152,13 +152,19 @@ registry/receipt/run/ユーザーdraftを黙って消去しない。
 | `execution.json` launch | publication不確定のない`exited`で、recovery record・resume attempt・control receipt group・interruptionから参照されていない | `reserved`、`live`、publication不確定、参照されているrecord |
 | `receipts.json` control group | runが決着済みで全receiptが`delivered`/`rejected` | `pending`/`unknown` receiptを含むgroup |
 | `lifecycle.json` shutdown | 前epochの`draining`/`rejected` | 現epoch、`pending`、`unknown` |
-| `recovery.json` record/attempt | なし（復旧可能な状態） | すべて |
+| `recovery.json` recovery unit（recordとそのrunの全resume attemptを一体で退役） | recordの終了を観測済みでrunが決着済み、かつ`confirmed` resumeで消費済み。runの全attemptが`confirmed`か`failed_before_start`。confirmed後継runが決着済み。他のconfirmedでないattemptがそのrunを後継としていない | 一度もresumeしていないrecord（復旧可能）、`reserved`/`started`/`unknown` attemptを含むunit、liveまたは不確定な後継、終了未観測のrecord、他attemptの後継receiptとして読まれるrecord |
 
 退役はadmissionが上限を超える場合に限り、最も古い対象recordを除き、新recordと**同一の**atomic writeでcommitする。
 そのwriteは`retired` summary（累積件数とcommit revision）を記録し、envelopeをversion 2へ進める。
 旧readerはunsupportedとして拒否し、欠けた履歴を完全とみなさない。
-summaryは除いた内容を含まない。metadata exportは`retired_runs`、`retired_control_runs`、`retired_shutdowns`を報告する。
+summaryは除いた内容を含まない。metadata exportは`retired_runs`、`retired_control_runs`、`retired_shutdowns`、`retired_recovery_records`、`retired_resume_attempts`を報告する。
 対象がなければ新recordを上限errorで拒否し、liveまたは復旧可能なrecordをevictしない。
+
+`recovery.json`はrecovery unitを一体で退役するため、`retired_records`と`retired_attempts`の二つのsummaryを記録する。
+attemptだけを除くとrunの二重resumeやrequest IDの再実行を許し、recordだけを除くとattemptが参照先を失うためである。
+一度もresumeしていないrecordは復旧可能なので退役しない。独立した会話は1,024の上限に数えられ、上限では明示的に拒否される。
+退役済みattemptのrequestの重複はrecordが見つからずchangedとして回答し、何も起動しない。
+所有runの復旧recordを永続化できなかった場合、そのrunの後続resumeは`changed`ではなくjournalの失敗（例: `limit`）を報告する。
 
 未決着上限1,024がlaunchのadmission上限である。
 総数4,096は、それに加えて別々に有界なrecovery record・resume attempt・control group（各1,024）から参照される決着済みrecordを覆う。

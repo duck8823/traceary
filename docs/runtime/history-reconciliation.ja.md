@@ -112,9 +112,11 @@ export version1 は復元用 backup ではなく、有界な監査要約です�
 終了記録があっても pending/unknown receipt と interrupted-run の記録による不確定性は残ります。
 lifecycle/endpoint の revision、中断記録の件数、保持する shutdown/update/autostart/endpoint の範囲を明示しますが、update の内容や socket identity は export しません。
 
-対応する recovery metadata は、export に `recovery_revision`、`recovery_records`、`resume_attempts` だけを追加します。
+対応する recovery metadata は、export に `recovery_revision`、`recovery_records`、`resume_attempts`、`retired_recovery_records`、`retired_resume_attempts` だけを追加します。
 native ID、履歴 path、model/provider、PID は export しません。
 recovery record と attempt は各 1024 件、envelope は共有 root budget 内の 16 MiB を上限とします。
+上限では、最も古い決着済み recovery unit（confirmed resume で消費され後継 run が決着した record と、その確定済み attempt）を記録付きの遷移で退役します。
+復旧可能または不確定な unit は退役せず、対象がなければ新しい記録を上限 error で拒否します。
 閉じた codec は元と後継の execution 記録との整合性を検証します。
 この監査機能は native resume を有効にせず、host の対応を認定しません。
 Forget は記録の放棄であり、process の終了や resume の許可を証明しません。
