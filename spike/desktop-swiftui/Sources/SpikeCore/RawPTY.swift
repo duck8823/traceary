@@ -45,11 +45,11 @@ public struct RawPTY: Sendable {
         }
 
         var check = termios()
-        guard tcgetattr(master, &check) == 0, check.c_oflag & tcflag_t(OPOST | ONLCR) == 0,
+        // cfmakeraw clears OPOST but leaves ONLCR set on Darwin; with OPOST off
+        // no output translation (ONLCR included) happens, so OPOST is the check.
+        guard tcgetattr(master, &check) == 0, check.c_oflag & tcflag_t(OPOST) == 0,
               check.c_lflag & tcflag_t(ICANON | ECHO) == 0 else {
             close(master); close(slave)
-            // Observed under App Sandbox: tcsetattr(master) returns 0 but the
-            // pair keeps OPOST/ONLCR/ICANON/ECHO.
             throw PTYError.call("raw termios not applied (tcsetattr via \(via) returned 0)", EINVAL)
         }
 
