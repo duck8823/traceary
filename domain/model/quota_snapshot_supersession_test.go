@@ -135,6 +135,33 @@ func TestQuotaSnapshot_SupersessionOf(t *testing.T) {
 			},
 			want: model.QuotaSupersessionReplace,
 		},
+		{
+			name:   "a disabled bucket with no usage or reset replaces an open window",
+			stored: stored(nil),
+			incoming: func(in *model.QuotaSnapshotInput) {
+				incoming(time.Second, types.None[float64](), types.None[time.Time]())(in)
+				in.Disabled = true
+			},
+			want: model.QuotaSupersessionReplace,
+		},
+		{
+			name:   "a disabled bucket with a reset but no usage replaces an open window",
+			stored: stored(nil),
+			incoming: func(in *model.QuotaSnapshotInput) {
+				incoming(time.Second, types.None[float64](), types.Some(reset))(in)
+				in.Disabled = true
+			},
+			want: model.QuotaSupersessionReplace,
+		},
+		{
+			name:   "an older disabled capture still never replaces a newer one",
+			stored: stored(nil),
+			incoming: func(in *model.QuotaSnapshotInput) {
+				incoming(-time.Second, types.None[float64](), types.None[time.Time]())(in)
+				in.Disabled = true
+			},
+			want: model.QuotaSupersessionKeepNewerCapture,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

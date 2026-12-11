@@ -168,6 +168,7 @@ func (s QuotaSupersession) Replaces() bool { return s == QuotaSupersessionReplac
 // capture time. The rule therefore never relies on capture time alone:
 //
 //   - a capture older than the stored one never replaces it;
+//   - otherwise a change of the disabled flag always replaces it;
 //   - while the stored window is still open at s's capture time, a snapshot
 //     whose window had already ended, or whose reset is unknown, is stale;
 //   - within the same window (resets within QuotaSameWindowTolerance), the
@@ -188,6 +189,12 @@ func (s QuotaSnapshot) SupersessionOf(stored QuotaSnapshot) QuotaSupersession {
 	}
 	if s.capturedAt.Before(stored.capturedAt) {
 		return QuotaSupersessionKeepNewerCapture
+	}
+	if s.disabled != stored.disabled {
+		// A host turning a bucket off (or back on) may report no usage or
+		// reset at all; the flag change itself is news, so it is written
+		// whatever the window says.
+		return QuotaSupersessionReplace
 	}
 	if storedReset, ok := stored.resetsAt.Value(); ok && storedReset.After(s.capturedAt) {
 		reset, known := s.resetsAt.Value()
