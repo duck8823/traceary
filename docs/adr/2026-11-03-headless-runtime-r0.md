@@ -447,8 +447,10 @@ change.
   native-format check of the resolved artifact. The fixed
   operator wrapper digests (`claude-print-wif` entry, router, verifier) remain
   integrity checks of that wrapper, not host pins.
-- Verified versions stay in `docs/runtime/evidence/` and in the contract as
-  provenance only. `traceary runtime profile list` reports `version`,
+- Verified versions stay as provenance only: full qualification runs in
+  `docs/runtime/evidence/`, and redacted live hook payloads in the contract
+  fixtures under `infrastructure/filesystem/testdata/host_contracts/` (the
+  #2543 versions were recorded this way). `traceary runtime profile list` reports `version`,
   `contract` (`unknown` when unmatched) and `contract_verified_versions`.
   `traceary doctor` reports the same contract and the observed `--version`
   line per host as `<client>-host-contract` (#2531).
