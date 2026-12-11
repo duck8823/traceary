@@ -43,28 +43,31 @@ type MetadataExport struct {
 	InterruptedRuns   int    `json:"interrupted_runs"`
 	RetainedShutdowns int    `json:"retained_shutdowns"`
 	// RetiredRuns/RetiredShutdowns/RetiredControlRuns/RetiredRecoveryRecords/
-	// RetiredResumeAttempts count settled records removed by explicit recorded
+	// RetiredResumeAttempts count records removed by explicit recorded
 	// retention transitions; the content itself is gone.
-	RetiredRuns              uint64                   `json:"retired_runs"`
-	RetiredShutdowns         uint64                   `json:"retired_shutdowns"`
-	RetiredControlRuns       uint64                   `json:"retired_control_runs"`
-	RetiredRecoveryRecords   uint64                   `json:"retired_recovery_records"`
-	RetiredResumeAttempts    uint64                   `json:"retired_resume_attempts"`
-	RetainedUpdateDeferral   bool                     `json:"retained_update_deferral"`
-	RetainedAutoStartOptIn   bool                     `json:"retained_autostart_opt_in"`
-	RetainedEndpointEvidence bool                     `json:"retained_endpoint_evidence"`
-	Version                  int                      `json:"version"`
-	Authority                string                   `json:"authority"`
-	RootWitness              string                   `json:"root_witness"`
-	Digest                   string                   `json:"digest"`
-	RegistryRevision         string                   `json:"registry_revision"`
-	ExecutionRevision        string                   `json:"execution_revision"`
-	ReceiptRevision          string                   `json:"receipt_revision"`
-	Profiles                 []MetadataProfileSummary `json:"profiles"`
-	Runs                     []MetadataRunSummary     `json:"runs"`
-	TotalReceipts            int                      `json:"total_receipts"`
-	UncertainRuns            int                      `json:"uncertain_runs"`
-	UncertainReceipts        int                      `json:"uncertain_receipts"`
+	RetiredRuns            uint64 `json:"retired_runs"`
+	RetiredShutdowns       uint64 `json:"retired_shutdowns"`
+	RetiredControlRuns     uint64 `json:"retired_control_runs"`
+	RetiredRecoveryRecords uint64 `json:"retired_recovery_records"`
+	RetiredResumeAttempts  uint64 `json:"retired_resume_attempts"`
+	// RetiredDormantRecoveryRecords is the subset of retired recovery records
+	// that were never resumed and so became non-resumable.
+	RetiredDormantRecoveryRecords uint64                   `json:"retired_dormant_recovery_records"`
+	RetainedUpdateDeferral        bool                     `json:"retained_update_deferral"`
+	RetainedAutoStartOptIn        bool                     `json:"retained_autostart_opt_in"`
+	RetainedEndpointEvidence      bool                     `json:"retained_endpoint_evidence"`
+	Version                       int                      `json:"version"`
+	Authority                     string                   `json:"authority"`
+	RootWitness                   string                   `json:"root_witness"`
+	Digest                        string                   `json:"digest"`
+	RegistryRevision              string                   `json:"registry_revision"`
+	ExecutionRevision             string                   `json:"execution_revision"`
+	ReceiptRevision               string                   `json:"receipt_revision"`
+	Profiles                      []MetadataProfileSummary `json:"profiles"`
+	Runs                          []MetadataRunSummary     `json:"runs"`
+	TotalReceipts                 int                      `json:"total_receipts"`
+	UncertainRuns                 int                      `json:"uncertain_runs"`
+	UncertainReceipts             int                      `json:"uncertain_receipts"`
 }
 
 // MetadataForgetPreview describes exact historical scope and unavoidable loss.

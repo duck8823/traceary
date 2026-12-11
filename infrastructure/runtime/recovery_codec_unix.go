@@ -21,11 +21,14 @@ type recoveryEnvelope struct {
 	Revision *uint64               `json:"revision"`
 	Records  []recoveryRecord      `json:"records"`
 	Attempts []resumeAttemptRecord `json:"attempts"`
-	// RetiredRecords/RetiredAttempts are the mandatory version-2 summaries of
-	// settled recovery units removed by an explicit retention transition; both
-	// are absent from version 1 and present together in version 2.
+	// RetiredRecords is the mandatory version-2 summary of recovery units
+	// removed by an explicit retention transition; it is absent from version 1.
+	// RetiredAttempts (attempts removed with them) and RetiredDormant (the
+	// subset of retired records that were still resumable) appear only in
+	// version 2, once such an entry was retired.
 	RetiredRecords  *retentionRecord `json:"retired_records,omitempty"`
 	RetiredAttempts *retentionRecord `json:"retired_attempts,omitempty"`
+	RetiredDormant  *retentionRecord `json:"retired_dormant,omitempty"`
 }
 
 type recoveryBindingRecord struct {
@@ -192,7 +195,15 @@ func validateRecovery(doc recoveryEnvelope, execution executionEnvelope) error {
 	if doc.Revision == nil || doc.Records == nil || doc.Attempts == nil {
 		return domain.ErrInvalid
 	}
-	if !validRetention(doc.Version, doc.RetiredRecords, *doc.Revision) || !validRetention(doc.Version, doc.RetiredAttempts, *doc.Revision) {
+	if !validRetention(doc.Version, doc.RetiredRecords, *doc.Revision) {
+		return domain.ErrInvalid
+	}
+	for _, r := range []*retentionRecord{doc.RetiredAttempts, doc.RetiredDormant} {
+		if r != nil && !validRetention(doc.Version, r, *doc.Revision) {
+			return domain.ErrInvalid
+		}
+	}
+	if doc.RetiredDormant != nil && doc.RetiredDormant.Retired > doc.RetiredRecords.Retired {
 		return domain.ErrInvalid
 	}
 	if len(doc.Records) > domain.MaxLaunchRequests || len(doc.Attempts) > domain.MaxLaunchRequests {
