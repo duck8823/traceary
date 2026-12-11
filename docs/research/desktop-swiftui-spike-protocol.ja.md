@@ -66,8 +66,14 @@ display は内蔵の 1 枚だけである。2 枚目の display が用意され�
 - 決定的 generator から terminal ごとに 1 MiB/s を 60 秒。送信した全 byte の SHA-256 を記録する
 - resize 要求 200 回を固定の 150 ms 間隔で送り、各要求に有界の識別子を付ける。storm を遅くしない
 - diff 入力 100,000 行と、明示的な 5,000 行 preview
-- 負荷試験はそれぞれ 2 回行う。**前面**（app が active で window が key。毎秒標本化）と**最小化/背面**である。
-  App Nap と activity の状態は記録する。製品が同じことをしない限り、spike で抑止しない
+- 負荷試験は 4 回、この順で行う。各回とも 3 × 1 MiB/s の負荷を 60 秒かける。どの計測窓も、負荷開始の 5 秒後に始まり、
+  負荷終了の 5 秒前までに終わる:
+  - **T1 前面・terminal 入力**: terminal の操作標本
+  - **T2 前面・resize**: resize storm
+  - **T3 前面・diff scroll**: diff view の操作標本
+  - **T4 背面・resize**: window を最小化して resize storm
+  前面とは、app が active で window が key であることで、毎秒標本化する。App Nap と activity の状態は記録する。
+  製品が同じことをしない限り、spike で抑止しない
 
 この spike で新たに固定するもの:
 
@@ -82,13 +88,19 @@ fixture の入力はすべて spike branch 上の script で生成し、最初�
 
 時刻はすべて `mach_absolute_time` を `mach_timebase_info` で変換して使う。
 
-**起動。** harness による app 実行ファイルの `posix_spawn` から、最初の window の最初の commit まで。
+**起動方法。** harness は LaunchServices（`NSWorkspace.openApplication`、毎回新しい instance）で app を起動し、
+app が独自の resource coalition を持つようにする。run header に harness と app の coalition ID を記録し、
+両者が等しければその run は harness の失敗とする。
+
+**起動。** harness が起動呼び出しの直前に取得した `mach_absolute_time` から、最初の window の最初の commit まで。
 app は root view の最初の `onAppear` に続く `CATransaction` の completion block で `CACurrentMediaTime()` を記録する。
 これは commit であり、表示された frame ではない。新規 process で 5 回起動し、各値と nearest-rank p95
 （n=5 では最大値）を報告する。cold cache の主張はしない。
 
-**入力の注入。** 自動入力は app の process に送る `CGEvent`（`CGEventPostToPid`）とする。paste は fixture 文字列を
-pasteboard に置いた後の Command-V の key event とする。event の timestamp を開始時刻とする。
+**入力の注入。** 自動入力は app の process に送る `CGEvent`（`CGEventPostToPid`）とする。harness は送信直前の
+`mach_absolute_time` を event の timestamp に設定し、それを開始時刻とする。paste は fixture 文字列を pasteboard に置いた後の
+Command-V の key event、diff の scroll は scroll wheel の `CGEvent` とする。spike は terminal N に focus を移す試験専用の
+command を持ち、harness は focus の変化が commit されるのを待ってから送信する。focus の切替は計時しない。
 人の入力（IME）は受信した `NSEvent.timestamp` を使う。
 
 **ネイティブ入力遅延。** 入力 event の timestamp から、その入力による view の変化を commit する最初の
@@ -97,8 +109,8 @@ fixture process から戻る。
 
 **操作 p95。** 面ごとに計測し、それぞれ単独で判定する。
 
-- terminal: 3 × 1 MiB/s の負荷中（前面の試験）に、3 つの terminal へ固定 250 ms 間隔で **400** 標本を注入する
-- diff: 同じく terminal 負荷中に、5,000 行 preview で固定 150 ms 間隔の scroll を **400** 段行う。
+- terminal（T1）: 全体で 125 ms ごとに 1 標本、3 つの terminal を順に巡回して **400** 標本。負荷の 5 秒目から 55 秒目まで
+- diff（T3）: 5,000 行 preview で 125 ms ごとに 1 段、**400** 段の scroll。負荷の 5 秒目から 55 秒目まで。
   scroll event の timestamp から新しい行を表示する commit まで
 
 echo が送信 byte と一致しない標本、または 1 秒以内に commit がない標本は**失敗標本**とし、p95 に +∞ として入れる。
@@ -109,16 +121,16 @@ echo が送信 byte と一致しない標本、または 1 秒以内に commit �
 spike の PTY reader は app 内で動き、計上する。idle window は起動 10 秒後からの 60 秒で、3 つの terminal を接続し出力なしとする。
 論理 CPU 1 個に対する百分率で報告する。
 
-**メモリ。** 同じ process 集合の `proc_pid_rusage` の `ri_phys_footprint` を各負荷試験中に毎秒取得し、合計の最大を報告する。
+**メモリ。** 同じ process 集合の `proc_pid_rusage` の `ri_phys_footprint` をT1–T4 の間毎秒取得し、合計の最大を報告する。
 以前の手順の sampled RSS に代わる指標であり、同じ 1 GiB の閾値で判定する。全期間の peak ではない。
 
 **Package size。** Release の `.app` bundle の通常ファイルの byte 数。報告のみで閾値は置かない。
 記録済みの Electron / Wails の bundle は同等の build ではないためである。
 
-**配送。** 各負荷試験で、renderer が受け取った byte が送信 byte と一致し（SHA-256 一致）、terminal ごとの
+**配送。** T1–T4 のそれぞれで、renderer が受け取った byte が送信 byte と一致し（SHA-256 一致）、terminal ごとの
 in-flight 量が 2 MiB を一度も超えないこと。
 
-**Resize。** 各要求は識別子を持つ。app は main thread から、適用した bounds とともに要求を acknowledge し、PTY は
+**Resize。** T2 と T4 で、150 ms 間隔の 200 要求を負荷開始の 5 秒後に始め、35 秒目までに終える。各要求は識別子を持つ。app は main thread から、適用した bounds とともに要求を acknowledge し、PTY は
 そのサイズの `TIOCSWINSZ` を受け取る。要求、適用 bounds、比較、acknowledge は同じ capture から得る。
 acknowledge の欠落・重複・順序逆転、または要求から 1 秒より後の acknowledge は失敗とする。
 
@@ -132,8 +144,8 @@ acknowledge の欠落・重複・順序逆転、または要求から 1 秒よ�
 | 負荷中の操作 p95（面ごと） | ≤ 100 ms |
 | 60 秒の idle CPU 平均 | 論理 CPU 1 個の ≤ 5% |
 | agent を除く app の合計メモリ | ≤ 1 GiB（`ri_phys_footprint`） |
-| 配送（前面・背面の両試験） | 100% byte 一致、上限超過なし |
-| Resize（前面・背面の両試験） | resize の定義どおり 200/200 が acknowledge される |
+| 配送（T1–T4） | 100% byte 一致、上限超過なし |
+| Resize（T2 と T4） | resize の定義どおり 200/200 が acknowledge される |
 
 ## Correctness gate
 
@@ -147,9 +159,9 @@ acknowledge の欠落・重複・順序逆転、または要求から 1 秒よ�
 | TUI/Unicode の描画 | TUI fixture について terminal buffer の cell が期待 grid と一致 | 自動の buffer 比較。人の目視で確認 |
 | Clipboard へのコピー | コピーした選択範囲が期待文字列と一致 | 自動 |
 | OSC 52 | PTY からの OSC 52 書き込みで pasteboard が変わらない | 自動 |
-| Resize storm | resize の閾値（両試験） | 自動 |
-| 大量出力 | 配送の閾値（両試験）と操作の閾値 | 自動 |
-| Diff view | 5,000 行 preview を描画し、diff の操作閾値を満たす | 自動 |
+| Resize storm | resize の閾値（T2 と T4） | 自動 |
+| 大量出力 | 配送の閾値（T1–T4）と terminal の操作閾値（T1） | 自動 |
+| Diff view | 5,000 行 preview を描画し、diff の操作閾値を満たす（T3） | 自動 |
 | PTY source の crash | 負荷中に PTY reader の source を kill すると切断状態を表示し、app は crash も hang もせず、他の terminal は配送を続ける | 自動 |
 | App の crash と再起動 | app を `SIGKILL` した後、再起動が正常に始まり、古い live 状態を表示しない | 自動 |
 | VoiceOver | sidebar、toolbar、terminal の focus、diff の行に到達でき、読み上げられる | 人 |
@@ -165,7 +177,7 @@ acknowledge の欠落・重複・順序逆転、または要求から 1 秒よ�
 
 結果は `docs/adr/evidence/desktop-d0-swiftui-<date>.json` に記録する。内容は run 開始 UTC、spike の commit SHA、
 `Package.resolved` の SHA-256、fixture の hash、上記の固定環境、全 run（中断した run とその原因を含む）、全ての生標本、
-試験ごとの前面/背面と App Nap の状態、gate ごとの合格・失敗・未実施である。人が行う gate は、観測者、日時、
+coalition ID、試験ごとの前面/背面と App Nap の状態、gate ごとの合格・失敗・未実施である。人が行う gate は、観測者、日時、
 取得した byte log を記録する。合成 fixture 以外の transcript、credential、prompt、terminal 内容は保存しない。
 
 ## 採用規則

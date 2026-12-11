@@ -77,10 +77,16 @@ Carried over from the recorded Electron/Wails protocol:
 - 200 resize requests at a fixed 150 ms cadence, each with a bounded request
   identity; the storm is never slowed
 - 100,000 generated diff input lines with an explicit 5,000-line preview
-- each load trial is run twice: **foreground** (app active and its window key,
-  sampled every second) and **minimized/background**. App Nap and activity
-  state are recorded, not suppressed by the spike unless the product would do
-  the same
+- four load trials, each 60 s of the full 3 × 1 MiB/s load, run in this order;
+  every measurement window starts 5 s after the load starts and ends no later
+  than 5 s before it ends:
+  - **T1 foreground terminal input**: interaction samples for the terminal
+  - **T2 foreground resize**: the resize storm
+  - **T3 foreground diff scroll**: interaction samples for the diff view
+  - **T4 background resize**: the window minimized, the resize storm
+  Foreground means the app is active and its window is key, sampled every
+  second. App Nap and activity state are recorded, not suppressed by the spike
+  unless the product would do the same
 
 New for this spike, fixed now:
 
@@ -98,7 +104,13 @@ the run header before the first measurement.
 
 All times use `mach_absolute_time` converted with `mach_timebase_info`.
 
-**Startup.** From `posix_spawn` of the app executable by the harness to the
+**Launch.** The harness launches the app through LaunchServices
+(`NSWorkspace.openApplication`, a new instance each time) so the app gets its
+own resource coalition. The run header records the coalition IDs of the harness
+and the app; if they are equal, the run is a harness failure.
+
+**Startup.** From the harness's `mach_absolute_time` immediately before the
+launch call to the
 first window's first commit: the app records `CACurrentMediaTime()` in the
 completion block of the `CATransaction` that follows the root view's first
 `onAppear`. This is a commit, not a displayed frame. Five fresh-process launches;
@@ -106,9 +118,13 @@ report each value and the nearest-rank p95 (at n=5, the maximum). No cold-cache
 claim.
 
 **Input injection.** Automated input is a `CGEvent` posted to the app's process
-(`CGEventPostToPid`); paste is the Command-V key event after the fixture string
-is placed on the pasteboard. The event's timestamp is the start time. Human
-input (IME) uses the received `NSEvent.timestamp`.
+(`CGEventPostToPid`); the harness sets the event timestamp to its
+`mach_absolute_time` immediately before posting, and that is the start time.
+Paste is the Command-V key event after the fixture string is placed on the
+pasteboard; diff scrolling is a scroll-wheel `CGEvent`. The spike exposes a
+test-only command to focus terminal N; the harness waits for the focus change to
+commit before posting and does not time it. Human input (IME) uses the received
+`NSEvent.timestamp`.
 
 **Native input latency.** From the input event's timestamp to the completion of
 the first `CATransaction` that commits the view change caused by that input.
@@ -117,11 +133,11 @@ to a fixture process and back.
 
 **Interaction p95.** Measured per surface, each judged on its own:
 
-- terminal: **400** input samples, injected at a fixed 250 ms cadence across the
-  three terminals while the 3 × 1 MiB/s load runs (foreground trial)
-- diff: **400** scroll steps in the 5,000-line preview at a fixed 150 ms cadence,
-  also while the terminal load runs, from the scroll event timestamp to the
-  commit that shows the new rows
+- terminal (T1): **400** input samples, one every 125 ms overall, rotating over
+  the three terminals in order, from 5 s to 55 s of the load
+- diff (T3): **400** scroll steps in the 5,000-line preview, one every 125 ms,
+  from 5 s to 55 s of the load, from the scroll event timestamp to the commit
+  that shows the new rows
 
 A sample whose echo does not match the sent bytes, or that has no commit within
 1 s, is a **failed sample** and enters the p95 as +∞. The sample count is fixed;
@@ -135,7 +151,7 @@ counted. The idle window is 60 s, starting 10 s after startup, with the three
 terminals attached and no output. Reported as percent of one logical CPU.
 
 **Memory.** `ri_phys_footprint` from `proc_pid_rusage` for the same process set,
-sampled every second during each load trial; report the maximum sampled sum.
+sampled every second during T1–T4; report the maximum sampled sum.
 This replaces the sampled RSS the earlier protocol used and is judged against
 the same 1 GiB threshold. It is not an all-time peak.
 
@@ -143,10 +159,11 @@ the same 1 GiB threshold. It is not an all-time peak.
 no threshold, because the recorded Electron/Wails bundles are not equivalent
 builds.
 
-**Delivery.** For each load trial: bytes received by the renderer equal bytes
+**Delivery.** For each of T1–T4: bytes received by the renderer equal bytes
 sent (SHA-256 match), and the in-flight count per terminal never exceeds 2 MiB.
 
-**Resize.** Each request carries its identity; the app acknowledges it from the
+**Resize.** In T2 and T4, 200 requests at 150 ms start 5 s after the load
+starts and end by 35 s. Each request carries its identity; the app acknowledges it from the
 main thread with the bounds it applied, and the PTY receives `TIOCSWINSZ` with
 that size. Request, applied bounds, comparison and acknowledgement come from the
 same capture. A missing, duplicate or out-of-order acknowledgement, or one later
@@ -163,8 +180,8 @@ last two are added here and only make the gate stricter.
 | Interaction p95 under load, per surface | ≤ 100 ms |
 | Idle CPU mean over 60 s | ≤ 5% of one logical CPU |
 | Total app memory, agents excluded | ≤ 1 GiB (`ri_phys_footprint`) |
-| Delivery, foreground and background trials | 100% byte-exact, cap never exceeded |
-| Resize, foreground and background trials | 200/200 acknowledged per the resize definition |
+| Delivery, T1–T4 | 100% byte-exact, cap never exceeded |
+| Resize, T2 and T4 | 200/200 acknowledged per the resize definition |
 
 ## Correctness gates
 
@@ -178,9 +195,9 @@ Each gate is pass, fail, or unexecuted. Unexecuted is never pass.
 | TUI/Unicode rendering | Terminal buffer cells equal the expected grid for the TUI fixture | Automated buffer comparison; human visual confirmation |
 | Clipboard copy | Copied selection equals the expected text | Automated |
 | OSC 52 | An OSC 52 write from the PTY does not change the pasteboard | Automated |
-| Resize storm | Resize threshold, both trials | Automated |
-| Large output | Delivery threshold both trials; interaction threshold | Automated |
-| Diff view | 5,000-line preview renders; diff interaction threshold met | Automated |
+| Resize storm | Resize threshold, T2 and T4 | Automated |
+| Large output | Delivery threshold T1–T4; terminal interaction threshold (T1) | Automated |
+| Diff view | 5,000-line preview renders; diff interaction threshold met (T3) | Automated |
 | PTY source crash | Killing the PTY reader's source mid-load shows a disconnected state; the app does not crash or hang; other terminals keep delivering | Automated |
 | App crash and relaunch | After `SIGKILL` of the app, relaunch starts cleanly and shows no stale live state | Automated |
 | VoiceOver | Sidebar, toolbar, terminal focus and diff rows are reachable and announced | Human |
@@ -197,7 +214,7 @@ claimed here; the two crash gates above cover only the UI side.
 Results go to `docs/adr/evidence/desktop-d0-swiftui-<date>.json` with: run start
 UTC, spike commit SHA, `Package.resolved` SHA-256, fixture hashes, the fixed
 environment above, every run (including aborted ones and their causes), every
-raw sample, foreground/background and App Nap state per trial, and pass, fail or
+raw sample, coalition IDs, foreground/background and App Nap state per trial, and pass, fail or
 unexecuted per gate. Human gates record who observed, when, and the captured
 byte log. No transcript, credential, prompt or terminal content beyond the
 synthetic fixtures is stored.
