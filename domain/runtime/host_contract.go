@@ -63,7 +63,7 @@ var hostContracts = []HostContract{
 		id:          "claude-code-hooks.v1",
 		host:        "claude",
 		family:      hostVersionFamily{suffix: " (Claude Code)", major: 2, minimum: [3]int{2, 1, 318}},
-		verified:    []string{"2.1.318 (Claude Code)"},
+		verified:    []string{"2.1.318 (Claude Code)", "2.1.345 (Claude Code)"},
 		claimFields: []string{"session_id", "hook_event_name"},
 		boundaries: map[ObservationKind][]string{
 			ObservationSessionBoundary: {"SessionStart", "SessionEnd"},
@@ -92,7 +92,7 @@ var hostContracts = []HostContract{
 		host:        "antigravity",
 		product:     "antigravity",
 		family:      hostVersionFamily{major: 1, minimum: [3]int{1, 5, 0}},
-		verified:    []string{"1.5.0"},
+		verified:    []string{"1.5.0", "1.5.28"},
 		claimFields: []string{"conversationId"},
 		// The Antigravity payload carries no event-name proof; only the measured
 		// caller boundaries may yield a claim, so no event names are listed.

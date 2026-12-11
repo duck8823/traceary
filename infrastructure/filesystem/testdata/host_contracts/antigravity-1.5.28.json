@@ -1,18 +1,24 @@
 {
   "host": "antigravity",
   "version": "1.5.28",
-  "provenance": "evidenced 1.5.0 field set reused; installed --version observed 2026-12-11; needs live payload confirmation",
+  "provenance": "live redacted capture 2026-12-11: agy -p with a workspace .agents/hooks.json command hook in a throwaway directory (throwaway TRACEARY_DB_PATH); field names, nesting and types as observed; values redacted to placeholders; SessionStart and PostInvocation were also observed but are not claim boundaries in this contract",
   "cases": [
     {
       "boundary": "prompt_boundary",
       "payload": {
+        "artifactDirectoryPath": "/synthetic/a",
         "conversationId": "00000000-0000-4000-8000-000000000001",
+        "cwd": "/synthetic",
+        "hookEventName": "PreInvocation",
+        "initialNumSteps": 1,
+        "invocationNum": 0,
+        "lastUserInput": "SYNTHETIC",
+        "modelName": "synthetic",
+        "rootConversationId": "00000000-0000-4000-8000-000000000001",
+        "transcriptPath": "/synthetic/t.jsonl",
         "workspacePaths": [
           "/synthetic"
-        ],
-        "transcriptPath": "/synthetic/t",
-        "artifactDirectoryPath": "/synthetic/a",
-        "modelName": "synthetic"
+        ]
       },
       "session_id": "00000000-0000-4000-8000-000000000001",
       "turn_id": ""
@@ -20,15 +26,22 @@
     {
       "boundary": "turn_boundary",
       "payload": {
+        "artifactDirectoryPath": "/synthetic/a",
+        "continuationActive": false,
         "conversationId": "00000000-0000-4000-8000-000000000001",
+        "cwd": "/synthetic",
+        "error": "",
+        "executionNum": 0,
+        "fullyIdle": true,
+        "hookEventName": "Stop",
+        "lastUserInput": "SYNTHETIC",
+        "modelName": "synthetic",
+        "rootConversationId": "00000000-0000-4000-8000-000000000001",
+        "terminationReason": "NO_TOOL_CALL",
+        "transcriptPath": "/synthetic/t.jsonl",
         "workspacePaths": [
           "/synthetic"
-        ],
-        "transcriptPath": "/synthetic/t",
-        "artifactDirectoryPath": "/synthetic/a",
-        "modelName": "synthetic",
-        "fullyIdle": true,
-        "terminationReason": "synthetic"
+        ]
       },
       "session_id": "00000000-0000-4000-8000-000000000001",
       "turn_id": ""

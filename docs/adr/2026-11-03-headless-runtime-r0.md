@@ -461,10 +461,12 @@ change.
   Appending newer live evidence to the contract moves the window. Claude and
   Antigravity have no advisory ceiling.
 - Fixtures under `infrastructure/filesystem/testdata/host_contracts/` cover the
-  evidenced and the installed version of each first-class host. Fixtures for
-  installed versions are built from the documented hook schema and still need
-  live payload confirmation (tracked in #2543). They are not native
-  qualification evidence.
+  evidenced and the installed version of each first-class host. The Claude
+  2.1.345 and Antigravity 1.5.28 fixtures come from redacted live hook payloads
+  captured in a throwaway directory and store (#2543), and both versions are
+  appended to their contract's verified list. The Codex 0.175.0 fixture is
+  still built from the documented hook schema and needs live payload
+  confirmation (#2543). Fixtures are not native qualification evidence.
 
 Rollback: revert the change. The evidence files and stored registry are
 unchanged, so earlier exact pins come back without migration. A host whose

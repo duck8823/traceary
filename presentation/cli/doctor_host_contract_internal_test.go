@@ -34,10 +34,10 @@ func TestInspectHostContractReportsContractAndObservedVersion(t *testing.T) {
 		wantDetails *doctorCheckDetails
 	}{
 		{
-			name: "claude installed version matches contract", client: "claude", line: "2.1.341 (Claude Code)", found: true,
+			name: "claude installed version matches contract", client: "claude", line: "2.1.345 (Claude Code)", found: true,
 			wantStatus:  doctorStatusPass,
-			wantMessage: `claude host version "2.1.341 (Claude Code)" matches contract claude-code-hooks.v1 (verified evidence: 2.1.318 (Claude Code))`,
-			wantDetails: &doctorCheckDetails{HostContract: &doctorHostContractDetails{Host: "claude", ObservedVersion: "2.1.341 (Claude Code)", Contract: "claude-code-hooks.v1", VerifiedVersions: []string{"2.1.318 (Claude Code)"}, MinorsPastEvidence: 0}},
+			wantMessage: `claude host version "2.1.345 (Claude Code)" matches contract claude-code-hooks.v1 (verified evidence: 2.1.318 (Claude Code), 2.1.345 (Claude Code))`,
+			wantDetails: &doctorCheckDetails{HostContract: &doctorHostContractDetails{Host: "claude", ObservedVersion: "2.1.345 (Claude Code)", Contract: "claude-code-hooks.v1", VerifiedVersions: []string{"2.1.318 (Claude Code)", "2.1.345 (Claude Code)"}, MinorsPastEvidence: 0}},
 		},
 		{
 			name: "codex within advisory ceiling passes", client: "codex", line: "codex-cli 0.175.0", found: true,
@@ -54,8 +54,8 @@ func TestInspectHostContractReportsContractAndObservedVersion(t *testing.T) {
 		{
 			name: "antigravity installed version matches contract", client: "antigravity", line: "1.5.28", found: true,
 			wantStatus:  doctorStatusPass,
-			wantMessage: `antigravity host version "1.5.28" matches contract antigravity-hooks.v1 (verified evidence: 1.5.0)`,
-			wantDetails: &doctorCheckDetails{HostContract: &doctorHostContractDetails{Host: "antigravity", ObservedVersion: "1.5.28", Contract: "antigravity-hooks.v1", VerifiedVersions: []string{"1.5.0"}}},
+			wantMessage: `antigravity host version "1.5.28" matches contract antigravity-hooks.v1 (verified evidence: 1.5.0, 1.5.28)`,
+			wantDetails: &doctorCheckDetails{HostContract: &doctorHostContractDetails{Host: "antigravity", ObservedVersion: "1.5.28", Contract: "antigravity-hooks.v1", VerifiedVersions: []string{"1.5.0", "1.5.28"}}},
 		},
 		{
 			name: "unknown version warns as fail closed", client: "claude", line: "3.0.0 (Claude Code)", found: true,

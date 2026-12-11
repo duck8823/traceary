@@ -13,7 +13,7 @@ func TestHostContractForSelectsByVersionLineFamilyNotEquality(t *testing.T) {
 		name, host, version, want string
 	}{
 		{"claude evidenced version", "claude", "2.1.318 (Claude Code)", "claude-code-hooks.v1"},
-		{"claude installed version", "claude", "2.1.341 (Claude Code)", "claude-code-hooks.v1"},
+		{"claude installed version", "claude", "2.1.345 (Claude Code)", "claude-code-hooks.v1"},
 		{"claude next minor stays in family", "claude", "2.2.0 (Claude Code)", "claude-code-hooks.v1"},
 		{"claude older than evidence is unknown", "claude", "2.1.317 (Claude Code)", domain.HostContractUnknown},
 		{"claude next major is unknown", "claude", "3.0.0 (Claude Code)", domain.HostContractUnknown},
@@ -130,7 +130,7 @@ func TestHostContractCapabilitiesAndProvenance(t *testing.T) {
 		})
 	}
 	verified := claude.VerifiedVersions()
-	if diff := cmp.Diff([]string{"2.1.318 (Claude Code)"}, verified); diff != "" {
+	if diff := cmp.Diff([]string{"2.1.318 (Claude Code)", "2.1.345 (Claude Code)"}, verified); diff != "" {
 		t.Fatalf("provenance (-want +got):\n%s", diff)
 	}
 	verified[0] = "mutated"
