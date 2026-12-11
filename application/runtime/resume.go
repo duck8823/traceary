@@ -185,6 +185,24 @@ func (s *Runtime) completeResume(t *resumeTicket, result ResumeResult, err error
 	s.changedLocked()
 	close(t.done)
 }
+
+// completeDurableResume completes a ticket answered from its durable attempt.
+// Such a ticket owns no run, so nothing would ever release it; it gives back its
+// request slot now. A later duplicate is answered from the same attempt again,
+// even while admission is closed, so releasing it never replays, forgets or
+// changes an answer.
+func (s *Runtime) completeDurableResume(t *resumeTicket, result ResumeResult, err error) {
+	s.completeResume(t, result, err, false)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.resumes[t.request.RequestID] == t {
+		delete(s.resumes, t.request.RequestID)
+		// Like releaseSettledTicketLocked: later duplicates refused admission are
+		// still answered from the journal, and late lifecycle enrollment stays shut.
+		s.settledReleased = true
+		s.changedLocked()
+	}
+}
 func storedResumeResult(state domain.ResumeAttemptState) (ResumeResult, error) {
 	result := ResumeResult{Selection: resumeSelection(state.Binding, state.Next), Phase: state.Phase}
 	switch state.Phase {
@@ -213,11 +231,11 @@ func (s *Runtime) resume(t *resumeTicket, journal RecoveryJournal) {
 			continue
 		}
 		if !resumeMatchesRequest(state, t.request) {
-			s.completeResume(t, ResumeResult{}, domain.ErrChanged, false)
+			s.completeDurableResume(t, ResumeResult{}, domain.ErrChanged)
 			return
 		}
 		result, err := storedResumeResult(state)
-		s.completeResume(t, result, err, false)
+		s.completeDurableResume(t, result, err)
 		return
 	}
 	native, ok := s.launcher.(NativeResumer)
