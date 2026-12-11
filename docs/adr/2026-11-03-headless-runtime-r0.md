@@ -212,8 +212,8 @@ budget. A write that runs out of time is reported as the stable
 deadline that the resume caller could mistake for its own. The cause is kept in
 memory by the owning Runtime only: after a daemon restart, or once the settled
 run is evicted, the resume answers `changed`, because no sealed record exists
-(a resumed successor may still hold the unsealed record written before its
-start, which stays kept). It is not
+(a resumed successor may still hold the unsealed record written when its resume
+was confirmed, before its exit, which stays kept). It is not
 persisted, so no new metadata field or status surface is needed. The record
 counts in the metadata export still show a full recovery document.
 The exit is written to `execution.json` before the record is written to
