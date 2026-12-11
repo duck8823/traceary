@@ -206,7 +206,7 @@ Issue [#2544](https://github.com/duck8823/traceary/issues/2544)。最初の計�
 4. **Pasteboard。** paste、clipboard、OSC 52 の gate は汎用 pasteboard を上書きする。maintainer が計測の時間帯に同意した場合にだけ実行し、
    その同意を run header に記録する。同意がなければそれらの gate は未実施となり、採用しない。
 5. **Diff 候補。** T3 は diff 候補ごとに B1、B2 の順で 1 回ずつ、同じ cohort の別の試験として行う。判定には各候補の最初に完了した T3 run を使う。
-   採用する diff 候補は、自身の T3 run で操作 p95、配送、メモリのすべてに合格しなければならない。メモリと配送の定義の「T1–T4」は両方の T3 run を含む。
+   採用する diff 候補は、自身の T3 run で操作 p95、配送、メモリのすべてに合格しなければならない。配送の定義の「T1–T4」は両方の T3 run を含み、どちらの T3 run で配送に失敗しても cohort は不合格とする。メモリと操作については、採用しない候補の T3 run は記録するが、採用候補の判定には使わない。
 6. **PTY source の crash gate。** 専用の 5 回目の負荷試験（T5: 前面、60 秒、同じ負荷）で行い、30 秒の時点で terminal 2 の source を kill する。
    T5 は操作、resize、メモリ、配送の閾値には使わない。ただし T5 の terminal 1 と 3 の配送は byte 一致でなければならない。
    「hang しない」とは、kill から T5 の終了まで毎秒、app の main thread が harness の ping に 1 秒以内に応答することをいう。

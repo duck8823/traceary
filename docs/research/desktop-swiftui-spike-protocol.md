@@ -262,8 +262,10 @@ taken) prompted items 1–4.
 5. **Diff candidates.** T3 runs once per diff candidate, B1 then B2, each a
    separate trial in the same cohort; the first complete T3 run of each
    candidate is the one judged. The adopted diff candidate must pass on its own
-   T3 run: interaction p95, delivery and memory. "T1–T4" in the memory and
-   delivery definitions includes both T3 runs.
+   T3 run: interaction p95, delivery and memory. "T1–T4" in the delivery
+   definition includes both T3 runs, so a delivery failure in either T3 run
+   fails the cohort. For memory and interaction, the T3 run of the candidate not
+   adopted is recorded but not used to judge the adopted candidate.
 6. **PTY source crash gate.** It runs in its own fifth load run (T5: foreground,
    60 s, same load), with the source of terminal 2 killed at 30 s. T5 is not
    used for interaction, resize, memory or delivery thresholds; delivery for
