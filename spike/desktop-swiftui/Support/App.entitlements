@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- App Sandbox, as the protocol's fixed environment requires. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- Spike-only: the test control channel connects to the harness on 127.0.0.1.
+	     Without the control-port argument the app opens no connection. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+</dict>
+</plist>
