@@ -176,3 +176,39 @@ func TestQuotaStatuslineSources_RejectWithoutEchoingPayload(t *testing.T) {
 		}
 	}
 }
+
+// The payload limit applies to valid JSON too: a payload of exactly 1 MiB is
+// decoded, one byte more is refused.
+func TestClaudeQuotaSource_EnforcesThePayloadLimitOnValidJSON(t *testing.T) {
+	t.Parallel()
+	const limit = 1 << 20
+	prefix := `{"rate_limits":{"seven_day":{"used_percentage":40,"resets_at":1738857600}},"pad":"`
+	payload := func(size int) string { return prefix + strings.Repeat("x", size-len(prefix)-2) + `"}` }
+	tests := []struct {
+		name  string
+		size  int
+		fails bool
+	}{
+		{name: "exactly the limit", size: limit},
+		{name: "one byte over the limit", size: limit + 1, fails: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			body := payload(tt.size)
+			if len(body) != tt.size {
+				t.Fatalf("payload size = %d, want %d", len(body), tt.size)
+			}
+			got, err := filesystem.NewClaudeQuotaSource().Decode(context.Background(), strings.NewReader(body), quotaNow)
+			if tt.fails {
+				if err == nil {
+					t.Fatalf("Decode() = %v, want an oversized-payload error", got)
+				}
+				return
+			}
+			if err != nil || len(got) != 1 {
+				t.Fatalf("Decode() = %v, %v", got, err)
+			}
+		})
+	}
+}
