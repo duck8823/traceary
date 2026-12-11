@@ -20,7 +20,7 @@ Traceary は、Claude Code・Codex・Antigravity が各自のファーストパ�
 
 Claude Code が `rate_limits` を報告するのは Pro / Max / Ultra の契約者（または spend limit 付き gateway の利用者）だけです。報告はセッションの最初の API レスポンス以降に限られ、リセットを過ぎた枠は消えます。それまでは、そのホストを `missing` と表示します。
 
-Antigravity の `remaining_fraction` は % に換算します。`remaining_amount` は単位が文書化されていないため、量だけを報告するバケットは % を持たず `partial` になります。`reset_time` が RFC 3339 として解釈できればそれを使い、できなければ取得時刻に `reset_in_seconds` を加えます。
+Antigravity の `remaining_fraction` は % に換算します。`remaining_amount` は単位が文書化されていないため、量だけを報告するバケットは % を持たず `partial` になります。`reset_time` が RFC 3339 として解釈でき、Unix エポックより後であればそれを使い（`0001-01-01T00:00:00Z` のようなゼロ時刻はプレースホルダーとして扱います）、そうでなければ取得時刻に `reset_in_seconds` を加えます。バケット ID には英数字と `. _ : / -` を使えます（64 バイトまで）。バケットは 1 つずつ検証します。ID や値が不正なバケットは記録しませんが、同じ payload の他のバケットは記録し、拒否したバケットは抑制された hook エラーとして報告します（不正な ID は位置で示し、そのまま表示しません）。
 
 ## statusline 取得を有効にする（opt-in）
 
@@ -34,7 +34,7 @@ tee >(traceary hook quota claude >/dev/null 2>&1) |
 
 `~/.claude/settings.json` の `statusLine.command` にこのラッパーを指定します。Antigravity では、`~/.gemini/antigravity-cli/settings.json` から参照するラッパー内で `traceary hook quota antigravity` を使います。既存の `traceary hook antigravity statusline`（使用量の取得）は別コマンドで、引き続き利用枠を無視します。2 つの `tee` プロセス置換で両方をつなげられます。
 
-`traceary hooks install` を含め、statusline 設定を書き換えるコマンドはありません。エラーは抑制されるため、ストアに問題があってもホストの statusline は壊れません。抑制したエラーを stderr に出すには `TRACEARY_HOOK_DEBUG=1` を設定します。
+`traceary hooks install` を含め、statusline 設定を書き換えるコマンドはありません。hook はストアを開く前に stdin を最後まで読むため、ストアが遅くても組み合わせたコマンドを止めません。利用枠を含まない payload ではストアを開きません。エラーは抑制されるため、ストアに問題があってもホストの statusline は壊れません。抑制したエラーを stderr に出すには `TRACEARY_HOOK_DEBUG=1` を設定します。
 
 ## Codex を明示的に更新する
 
@@ -42,7 +42,7 @@ tee >(traceary hook quota claude >/dev/null 2>&1) |
 traceary report quota --refresh-codex --codex-timeout 10s --json
 ```
 
-`--refresh-codex` は、ホスト自身の `codex app-server` を stdio で起動し、`initialize`、`initialized`、`account/rateLimits/read` を送ります。応答を受け取るかタイムアウトになった時点でプロセスを止めます。認証は Codex が保存済みのログインで行います。Traceary はサーバーの stderr を破棄し、rate limit の枠だけを decode します。更新に失敗すると、`codex` エントリに `refresh_error`（`timeout`、`spawn_failed`、`protocol_error`、`usage_unavailable`、`request_failed`）が付きます。保存済みの Codex の値と他のホストは引き続き表示します。
+`--refresh-codex` は、ホスト自身の `codex app-server` を stdio で起動し、`initialize`、`initialized`、`account/rateLimits/read` を送ります。応答を受け取るかタイムアウトになった時点でプロセスを止めます。stdin を閉じ、サーバーの終了を最大 0.5 秒待ってから、プロセスグループごと終了させます（macOS と Linux）。そのため npm の `codex` shim 経由で起動したサーバーも読み取り後に残りません。認証は Codex が保存済みのログインで行います。Traceary はサーバーの stderr を破棄し、rate limit の枠だけを decode します。更新に失敗すると、`codex` エントリに `refresh_error`（`timeout`、`spawn_failed`、`protocol_error`、`usage_unavailable`、`request_failed`）が付きます。保存済みの Codex の値と他のホストは引き続き表示します。
 
 ## スナップショットの読み方
 
@@ -86,3 +86,10 @@ Gemini CLI は対象外です。
 ## 保存先
 
 スナップショットは `quota_snapshots` テーブル（migration `000088`。追加のみで、定数時間で作成）に保存します。ホストのバケットごとに最新の 1 行だけを保持し、ホストの枠ごとに別のバケットを使うため、5 時間枠と週次枠は別の行になります。遅れて届いた古い取得値が新しい値を上書きすることはありません。
+
+statusline の payload はホストの直近の API 応答なので、アイドル状態のセッションが古い使用量を新しい取得時刻で報告することがあります。アイドルのセッションが再描画するかどうかに関係なく、古い情報でない取得値だけが保存済みの行を置き換えます。
+
+- 同じ枠の中（相対的な `reset_in_seconds` の揺れを吸収するため、リセット時刻の差が 1 分以内）では、残量 % は増えず、既知の % を未知の値で置き換えません。
+- 保存済みの枠がまだ終わっていない間は、すでにリセット済みの枠（またはリセット時刻が不明）の取得値を無視します。
+- リセット時刻が後なら新しい枠として置き換えます。リセット時刻が前でもまだ未来なら、ホストがリセットを前倒ししたものとして置き換えます。
+- 同じ値は `captured_at` を更新するためだけに最大 1 分に 1 回書き直します。そのため `captured_at` はホストがその値を最後に報告した時刻（ホストが再描画している間は最大 1 分遅れ）で、ホストの API 応答の時刻ではありません。

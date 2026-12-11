@@ -21,9 +21,9 @@ import (
 
 type quotaRepositoryStub struct{ rows []model.QuotaSnapshot }
 
-func (r *quotaRepositoryStub) SaveLatest(_ context.Context, snapshots []model.QuotaSnapshot) error {
+func (r *quotaRepositoryStub) SaveLatest(_ context.Context, snapshots []model.QuotaSnapshot) (int, error) {
 	r.rows = append(r.rows, snapshots...)
-	return nil
+	return len(snapshots), nil
 }
 
 func (r *quotaRepositoryStub) ListLatest(context.Context) ([]model.QuotaSnapshot, error) {

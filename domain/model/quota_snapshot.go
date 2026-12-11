@@ -123,11 +123,132 @@ func (s QuotaSnapshot) StatusAt(now time.Time, maxAge time.Duration) types.Quota
 	return types.QuotaStatusCurrent
 }
 
+// QuotaSameWindowTolerance treats two reset times this close as the same
+// window. Hosts that report a relative reset (Antigravity
+// reset_in_seconds) yield a reset that drifts by a few seconds between
+// captures; real windows are hours long, so a new window never resets within
+// this tolerance of the previous one.
+const QuotaSameWindowTolerance = time.Minute
+
+// QuotaUnchangedRefreshInterval bounds how often an unchanged value is
+// rewritten only to refresh its capture time. Statusline hosts redraw many
+// times per minute; within this interval an identical value is not written.
+const QuotaUnchangedRefreshInterval = time.Minute
+
+// QuotaSupersession is the outcome of comparing an incoming snapshot with the
+// stored one for the same host bucket.
+type QuotaSupersession string
+
+const (
+	// QuotaSupersessionReplace stores the incoming snapshot.
+	QuotaSupersessionReplace QuotaSupersession = "replace"
+	// QuotaSupersessionKeepNewerCapture keeps a stored snapshot captured
+	// after the incoming one.
+	QuotaSupersessionKeepNewerCapture QuotaSupersession = "keep_newer_capture"
+	// QuotaSupersessionKeepStaleWindow keeps a stored window that is still
+	// open while the incoming snapshot describes a window that had already
+	// ended (or does not say which window it describes).
+	QuotaSupersessionKeepStaleWindow QuotaSupersession = "keep_stale_window"
+	// QuotaSupersessionKeepStoredUsage keeps the stored value of the same
+	// window when the incoming one reports more remaining (or an unknown
+	// remaining value): usage never decreases within a window, so the
+	// incoming value is older information.
+	QuotaSupersessionKeepStoredUsage QuotaSupersession = "keep_stored_usage"
+	// QuotaSupersessionKeepUnchanged skips rewriting an identical value that
+	// was captured less than QuotaUnchangedRefreshInterval ago.
+	QuotaSupersessionKeepUnchanged QuotaSupersession = "keep_unchanged"
+)
+
+// Replaces reports whether the incoming snapshot is written.
+func (s QuotaSupersession) Replaces() bool { return s == QuotaSupersessionReplace }
+
+// SupersessionOf decides whether s replaces stored, the snapshot currently
+// kept for the same host bucket. A statusline payload is the host's last
+// API response, so an idle session may report an old value with a fresh
+// capture time. The rule therefore never relies on capture time alone:
+//
+//   - a capture older than the stored one never replaces it;
+//   - otherwise a change of the disabled flag always replaces it;
+//   - while the stored window is still open at s's capture time, a snapshot
+//     whose window had already ended, or whose reset is unknown, is stale;
+//   - within the same window (resets within QuotaSameWindowTolerance), the
+//     remaining percent never increases, and a known value is never replaced
+//     by an unknown one;
+//   - a reset later than the stored one is a new window; an earlier reset
+//     that is still in the future means the host moved the reset, and is
+//     accepted;
+//   - an identical value is rewritten at most once per
+//     QuotaUnchangedRefreshInterval, only to refresh its capture time.
+//
+// The outcome is the same whether or not idle sessions redraw: a redraw
+// either repeats the stored value (refreshing its capture time at most once
+// per interval) or carries older usage, which is kept out.
+func (s QuotaSnapshot) SupersessionOf(stored QuotaSnapshot) QuotaSupersession {
+	if s.host != stored.host || s.bucket != stored.bucket {
+		return QuotaSupersessionReplace
+	}
+	if s.capturedAt.Before(stored.capturedAt) {
+		return QuotaSupersessionKeepNewerCapture
+	}
+	if s.disabled != stored.disabled {
+		// A host turning a bucket off (or back on) may report no usage or
+		// reset at all; the flag change itself is news, so it is written
+		// whatever the window says.
+		return QuotaSupersessionReplace
+	}
+	if storedReset, ok := stored.resetsAt.Value(); ok && storedReset.After(s.capturedAt) {
+		reset, known := s.resetsAt.Value()
+		if !known || !reset.After(s.capturedAt) {
+			return QuotaSupersessionKeepStaleWindow
+		}
+		if sameQuotaWindow(reset, storedReset) && !s.keepsUsageOf(stored) {
+			return QuotaSupersessionKeepStoredUsage
+		}
+	}
+	if s.sameValueAs(stored) && s.capturedAt.Sub(stored.capturedAt) < QuotaUnchangedRefreshInterval {
+		return QuotaSupersessionKeepUnchanged
+	}
+	return QuotaSupersessionReplace
+}
+
+// keepsUsageOf reports whether s reports at least the usage of stored in the
+// same window: its remaining percent is known and not above the stored one.
+func (s QuotaSnapshot) keepsUsageOf(stored QuotaSnapshot) bool {
+	storedRemaining, ok := stored.remainingPercent.Value()
+	if !ok {
+		return true
+	}
+	remaining, ok := s.remainingPercent.Value()
+	return ok && remaining <= storedRemaining
+}
+
+func (s QuotaSnapshot) sameValueAs(other QuotaSnapshot) bool {
+	if s.window != other.window || s.disabled != other.disabled || s.source != other.source {
+		return false
+	}
+	remaining, remainingKnown := s.remainingPercent.Value()
+	otherRemaining, otherRemainingKnown := other.remainingPercent.Value()
+	if remainingKnown != otherRemainingKnown || remaining != otherRemaining {
+		return false
+	}
+	// A relative reset drifts by seconds between captures of one window, so
+	// resets within QuotaSameWindowTolerance count as the same value.
+	reset, resetKnown := s.resetsAt.Value()
+	otherReset, otherResetKnown := other.resetsAt.Value()
+	return resetKnown == otherResetKnown && (!resetKnown || sameQuotaWindow(reset, otherReset))
+}
+
+func sameQuotaWindow(a, b time.Time) bool {
+	diff := a.Sub(b)
+	return diff <= QuotaSameWindowTolerance && diff >= -QuotaSameWindowTolerance
+}
+
 // QuotaSnapshotRepository persists the latest snapshot per host bucket.
 type QuotaSnapshotRepository interface {
-	// SaveLatest upserts each snapshot. A snapshot older than the stored one
-	// for the same host bucket is ignored.
-	SaveLatest(ctx context.Context, snapshots []QuotaSnapshot) error
+	// SaveLatest stores each snapshot that replaces the stored one for the
+	// same host bucket (see QuotaSnapshot.SupersessionOf) and returns how
+	// many were written. The comparison and the write are atomic.
+	SaveLatest(ctx context.Context, snapshots []QuotaSnapshot) (int, error)
 	// ListLatest returns every stored snapshot.
 	ListLatest(ctx context.Context) ([]QuotaSnapshot, error)
 }

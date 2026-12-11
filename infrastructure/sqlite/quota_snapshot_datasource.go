@@ -30,46 +30,112 @@ func NewQuotaSnapshotDatasource(db *Database) *QuotaSnapshotDatasource {
 
 var _ model.QuotaSnapshotRepository = (*QuotaSnapshotDatasource)(nil)
 
-// SaveLatest upserts all snapshots in one transaction. An older capture never
-// replaces a newer stored one.
-func (d *QuotaSnapshotDatasource) SaveLatest(ctx context.Context, snapshots []model.QuotaSnapshot) error {
+// SaveLatest writes the snapshots that replace the stored ones (see
+// model.QuotaSnapshot.SupersessionOf) and returns how many it wrote. A first
+// read without a write lock lets an unchanged statusline redraw finish
+// without writing. When something changes, the stored rows are read again
+// and written inside one BEGIN IMMEDIATE transaction, so a concurrent capture
+// cannot slip a stale value past the comparison.
+func (d *QuotaSnapshotDatasource) SaveLatest(ctx context.Context, snapshots []model.QuotaSnapshot) (int, error) {
 	if len(snapshots) == 0 {
-		return nil
+		return 0, nil
 	}
 	db, err := d.db.open(ctx)
 	if err != nil {
-		return xerrors.Errorf("failed to open DB for quota save: %w", err)
+		return 0, xerrors.Errorf("failed to open DB for quota save: %w", err)
 	}
 	defer d.db.release(db)
-	tx, err := db.BeginTx(ctx, nil)
+	stored, err := listQuotaSnapshots(ctx, db)
 	if err != nil {
-		return xerrors.Errorf("failed to begin quota save: %w", err)
+		return 0, err
 	}
-	defer func() { _ = tx.Rollback() }()
+	if len(replacingQuotaSnapshots(snapshots, stored)) == 0 {
+		return 0, nil
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return 0, xerrors.Errorf("failed to acquire quota save connection: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return 0, xerrors.Errorf("failed to begin quota save: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK")
+		}
+	}()
+	stored, err = listQuotaSnapshots(ctx, conn)
+	if err != nil {
+		return 0, err
+	}
+	replacing := replacingQuotaSnapshots(snapshots, stored)
+	for _, snapshot := range replacing {
+		if err := upsertQuotaSnapshot(ctx, conn, snapshot); err != nil {
+			return 0, err
+		}
+	}
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return 0, xerrors.Errorf("failed to commit quota save: %w", err)
+	}
+	committed = true
+	return len(replacing), nil
+}
+
+type quotaQueryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+type quotaExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+type quotaSnapshotKey struct {
+	host   types.QuotaHost
+	bucket types.QuotaBucket
+}
+
+// replacingQuotaSnapshots keeps, per host bucket, the snapshots that replace
+// the stored one. A later snapshot in the same batch is compared with an
+// earlier accepted one.
+func replacingQuotaSnapshots(snapshots, stored []model.QuotaSnapshot) []model.QuotaSnapshot {
+	current := make(map[quotaSnapshotKey]model.QuotaSnapshot, len(stored))
+	for _, snapshot := range stored {
+		current[quotaSnapshotKey{host: snapshot.Host(), bucket: snapshot.Bucket()}] = snapshot
+	}
+	var replacing []model.QuotaSnapshot
 	for _, snapshot := range snapshots {
-		var remaining any
-		if value, ok := snapshot.RemainingPercent().Value(); ok {
-			remaining = value
+		key := quotaSnapshotKey{host: snapshot.Host(), bucket: snapshot.Bucket()}
+		if existing, ok := current[key]; ok && !snapshot.SupersessionOf(existing).Replaces() {
+			continue
 		}
-		var resetsAt any
-		if value, ok := snapshot.ResetsAt().Value(); ok {
-			resetsAt = formatMemoryValidityTimestamp(value)
-		}
-		if _, err := tx.ExecContext(ctx, upsertQuotaSnapshotQuery,
-			snapshot.Host().String(),
-			snapshot.Bucket().String(),
-			snapshot.Window().String(),
-			remaining,
-			resetsAt,
-			boolToInt(snapshot.Disabled()),
-			formatMemoryValidityTimestamp(snapshot.CapturedAt()),
-			snapshot.Source().String(),
-		); err != nil {
-			return xerrors.Errorf("failed to upsert quota snapshot: %w", err)
-		}
+		current[key] = snapshot
+		replacing = append(replacing, snapshot)
 	}
-	if err := tx.Commit(); err != nil {
-		return xerrors.Errorf("failed to commit quota save: %w", err)
+	return replacing
+}
+
+func upsertQuotaSnapshot(ctx context.Context, exec quotaExecer, snapshot model.QuotaSnapshot) error {
+	var remaining any
+	if value, ok := snapshot.RemainingPercent().Value(); ok {
+		remaining = value
+	}
+	var resetsAt any
+	if value, ok := snapshot.ResetsAt().Value(); ok {
+		resetsAt = formatMemoryValidityTimestamp(value)
+	}
+	if _, err := exec.ExecContext(ctx, upsertQuotaSnapshotQuery,
+		snapshot.Host().String(),
+		snapshot.Bucket().String(),
+		snapshot.Window().String(),
+		remaining,
+		resetsAt,
+		boolToInt(snapshot.Disabled()),
+		formatMemoryValidityTimestamp(snapshot.CapturedAt()),
+		snapshot.Source().String(),
+	); err != nil {
+		return xerrors.Errorf("failed to upsert quota snapshot: %w", err)
 	}
 	return nil
 }
@@ -81,7 +147,11 @@ func (d *QuotaSnapshotDatasource) ListLatest(ctx context.Context) ([]model.Quota
 		return nil, xerrors.Errorf("failed to open DB for quota list: %w", err)
 	}
 	defer d.db.release(db)
-	rows, err := db.QueryContext(ctx, selectQuotaSnapshotsQuery)
+	return listQuotaSnapshots(ctx, db)
+}
+
+func listQuotaSnapshots(ctx context.Context, q quotaQueryer) ([]model.QuotaSnapshot, error) {
+	rows, err := q.QueryContext(ctx, selectQuotaSnapshotsQuery)
 	if err != nil {
 		return nil, xerrors.Errorf("failed to list quota snapshots: %w", err)
 	}

@@ -17,6 +17,7 @@ func TestQuotaBucketOf(t *testing.T) {
 	}{
 		{name: "documented gemini bucket", value: "gemini-weekly", ok: true},
 		{name: "unknown shared bucket", value: "claude_gpt.shared:v2", ok: true},
+		{name: "slash namespaced bucket", value: "gemini/pro-weekly", ok: true},
 		{name: "empty", value: "", ok: false},
 		{name: "too long", value: strings.Repeat("a", 65), ok: false},
 		{name: "email-like", value: "user@example.com", ok: false},

@@ -5,6 +5,7 @@ import (
 	"io"
 	"math"
 	"sort"
+	"strconv"
 	"time"
 
 	"golang.org/x/xerrors"
@@ -24,6 +25,12 @@ const QuotaStaleAfter = 6 * time.Hour
 type QuotaUsecase interface {
 	// CaptureStatusline records quota from one host statusline payload.
 	CaptureStatusline(ctx context.Context, host types.QuotaHost, input io.Reader) (int, error)
+	// DecodeStatusline decodes one host statusline payload without touching
+	// the store, so a caller can read its input fully before opening it.
+	DecodeStatusline(ctx context.Context, host types.QuotaHost, input io.Reader) (QuotaCapture, error)
+	// SaveCapture records a decoded capture and returns how many windows
+	// were written (an unchanged value is not rewritten).
+	SaveCapture(ctx context.Context, capture QuotaCapture) (int, error)
 	// RefreshCodex asks the Codex app-server for its rate-limit windows.
 	RefreshCodex(ctx context.Context) (int, error)
 	// Report evaluates the latest snapshot. refreshErrors attaches explicit
@@ -51,20 +58,45 @@ func NewQuotaUsecase(deps QuotaUsecaseDependencies) QuotaUsecase {
 	return &quotaUsecase{deps: deps}
 }
 
+// QuotaCapture is one decoded host statusline payload waiting to be saved.
+type QuotaCapture struct {
+	host       types.QuotaHost
+	readings   []application.QuotaReading
+	capturedAt time.Time
+}
+
+// Empty reports whether the payload carried no quota window.
+func (c QuotaCapture) Empty() bool { return len(c.readings) == 0 }
+
 func (u *quotaUsecase) CaptureStatusline(ctx context.Context, host types.QuotaHost, input io.Reader) (int, error) {
-	if u.deps.Repository == nil {
-		return 0, xerrors.Errorf("quota repository is not configured")
+	capture, err := u.DecodeStatusline(ctx, host, input)
+	if err != nil {
+		return 0, err
 	}
+	return u.SaveCapture(ctx, capture)
+}
+
+func (u *quotaUsecase) DecodeStatusline(ctx context.Context, host types.QuotaHost, input io.Reader) (QuotaCapture, error) {
 	source, ok := u.deps.Statusline[host]
 	if !ok || source == nil {
-		return 0, xerrors.Errorf("no statusline quota source for host %q: %w", host, types.ErrInvalidQuota)
+		return QuotaCapture{}, xerrors.Errorf("no statusline quota source for host %q: %w", host, types.ErrInvalidQuota)
 	}
 	now := u.deps.Clock.Now().UTC()
 	readings, err := source.Decode(ctx, input, now)
 	if err != nil {
-		return 0, xerrors.Errorf("failed to decode %s statusline quota: %w", host, err)
+		return QuotaCapture{}, xerrors.Errorf("failed to decode %s statusline quota: %w", host, err)
 	}
-	return u.save(ctx, host, readings, now)
+	return QuotaCapture{host: host, readings: readings, capturedAt: now}, nil
+}
+
+func (u *quotaUsecase) SaveCapture(ctx context.Context, capture QuotaCapture) (int, error) {
+	if capture.Empty() {
+		return 0, nil
+	}
+	if u.deps.Repository == nil {
+		return 0, xerrors.Errorf("quota repository is not configured")
+	}
+	return u.save(ctx, capture.host, capture.readings, capture.capturedAt)
 }
 
 func (u *quotaUsecase) RefreshCodex(ctx context.Context) (int, error) {
@@ -78,6 +110,10 @@ func (u *quotaUsecase) RefreshCodex(ctx context.Context) (int, error) {
 	return u.save(ctx, types.QuotaHostCodex, readings, u.deps.Clock.Now().UTC())
 }
 
+// save validates each reading on its own: a bad bucket (invalid ID, zero
+// reset time, out-of-range value) is reported through
+// application.QuotaRejectedReadingsError while the valid buckets of the same
+// capture are still recorded.
 func (u *quotaUsecase) save(ctx context.Context, host types.QuotaHost, readings []application.QuotaReading, now time.Time) (int, error) {
 	if len(readings) == 0 {
 		return 0, nil
@@ -87,7 +123,8 @@ func (u *quotaUsecase) save(ctx context.Context, host types.QuotaHost, readings 
 		return 0, xerrors.Errorf("invalid quota host: %w", err)
 	}
 	snapshots := make([]model.QuotaSnapshot, 0, len(readings))
-	for _, reading := range readings {
+	var rejected []application.QuotaRejectedReading
+	for index, reading := range readings {
 		snapshot, err := model.QuotaSnapshotOf(model.QuotaSnapshotInput{
 			Host:             host,
 			Bucket:           reading.Bucket,
@@ -99,14 +136,32 @@ func (u *quotaUsecase) save(ctx context.Context, host types.QuotaHost, readings 
 			Source:           source,
 		})
 		if err != nil {
-			return 0, xerrors.Errorf("invalid %s quota reading: %w", host, err)
+			rejected = append(rejected, rejectedQuotaReading(index, reading.Bucket))
+			continue
 		}
 		snapshots = append(snapshots, snapshot)
 	}
-	if err := u.deps.Repository.SaveLatest(ctx, snapshots); err != nil {
-		return 0, xerrors.Errorf("failed to save %s quota: %w", host, err)
+	saved := 0
+	if len(snapshots) > 0 {
+		written, err := u.deps.Repository.SaveLatest(ctx, snapshots)
+		if err != nil {
+			return 0, xerrors.Errorf("failed to save %s quota: %w", host, err)
+		}
+		saved = written
 	}
-	return len(snapshots), nil
+	if len(rejected) > 0 {
+		return saved, xerrors.Errorf("partial %s quota capture: %w", host, &application.QuotaRejectedReadingsError{
+			Host: host, Saved: saved, Rejected: rejected,
+		})
+	}
+	return saved, nil
+}
+
+func rejectedQuotaReading(index int, bucket types.QuotaBucket) application.QuotaRejectedReading {
+	if _, err := types.QuotaBucketOf(bucket.String()); err != nil {
+		return application.QuotaRejectedReading{Bucket: "#" + strconv.Itoa(index+1), Reason: application.QuotaRejectedInvalidBucket}
+	}
+	return application.QuotaRejectedReading{Bucket: bucket.String(), Reason: application.QuotaRejectedInvalidValue}
 }
 
 func (u *quotaUsecase) Report(ctx context.Context, refreshErrors map[types.QuotaHost]string) (apptypes.QuotaReport, error) {

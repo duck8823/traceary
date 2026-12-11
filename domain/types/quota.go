@@ -110,7 +110,10 @@ func (s QuotaSource) String() string { return string(s) }
 
 // QuotaBucket is a host-provided bucket identifier. Unknown identifiers are
 // accepted as long as they are short, printable labels; they are never
-// interpreted beyond the explicit window classification rules.
+// interpreted beyond the explicit window classification rules. "/" is
+// accepted because hosts namespace bucket IDs with it (for example a
+// model family and a pool); the ID is stored and shown verbatim and is never
+// used as a path.
 type QuotaBucket string
 
 const maxQuotaBucketLength = 64
@@ -123,7 +126,7 @@ func QuotaBucketOf(value string) (QuotaBucket, error) {
 	for _, r := range value {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-		case strings.ContainsRune("._:-", r):
+		case strings.ContainsRune("._:/-", r):
 		default:
 			return "", xerrors.Errorf("quota bucket contains an unsupported character: %w", ErrInvalidQuota)
 		}
