@@ -1,0 +1,1 @@
+Error: failed to execute CLI command: failed to initialize store: schema_migrations records version 12 ("x"), which this migration catalog does not contain; the store was initialized by an incompatible catalog

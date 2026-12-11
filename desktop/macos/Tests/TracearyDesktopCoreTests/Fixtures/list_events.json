@@ -1,0 +1,45 @@
+[
+  {
+    "event_id": "event-fixture-1",
+    "kind": "note",
+    "client": "cli",
+    "agent": "agent-a",
+    "session_id": "session-fixture-1",
+    "workspace": "example/demo",
+    "message": "再試行の調査メモ",
+    "created_at": "2026-04-08T13:00:00Z"
+  },
+  {
+    "event_id": "event-fixture-2",
+    "kind": "prompt",
+    "client": "",
+    "agent": "agent-a",
+    "session_id": "session-fixture-1",
+    "workspace": "example/demo",
+    "message": "prompt with hook provenance",
+    "source_hook": "user_prompt_submit",
+    "created_at": "2026-12-11T08:30:12.85593Z"
+  },
+  {
+    "event_id": "event-fixture-3",
+    "kind": "command_executed",
+    "client": "hook",
+    "agent": "agent-b",
+    "session_id": "session-fixture-2",
+    "workspace": "example/demo",
+    "message": "tool payload summary",
+    "created_at": "2026-12-11T08:30:12.972885+09:00",
+    "truncated": true,
+    "message_length": 120000,
+    "message_bytes": 240000
+  },
+  {
+    "event_id": "event-fixture-4",
+    "kind": "note",
+    "client": "cli",
+    "agent": "agent-a",
+    "session_id": "session-fixture-1",
+    "message": "",
+    "created_at": "not-a-time"
+  }
+]

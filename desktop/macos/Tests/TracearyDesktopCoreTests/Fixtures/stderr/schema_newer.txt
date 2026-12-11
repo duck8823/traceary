@@ -1,0 +1,1 @@
+Error: failed to execute CLI command: failed to initialize store: initialize operator store: failed to initialize store: failed to initialize SQLite connection: store requires reader version 9999; this reader supports 42

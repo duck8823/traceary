@@ -1,0 +1,1 @@
+Error: failed to execute CLI command: failed to initialize store: wait for shared store lease on /private/tmp/fixture/traceary.db.traceary.lock: context deadline exceeded; inspect holders with lsof /private/tmp/fixture/traceary.db.traceary.lock; store maintenance in progress (upgrade/compaction holding exclusive lease); retry shortly

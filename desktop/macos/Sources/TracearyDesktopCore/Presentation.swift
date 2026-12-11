@@ -1,0 +1,130 @@
+import Foundation
+
+/// How an error state is shown. Every ``QueryError`` class has its own
+/// title and symbol so different failures never look alike.
+public struct ErrorPresentation: Equatable, Sendable {
+    public let title: String
+    public let systemImage: String
+    public let message: String
+
+    public init(title: String, systemImage: String, message: String) {
+        self.title = title
+        self.systemImage = systemImage
+        self.message = message
+    }
+}
+
+extension QueryError {
+    public var presentation: ErrorPresentation {
+        switch self {
+        case let .cliNotFound(searched):
+            ErrorPresentation(
+                title: "Traceary CLI not found",
+                systemImage: "questionmark.app.dashed",
+                message: "No executable traceary at \(searched.joined(separator: ", ")). Install it or set its path in Settings."
+            )
+        case let .cliNotExecutable(path):
+            ErrorPresentation(
+                title: "Traceary CLI is not executable",
+                systemImage: "xmark.app",
+                message: "\(path) is not an executable file. Check the path in Settings."
+            )
+        case let .storeMissing(path):
+            ErrorPresentation(
+                title: "No Traceary store",
+                systemImage: "externaldrive.badge.questionmark",
+                message: "No store exists at \(path). The Desktop never creates a store; record work with the CLI or a host hook first, or set the store path in Settings."
+            )
+        case let .storeNotAFile(path):
+            ErrorPresentation(
+                title: "Store path is not a file",
+                systemImage: "folder.badge.questionmark",
+                message: "\(path) exists but is not a regular file."
+            )
+        case let .invalidStorePath(detail):
+            ErrorPresentation(title: "Invalid store path", systemImage: "exclamationmark.triangle", message: detail)
+        case let .schemaNewer(detail):
+            ErrorPresentation(
+                title: "Store is newer than the CLI",
+                systemImage: "arrow.up.circle",
+                message: "Upgrade traceary to read this store. Nothing was read. (\(detail))"
+            )
+        case let .incompatibleStore(detail):
+            ErrorPresentation(
+                title: "Incompatible store",
+                systemImage: "exclamationmark.octagon",
+                message: "The store was initialized by an incompatible Traceary build. Nothing was read. (\(detail))"
+            )
+        case let .migrationRequired(detail):
+            ErrorPresentation(
+                title: "Store needs an operator migration",
+                systemImage: "wrench.and.screwdriver",
+                message: "Run `traceary doctor` in Terminal and follow its guidance. The Desktop never migrates a store. (\(detail))"
+            )
+        case let .maintenance(detail):
+            ErrorPresentation(
+                title: "Store maintenance in progress",
+                systemImage: "hourglass",
+                message: "An upgrade or compaction holds the store. Refresh shortly. (\(detail))"
+            )
+        case let .timedOut(seconds):
+            ErrorPresentation(
+                title: "Read timed out",
+                systemImage: "clock.badge.exclamationmark",
+                message: "traceary did not answer within \(seconds.formatted()) s and was stopped. No records are shown."
+            )
+        case let .outputTooLarge(limit):
+            ErrorPresentation(
+                title: "Response too large",
+                systemImage: "arrow.up.bin",
+                message: "traceary wrote more than \(ByteCountFormatter.string(fromByteCount: Int64(limit), countStyle: .binary)) and was stopped. Partial output is never shown."
+            )
+        case let .recordNotFound(id):
+            ErrorPresentation(
+                title: "Record not found",
+                systemImage: "doc.questionmark",
+                message: "\(id) is not in the store."
+            )
+        case .cancelled:
+            ErrorPresentation(title: "Read cancelled", systemImage: "xmark.circle", message: "Refresh to read again.")
+        case let .launchFailed(detail):
+            ErrorPresentation(title: "Could not start traceary", systemImage: "bolt.horizontal.circle", message: detail)
+        case let .commandFailed(exitCode, detail):
+            ErrorPresentation(
+                title: "traceary reported an error",
+                systemImage: "exclamationmark.triangle",
+                message: "Exit status \(exitCode). \(detail)"
+            )
+        case let .malformedOutput(detail):
+            ErrorPresentation(
+                title: "Unexpected CLI output",
+                systemImage: "curlybraces",
+                message: "The output did not match the JSON contract (\(detail)). The CLI and Desktop versions may differ."
+            )
+        case let .invalidRequest(detail):
+            ErrorPresentation(title: "Request refused", systemImage: "hand.raised", message: detail)
+        }
+    }
+}
+
+/// Labels for the distinct value states, shared by rows, detail and the
+/// accessibility text.
+public enum ValueStateLabel {
+    public static let missing = "Missing"
+    public static let empty = "Empty"
+    public static let unknown = "Unknown"
+    public static let redacted = "Redacted"
+    public static let truncated = "Truncated"
+    public static let truncationUnknown = "Truncation unknown"
+    public static let invalid = "Invalid"
+
+    public static func describe(_ truncation: Truncation) -> String? {
+        switch truncation {
+        case .complete: nil
+        case .truncated(nil): truncated
+        case let .truncated(bytes?):
+            "\(truncated) (original \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)))"
+        case .unknown: truncationUnknown
+        }
+    }
+}

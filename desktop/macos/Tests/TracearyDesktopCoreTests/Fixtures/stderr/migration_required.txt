@@ -1,0 +1,1 @@
+Error: failed to execute CLI command: failed to initialize store: store has unapplied data-dependent migrations (versions 83); run `traceary doctor --fix`

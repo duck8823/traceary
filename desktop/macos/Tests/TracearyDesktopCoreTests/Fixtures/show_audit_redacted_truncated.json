@@ -1,0 +1,32 @@
+{
+  "event": {
+    "event_id": "event-fixture-audit-1",
+    "kind": "command_executed",
+    "client": "cli",
+    "agent": "agent-a",
+    "session_id": "session-fixture-1",
+    "workspace": "example/demo",
+    "message": "",
+    "created_at": "2026-04-08T14:30:00Z"
+  },
+  "command_audit": {
+    "command": "curl https://example.test",
+    "command_name": "unknown",
+    "input": "[REDACTED]",
+    "output": "Authorization: Bearer [REDACTED] and more output",
+    "input_truncated": false,
+    "output_truncated": true,
+    "output_original_bytes": 300000,
+    "exit_code": 1,
+    "failed": true,
+    "failure_reason": "unknown",
+    "sensitive": {
+      "matched": false,
+      "coverage": "partial",
+      "redaction": "unknown",
+      "intent_only": false,
+      "summary": "no sensitive path pattern matched",
+      "coverage_gap": "stdout_truncated"
+    }
+  }
+}
