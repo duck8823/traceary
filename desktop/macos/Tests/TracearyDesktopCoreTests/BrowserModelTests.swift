@@ -11,6 +11,9 @@ final class FakeQuerying: TracearyQuerying, @unchecked Sendable {
         var search: Result<SearchResults, QueryError> = .success(SearchResults(events: [], sessions: []))
         var memory: Result<[MemoryCandidate], QueryError> = .success([])
         var eventsDelay: Duration?
+        var memoryDelay: Duration?
+        var version = "traceary v0.0.0-fixture"
+        var versionDelay: Duration?
     }
 
     let script: Mutex<Script>
@@ -42,11 +45,18 @@ final class FakeQuerying: TracearyQuerying, @unchecked Sendable {
 
     func memoryCandidates(limit: Int) async throws(QueryError) -> Page<MemoryCandidate> {
         calls.withLock { $0.append("memory") }
-        let items = try script.withLock { $0.memory }.get()
+        let (result, delay) = script.withLock { ($0.memory, $0.memoryDelay) }
+        if let delay { try? await Task.sleep(for: delay) }
+        if Task.isCancelled { throw .cancelled }
+        let items = try result.get()
         return Page(items: items, completeness: .of(count: items.count, limit: limit))
     }
 
-    func cliVersion() async throws(QueryError) -> String { "traceary v0.0.0-fixture" }
+    func cliVersion() async throws(QueryError) -> String {
+        let (version, delay) = script.withLock { ($0.version, $0.versionDelay) }
+        if let delay { try? await Task.sleep(for: delay) }
+        return version
+    }
 }
 
 @MainActor
@@ -77,7 +87,7 @@ struct BrowserModelTests {
         let model = BrowserModel(adapter: FakeQuerying())
         model.start()
         await settle(model)
-        #expect(model.current.list == .empty(.recent))
+        #expect(model.current.list == .empty(.recent, .complete))
     }
 
     @Test("errors become the failed state and invent no rows")
@@ -187,7 +197,7 @@ struct BrowserModelTests {
         model.searchText = "nothing"
         model.submitSearch()
         await settle(model)
-        #expect(model.current.list == .empty(.search("nothing")))
+        #expect(model.current.list == .empty(.search("nothing"), .complete))
     }
 
     @Test("memory search filters loaded candidates locally, including Japanese text")
@@ -255,5 +265,99 @@ struct BrowserModelTests {
         }
         #expect(shown == hit)
         #expect(events.items.map(\.id) == ["e1"])
+    }
+
+    @Test("a filter with no match on a limit-reached page says later items were not checked")
+    func memoryFilterLimitReached() async {
+        let candidates = (1...3).map { MemoryCandidate(id: "m\($0)", fact: .value("fact \($0)")) }
+        let fake = FakeQuerying(.init(memory: .success(candidates)))
+        let model = BrowserModel(adapter: fake, limits: QueryLimits(listLimit: 3), section: .memory)
+        model.start()
+        await settle(model)
+        model.searchText = "absent"
+        model.submitSearch()
+        await settle(model)
+        #expect(model.current.list == .empty(.search("absent"), .limitReached(3)))
+        let shown = ListStatePresentation.empty(section: .memory, source: .search("absent"), completeness: .limitReached(3))
+        #expect(shown.title == "No match in the first 3")
+        #expect(shown.message.contains("Later items were not checked"))
+        #expect(shown != ListStatePresentation.empty(section: .memory, source: .search("absent"), completeness: .complete))
+        #expect(ListStatePresentation.emptySummary(.limitReached(3)) != ListStatePresentation.emptySummary(.complete))
+
+        model.searchText = "fact 2"
+        model.submitSearch()
+        await settle(model)
+        #expect(model.current.list.value?.items.map(\.id) == ["memory:m2"])
+        #expect(
+            ListStatePresentation.footer(section: .memory, source: .search("fact 2"), completeness: .limitReached(3))
+                == "Matches from the first 3 memory candidates only. Later items were not checked."
+        )
+    }
+
+    @Test("switching to a section that has not loaded never shows the previous section's detail")
+    func showResetsDetail() async {
+        let fake = FakeQuerying(.init(
+            events: .success([event("e1")]),
+            memory: .success([MemoryCandidate(id: "m1", fact: .value("fact"))]),
+            memoryDelay: .milliseconds(200)
+        ))
+        let model = BrowserModel(adapter: fake)
+        model.start()
+        await settle(model)
+        model.select("event:e1")
+        await settle(model)
+        guard case .loaded(.event) = model.detail else {
+            Issue.record("expected the event detail")
+            return
+        }
+        model.show(.memory)
+        #expect(model.detail == .noSelection)
+        await settle(model)
+        #expect(model.detail == .noSelection)
+    }
+
+    @Test("a section left mid-read is read again when shown, and keeps no stuck loading state")
+    func cancelledSectionReloads() async {
+        let fake = FakeQuerying(.init(events: .success([event("e1")]), eventsDelay: .milliseconds(200)))
+        let model = BrowserModel(adapter: fake)
+        model.start()
+        let historyLoad = model.listTask
+        model.show(.memory)
+        await historyLoad?.value
+        await settle(model)
+        #expect(model.state(of: .history).list == .idle)
+        fake.update { $0.eventsDelay = nil }
+        model.show(.history)
+        await settle(model)
+        #expect(model.current.list.value?.items.map(\.id) == ["event:e1"])
+    }
+
+    @Test("a superseded refresh does not clear the newer refresh's progress")
+    func staleRefreshKeepsProgress() async {
+        let fake = FakeQuerying(.init(events: .success([event("e1")])))
+        let model = BrowserModel(adapter: fake)
+        model.start()
+        await settle(model)
+        fake.update { $0.eventsDelay = .milliseconds(100) }
+        model.refresh()
+        let first = model.listTask
+        fake.update { $0.eventsDelay = .milliseconds(400) }
+        model.refresh()
+        await first?.value
+        #expect(model.current.isRefreshing, "the second refresh is still running")
+        await settle(model)
+        #expect(model.current.isRefreshing == false)
+    }
+
+    @Test("a replaced adapter's slow version result never overwrites the new one")
+    func versionFromReplacedAdapterIgnored() async {
+        let slow = FakeQuerying(.init(version: "traceary old", versionDelay: .milliseconds(300)))
+        let model = BrowserModel(adapter: slow)
+        model.start()
+        let oldVersion = model.versionTask
+        model.replaceAdapter(FakeQuerying(.init(version: "traceary new")))
+        await model.versionTask?.value
+        await oldVersion?.value
+        #expect(model.cliVersion == .loaded("traceary new"))
     }
 }

@@ -103,17 +103,14 @@ struct ErrorStateView: View {
 struct EmptyStateView: View {
     let section: SidebarSection
     let source: ListSource
+    let completeness: Completeness
 
     var body: some View {
-        switch source {
-        case .recent:
-            ContentUnavailableView(
-                "No \(section.title.lowercased())",
-                systemImage: "tray",
-                description: Text("The store was read successfully and holds no matching records.")
-            )
-        case let .search(query):
-            ContentUnavailableView.search(text: query)
-        }
+        let presentation = ListStatePresentation.empty(section: section, source: source, completeness: completeness)
+        ContentUnavailableView(
+            presentation.title,
+            systemImage: presentation.systemImage,
+            description: Text(presentation.message)
+        )
     }
 }

@@ -21,8 +21,13 @@ public final class BrowserModel {
 
     @ObservationIgnored var listTask: Task<Void, Never>?
     @ObservationIgnored var detailTask: Task<Void, Never>?
-    @ObservationIgnored private var listGeneration = 0
+    @ObservationIgnored var versionTask: Task<Void, Never>?
+    /// Per section, so a cancelled read of one section can still put that
+    /// section back to idle while another section loads.
+    @ObservationIgnored private var listGenerations: [SidebarSection: Int] = [:]
+    @ObservationIgnored private var listGenerationCounter = 0
     @ObservationIgnored private var detailGeneration = 0
+    @ObservationIgnored private var versionGeneration = 0
 
     public init(adapter: TracearyQuerying, limits: QueryLimits = .standard, section: SidebarSection = .history) {
         self.adapter = adapter
@@ -54,9 +59,13 @@ public final class BrowserModel {
         cancelInFlight()
         self.section = section
         searchText = current.query ?? ""
-        if current.list == .idle {
+        switch current.list {
+        case .idle, .loading:
+            // Rows are not there yet, so neither is the detail. Never leave
+            // the previous section's detail on screen under this section.
+            detail = current.selection == nil ? .noSelection : .loading
             startListLoad()
-        } else {
+        case .empty, .loaded, .failed:
             startDetailLoad()
         }
     }
@@ -102,6 +111,8 @@ public final class BrowserModel {
     /// old settings, so every section is reset.
     public func replaceAdapter(_ adapter: TracearyQuerying) {
         cancelInFlight()
+        versionTask?.cancel()
+        versionTask = nil
         self.adapter = adapter
         let selections = sections.mapValues(\.selection)
         sections = [:]
@@ -125,8 +136,9 @@ public final class BrowserModel {
     func startListLoad() {
         listTask?.cancel()
         let section = self.section
-        listGeneration += 1
-        let generation = listGeneration
+        listGenerationCounter += 1
+        let generation = listGenerationCounter
+        listGenerations[section] = generation
         listTask = Task { [weak self] in
             await self?.loadList(section: section, generation: generation)
         }
@@ -141,16 +153,23 @@ public final class BrowserModel {
         }
     }
 
+    /// Reads the CLI version with the current adapter. A result from an
+    /// earlier call (or a replaced adapter) is dropped.
     private func loadVersion() {
+        versionTask?.cancel()
         let adapter = self.adapter
+        versionGeneration += 1
+        let generation = versionGeneration
         cliVersion = .loading
-        Task { [weak self] in
+        versionTask = Task { [weak self] in
+            let outcome: LoadState<String>
             do throws(QueryError) {
-                let version = try await adapter.cliVersion()
-                self?.cliVersion = .loaded(version)
+                outcome = .loaded(try await adapter.cliVersion())
             } catch {
-                self?.cliVersion = .failed(error)
+                outcome = .failed(error)
             }
+            guard let self, generation == self.versionGeneration, !Task.isCancelled else { return }
+            self.cliVersion = outcome
         }
     }
 
@@ -170,16 +189,23 @@ public final class BrowserModel {
         } catch {
             outcome = .failure(error)
         }
-        guard generation == listGeneration, !Task.isCancelled else {
-            update(section) { $0.isRefreshing = false }
-            if case .loading = state(of: section).list { update(section) { $0.list = .idle } }
+        let isLatest = generation == listGenerations[section]
+        guard isLatest, !Task.isCancelled else {
+            // Cancelled without a successor: put the section back so the
+            // next visit reads again. A newer read owns the state otherwise.
+            if isLatest {
+                update(section) { state in
+                    state.isRefreshing = false
+                    if case .loading = state.list { state.list = .idle }
+                }
+            }
             return
         }
         update(section) { state in
             state.isRefreshing = false
             switch outcome {
             case let .success(content):
-                state.list = content.items.isEmpty ? .empty(source) : .loaded(content)
+                state.list = content.items.isEmpty ? .empty(source, content.completeness) : .loaded(content)
             case let .failure(error):
                 state.list = .failed(error)
             }
@@ -204,7 +230,9 @@ public final class BrowserModel {
         case (.memory, let query):
             let page = try await adapter.memoryCandidates(limit: limits.listLimit)
             // Memory search filters the loaded candidates locally; no other
-            // CLI command is allowlisted for D1.
+            // CLI command is allowlisted for D1. The page's completeness is
+            // kept: when the page hit its limit, later candidates were not
+            // checked, so "no match" only covers the first page.
             let items = page.items
                 .filter { query == nil || Self.matches($0, query: query ?? "") }
                 .map(ListItem.memory)

@@ -93,7 +93,9 @@ Each case below is its own enum case. None of them becomes an empty string:
 - Audit output: retained text, or "Not retained (metadata only, N bytes)"
   when the CLI reports `output_metadata` for a read-only tool. Such output
   is never shown as empty.
-- Lists: loading, empty, loaded (complete or limit reached), failed.
+- Lists: loading, empty (complete, or "no match in the first N; later
+  items not checked" when a local memory filter ran over a limit-reached
+  page), loaded (complete or limit reached), failed.
 - Errors: CLI not found or not executable, store missing, not a file,
   empty or not a SQLite database,
   schema newer than the CLI, incompatible store, operator migration

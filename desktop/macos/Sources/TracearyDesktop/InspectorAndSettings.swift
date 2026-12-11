@@ -50,7 +50,8 @@ struct InspectorView: View {
     private var listSummary: String {
         switch model.current.list {
         case .idle, .loading: "Reading…"
-        case .empty: "None"
+        case .empty(_, .complete): "None"
+        case let .empty(_, .limitReached(limit)): "None in the first \(limit), later not checked"
         case let .failed(error): error.presentation.title
         case let .loaded(content):
             switch content.completeness {

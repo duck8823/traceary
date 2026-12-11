@@ -60,10 +60,12 @@ public struct ListContent: Equatable, Sendable {
 
 /// A load's lifecycle. `empty` is its own state: a successful read that
 /// returned no rows is never shown as an error, and an error never as empty.
+/// It carries the completeness of the read, because "nothing in the first N
+/// records" is not "nothing at all".
 public enum LoadState<Value: Equatable & Sendable>: Equatable, Sendable {
     case idle
     case loading
-    case empty(ListSource)
+    case empty(ListSource, Completeness)
     case loaded(Value)
     case failed(QueryError)
 

@@ -76,7 +76,7 @@ struct RootView: View {
         switch state.list {
         case .idle, .loading: return "Reading…"
         case .failed: return "Not read"
-        case .empty: return "No records"
+        case let .empty(_, completeness): return ListStatePresentation.emptySummary(completeness)
         case let .loaded(content):
             let count = content.items.count
             let noun = count == 1 ? "record" : "records"

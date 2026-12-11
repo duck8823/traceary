@@ -19,8 +19,8 @@ struct ListColumnView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case let .failed(error):
                 ErrorStateView(error: error, retry: model.refresh)
-            case let .empty(source):
-                EmptyStateView(section: model.section, source: source)
+            case let .empty(source, completeness):
+                EmptyStateView(section: model.section, source: source, completeness: completeness)
             case let .loaded(content):
                 RecordList(model: model, content: content)
                     .id(model.section)
@@ -51,13 +51,13 @@ private struct RecordList: View {
                     } header: {
                         Text("Results for “\(query)”")
                     } footer: {
-                        CompletenessFooter(completeness: content.completeness)
+                        CompletenessFooter(section: model.section, content: content)
                     }
                 } else {
                     Section {
                         rows
                     } footer: {
-                        CompletenessFooter(completeness: content.completeness)
+                        CompletenessFooter(section: model.section, content: content)
                     }
                 }
             }
@@ -80,14 +80,12 @@ private struct RecordList: View {
 }
 
 private struct CompletenessFooter: View {
-    let completeness: Completeness
+    let section: SidebarSection
+    let content: ListContent
 
     var body: some View {
-        switch completeness {
-        case .complete:
-            EmptyView()
-        case let .limitReached(limit):
-            Label("Showing the first \(limit). More records may exist; narrow with search.", systemImage: "ellipsis.circle")
+        if let text = ListStatePresentation.footer(section: section, source: content.source, completeness: content.completeness) {
+            Label(text, systemImage: "ellipsis.circle")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

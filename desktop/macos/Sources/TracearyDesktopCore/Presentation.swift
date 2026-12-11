@@ -163,3 +163,69 @@ public enum ValueStateLabel {
         }
     }
 }
+
+/// Wording for list states that depend on completeness, kept here so the
+/// distinction between "none" and "none in the first N" is tested.
+public struct ListStatePresentation: Equatable, Sendable {
+    public let title: String
+    public let systemImage: String
+    public let message: String
+
+    /// The empty state. A limit-reached read that matched nothing is not
+    /// shown as "No Results": only the first N records were checked.
+    public static func empty(section: SidebarSection, source: ListSource, completeness: Completeness) -> ListStatePresentation {
+        switch (source, completeness) {
+        case (.recent, .complete):
+            ListStatePresentation(
+                title: "No \(section.title.lowercased())",
+                systemImage: "tray",
+                message: "The store was read successfully and holds no matching records."
+            )
+        case let (.search(query), .complete):
+            ListStatePresentation(
+                title: "No Results for “\(query)”",
+                systemImage: "magnifyingglass",
+                message: "Check the spelling or try a new search."
+            )
+        case let (.recent, .limitReached(limit)):
+            ListStatePresentation(
+                title: "No records in the first \(limit)",
+                systemImage: "ellipsis.circle",
+                message: "The first \(limit) records held nothing to show. Later records were not checked."
+            )
+        case let (.search(query), .limitReached(limit)):
+            ListStatePresentation(
+                title: "No match in the first \(limit)",
+                systemImage: "ellipsis.circle",
+                message: "Nothing in the first \(limit) \(section.itemNoun) matches “\(query)”. Later items were not checked and may match."
+            )
+        }
+    }
+
+    /// Short form for the window subtitle and the inspector.
+    public static func emptySummary(_ completeness: Completeness) -> String {
+        switch completeness {
+        case .complete: "No records"
+        case let .limitReached(limit): "No match in the first \(limit) · later items not checked"
+        }
+    }
+
+    /// Footer under loaded rows; `nil` when the read was complete.
+    public static func footer(section: SidebarSection, source: ListSource, completeness: Completeness) -> String? {
+        guard case let .limitReached(limit) = completeness else { return nil }
+        if section == .memory, case .search = source {
+            return "Matches from the first \(limit) \(section.itemNoun) only. Later items were not checked."
+        }
+        return "Showing the first \(limit). More records may exist; narrow with search."
+    }
+}
+
+extension SidebarSection {
+    var itemNoun: String {
+        switch self {
+        case .history: "records"
+        case .audit: "command audits"
+        case .memory: "memory candidates"
+        }
+    }
+}
