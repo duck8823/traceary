@@ -3,7 +3,11 @@ package cli
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"golang.org/x/xerrors"
@@ -136,5 +140,149 @@ func TestInspectHostContractProbesHostBinariesInOrder(t *testing.T) {
 				t.Fatalf("binaries (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// writeHostVersionScript writes an executable synthetic host CLI into dir.
+func writeHostVersionScript(t *testing.T, dir, name, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProbeHostVersionLineUsesSyntheticPathOnly(t *testing.T) {
+	overLimit := strings.Repeat("x", hostContractVersionOutputLimit+1)
+	tests := []struct {
+		name      string
+		scripts   map[string]string
+		binaries  []string
+		wantLine  string
+		wantFound bool
+		wantErr   string
+	}{
+		{
+			name:     "first binary on path wins",
+			scripts:  map[string]string{"agy": `printf '%s\n' "1.5.28"`, "antigravity": `printf '%s\n' "9.9.9"`},
+			binaries: []string{"agy", "antigravity"}, wantLine: "1.5.28", wantFound: true,
+		},
+		{
+			name:     "later binary is used when earlier is absent",
+			scripts:  map[string]string{"antigravity": `printf '%s\n' "1.5.28"`},
+			binaries: []string{"agy", "antigravity"}, wantLine: "1.5.28", wantFound: true,
+		},
+		{
+			name:     "stderr is combined like profile registration",
+			scripts:  map[string]string{"claude": `printf '%s\n' "2.1.341 (Claude Code)" >&2`},
+			binaries: []string{"claude"}, wantLine: "2.1.341 (Claude Code)", wantFound: true,
+		},
+		{
+			name:     "no binary on path is not found",
+			binaries: []string{"agy", "antigravity"},
+		},
+		{
+			name:     "non-zero exit is an error",
+			scripts:  map[string]string{"codex": `printf '%s\n' "codex-cli 0.175.0"; exit 3`},
+			binaries: []string{"codex"}, wantFound: true, wantErr: "run codex --version",
+		},
+		{
+			name:     "output over the limit is an error",
+			scripts:  map[string]string{"codex": `printf '%s' "` + overLimit + `"`},
+			binaries: []string{"codex"}, wantFound: true, wantErr: "codex --version output exceeds 4096 bytes",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, body := range tt.scripts {
+				writeHostVersionScript(t, dir, name, body)
+			}
+			t.Setenv("PATH", dir)
+			line, found, err := probeHostVersionLine(context.Background(), tt.binaries)
+			if diff := cmp.Diff(tt.wantFound, found); diff != "" {
+				t.Fatalf("found (-want +got):\n%s", diff)
+			}
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("error = %v, want containing %q", err, tt.wantErr)
+				}
+				if line != "" {
+					t.Fatalf("line returned with error: %q", line)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tt.wantLine, line); diff != "" {
+				t.Fatalf("line (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestProbeHostVersionLineTimesOut(t *testing.T) {
+	original := hostContractVersionProbeTimeout
+	hostContractVersionProbeTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { hostContractVersionProbeTimeout = original })
+	dir := t.TempDir()
+	writeHostVersionScript(t, dir, "claude", "exec sleep 5")
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	started := time.Now()
+	_, found, err := probeHostVersionLine(context.Background(), []string{"claude"})
+	if !found || err == nil {
+		t.Fatalf("hung probe accepted: found=%v err=%v", found, err)
+	}
+	if elapsed := time.Since(started); elapsed > 3*time.Second {
+		t.Fatalf("timeout not enforced: %s", elapsed)
+	}
+}
+
+func TestBoundedHostVersionOutputNeverRetainsBeyondLimit(t *testing.T) {
+	var output boundedHostVersionOutput
+	chunk := []byte(strings.Repeat("y", 3000))
+	for range 3 {
+		n, err := output.Write(chunk)
+		if err != nil || n != len(chunk) {
+			t.Fatalf("write = %d, %v", n, err)
+		}
+	}
+	if diff := cmp.Diff(hostContractVersionOutputLimit, len(output.data)); diff != "" {
+		t.Fatalf("retained bytes (-want +got):\n%s", diff)
+	}
+	if _, overflow := output.result(); !overflow {
+		t.Fatal("overflow not recorded")
+	}
+}
+
+func TestDisplayHostVersionLineRefusesUnsafeOutput(t *testing.T) {
+	tests := []struct {
+		name, line, want string
+	}{
+		{"printable line is quoted", "codex-cli 0.175.0", `"codex-cli 0.175.0"`},
+		{"line at 256 bytes is shown", strings.Repeat("a", 256), `"` + strings.Repeat("a", 256) + `"`},
+		{"line over 256 bytes is refused", strings.Repeat("a", 257), hostVersionUnprintable},
+		{"empty line is refused", "", hostVersionUnprintable},
+		{"control character is refused", "2.1.341\x1b[31m", hostVersionUnprintable},
+		{"newline is refused", "2.1.341\nsecond", hostVersionUnprintable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if diff := cmp.Diff(tt.want, displayHostVersionLine(tt.line)); diff != "" {
+				t.Fatalf("display (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestInspectHostContractDriftHintIsActionableForUsers(t *testing.T) {
+	t.Setenv(cliLanguageEnvKey, "en")
+	stubHostContractVersionProbe(t, func(context.Context, []string) (string, bool, error) {
+		return "codex-cli 0.176.0", true, nil
+	})
+	check, _ := inspectHostContract(context.Background(), "codex")
+	want := "no action is required: Traceary still binds this release to the contract, and this warning clears when a Traceary release records newer evidence. Use `traceary doctor --warnings-ok` to keep automation green meanwhile. (For maintainers: capture redacted live evidence for this release under docs/runtime/evidence.)"
+	if diff := cmp.Diff(want, check.Hint); diff != "" {
+		t.Fatalf("hint (-want +got):\n%s", diff)
 	}
 }

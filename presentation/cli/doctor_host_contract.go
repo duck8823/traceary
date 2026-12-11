@@ -1,10 +1,10 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -13,12 +13,43 @@ import (
 )
 
 const (
-	hostContractVersionProbeTimeout = 2 * time.Second
-	// hostContractVersionOutputLimit bounds the --version output kept in
-	// memory. Contract version lines are at most 256 bytes.
+	// hostContractVersionOutputLimit is the most --version output ever kept in
+	// memory; bytes beyond it are discarded and the probe is reported as
+	// unreadable. Contract version lines are at most 256 bytes.
 	hostContractVersionOutputLimit = 4096
 	hostVersionUnprintable         = "(unprintable)"
 )
+
+// hostContractVersionProbeTimeout matches the runtime profile --version probe.
+// It is a variable only so tests can exercise the timeout path quickly.
+var hostContractVersionProbeTimeout = 2 * time.Second
+
+// boundedHostVersionOutput mirrors the runtime profile probe writer: it keeps
+// at most hostContractVersionOutputLimit bytes and records overflow instead of
+// growing. Stdout and stderr share it, so writes are serialized.
+type boundedHostVersionOutput struct {
+	mu       sync.Mutex
+	data     []byte
+	overflow bool
+}
+
+func (w *boundedHostVersionOutput) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n := len(p)
+	if remaining := hostContractVersionOutputLimit - len(w.data); len(p) > remaining {
+		w.overflow = true
+		p = p[:remaining]
+	}
+	w.data = append(w.data, p...)
+	return n, nil
+}
+
+func (w *boundedHostVersionOutput) result() (string, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return strings.TrimSpace(string(w.data)), w.overflow
+}
 
 // hostContractDoctorTargets maps a doctor client to the contract host name and
 // the CLI binaries probed, in order. Clients without an observed contract
@@ -44,7 +75,7 @@ func probeHostVersionLine(ctx context.Context, binaries []string) (string, bool,
 		probeCtx, cancel := context.WithTimeout(ctx, hostContractVersionProbeTimeout)
 		command := exec.CommandContext(probeCtx, path, "--version") // #nosec G204 -- fixed host CLI resolved from PATH and fixed argument
 		command.WaitDelay = 200 * time.Millisecond
-		var output bytes.Buffer
+		var output boundedHostVersionOutput
 		command.Stdout = &output
 		command.Stderr = &output
 		runErr := command.Run()
@@ -52,10 +83,11 @@ func probeHostVersionLine(ctx context.Context, binaries []string) (string, bool,
 		if runErr != nil {
 			return "", true, xerrors.Errorf("run %s --version: %w", binary, runErr)
 		}
-		if output.Len() > hostContractVersionOutputLimit {
+		line, overflow := output.result()
+		if overflow {
 			return "", true, xerrors.Errorf("%s --version output exceeds %d bytes", binary, hostContractVersionOutputLimit)
 		}
-		return strings.TrimSpace(output.String()), true, nil
+		return line, true, nil
 	}
 	return "", false, nil
 }
@@ -124,8 +156,8 @@ func inspectHostContract(ctx context.Context, client string) (doctorCheck, bool)
 				client, shown, contract.ID(), drift.MinorsPast, verified, drift.Ceiling,
 			),
 			Hint: Localize(
-				"capture a redacted live hook payload from this release and append it to the contract's verified evidence (docs/runtime/evidence)",
-				"この release の redacted な live hook payload を取得し、contract の verified evidence に追加してください (docs/runtime/evidence)",
+				"no action is required: Traceary still binds this release to the contract, and this warning clears when a Traceary release records newer evidence. Use `traceary doctor --warnings-ok` to keep automation green meanwhile. (For maintainers: capture redacted live evidence for this release under docs/runtime/evidence.)",
+				"対応は不要です。Traceary はこの release を引き続き contract に binding しており、新しい evidence を記録した Traceary release でこの警告は解消します。それまで自動化を green に保つには `traceary doctor --warnings-ok` を使ってください。(maintainer 向け: この release の redacted な live evidence を docs/runtime/evidence に記録してください。)",
 			),
 		}, true
 	}
