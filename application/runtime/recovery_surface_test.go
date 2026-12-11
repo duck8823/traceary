@@ -48,3 +48,21 @@ func TestRuntimeResumeSurfacesAnUnpersistedRecoveryRecord(t *testing.T) {
 		})
 	}
 }
+
+// TestRuntimeResumeRefusesARetiredDormantRun proves that once retention has
+// retired a never-resumed run's record, resuming that run answers changed and
+// never starts a native process.
+func TestRuntimeResumeRefusesARetiredDormantRun(t *testing.T) {
+	owner, request, factory, journal, _ := resumeFixture(t)
+	journal.mu.Lock()
+	journal.records = nil
+	journal.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := owner.Resume(ctx, request); !errors.Is(err, domain.ErrChanged) {
+		t.Fatalf("resume of a retired run was not refused as changed: %v", err)
+	}
+	if factory.calls.Load() != 0 {
+		t.Fatal("a resume of a retired run started a native process")
+	}
+}

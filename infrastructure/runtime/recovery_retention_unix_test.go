@@ -136,8 +136,8 @@ func TestRecoveryRetentionNeverRetiresRecoverableOrUncertainUnits(t *testing.T) 
 		seed func(h *recoveryHistory)
 	}{
 		{name: "an eligible candidate is retired first", seed: func(h *recoveryHistory) { h.consumedUnit(candidate, successor) }},
-		{name: "a never resumed record stays resumable", seed: func(h *recoveryHistory) { h.resumable(candidate) }},
-		{name: "a record with only failed-before-start attempts stays resumable", seed: func(h *recoveryHistory) {
+		{name: "a settled unit is preferred over an older never resumed record", seed: func(h *recoveryHistory) { h.resumable(candidate) }},
+		{name: "a settled unit is preferred over an older record with only failed-before-start attempts", seed: func(h *recoveryHistory) {
 			h.resumable(candidate)
 			h.attempt(candidate, successor, domain.ResumeFailedBeforeStart)
 		}},
@@ -239,24 +239,25 @@ func mustDomainSnapshot(t *testing.T, row launchRecord, state domain.RunState) d
 	return descriptor.Snapshot()
 }
 
-// TestRecoveryRetentionRejectsVisiblyWhenNothingIsSettled proves both bounds
-// refuse the new entry with the limit error and leave the document unchanged.
-func TestRecoveryRetentionRejectsVisiblyWhenNothingIsSettled(t *testing.T) {
+// TestRecoveryRetentionRejectsVisiblyWhenNothingIsEligible proves both bounds
+// refuse the new entry with the limit error and leave the document unchanged
+// when no unit is settled or dormant: every record belongs to a live run, or
+// the only dormant unit is the admitted attempt's own origin.
+func TestRecoveryRetentionRejectsVisiblyWhenNothingIsEligible(t *testing.T) {
 	for _, kind := range []string{"records", "attempts"} {
 		t.Run(kind, func(t *testing.T) {
 			h := newRecoveryHistory(t)
-			h.resumable(0)
 			if kind == "records" {
-				for i := 1; i < domain.MaxLaunchRequests; i++ {
-					h.resumable(i)
+				for i := range domain.MaxLaunchRequests {
+					h.launch(i, domain.RunLive, false)
+					h.record(i, false)
 				}
 				h.launch(9000, domain.RunExited, false)
 			} else {
-				for i := 1; i < domain.MaxLaunchRequests; i++ {
+				h.resumable(0)
+				for i := range domain.MaxLaunchRequests {
 					h.attempt(0, 2000+i, domain.ResumeFailedBeforeStart)
 				}
-				h.resumable(1)
-				h.attempt(1, 2000, domain.ResumeFailedBeforeStart)
 			}
 			store, root := h.write()
 			_, before := readRecoveryFile(t, root)
@@ -330,8 +331,9 @@ func TestRecoveryRetentionAdmitsAttemptsByRetiringASettledUnit(t *testing.T) {
 }
 
 // TestRecoveryRetentionSummaryIsBoundToItsVersion mirrors the #2509 envelope
-// rules: version 2 carries both summaries, version 1 carries none, and a
-// version-1-only reader refuses retained history as unsupported.
+// rules: version 2 always carries the record summary (the attempt and dormant
+// summaries only once something of that kind was retired), version 1 carries
+// none, and a version-1-only reader refuses retained history as unsupported.
 func TestRecoveryRetentionSummaryIsBoundToItsVersion(t *testing.T) {
 	h := newRecoveryHistory(t)
 	h.consumedUnit(0, 1)
@@ -344,6 +346,7 @@ func TestRecoveryRetentionSummaryIsBoundToItsVersion(t *testing.T) {
 	valid.Version = retentionVersion
 	valid.RetiredRecords = &retentionRecord{Retired: retired, Revision: revision}
 	valid.RetiredAttempts = &retentionRecord{Retired: retired, Revision: revision}
+	valid.RetiredDormant = &retentionRecord{Retired: retired, Revision: revision}
 	executionRevision := uint64(len(execution.Profiles) + len(execution.Launches) + 1)
 	execution.Revision = &executionRevision
 	data, err := encodeRecovery(valid, execution)
@@ -357,14 +360,28 @@ func TestRecoveryRetentionSummaryIsBoundToItsVersion(t *testing.T) {
 	if diff := cmp.Diff(valid, loaded); diff != "" {
 		t.Fatalf("version-2 round trip (-want +got):\n%s", diff)
 	}
+	recordsOnly := valid
+	recordsOnly.RetiredAttempts, recordsOnly.RetiredDormant = nil, nil
+	body, err := json.Marshal(recordsOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = decodeRecovery(body, execution); err != nil {
+		t.Fatalf("version 2 with only a record summary rejected: %v", err)
+	}
 	legacy := strictDocument{maxArray: defaultUniqueArrayBound, invalid: domain.ErrInvalid, unsupported: domain.ErrUnsupported, version: documentVersion, accepts: acceptVersions(retentionFreeVersion)}
 	var old recoveryEnvelope
 	if err = legacy.decode(data, &old); !errors.Is(err, domain.ErrUnsupported) {
 		t.Fatalf("version-1 reader accepted retained history: %v", err)
 	}
 	for name, mutate := range map[string]func(*recoveryEnvelope){
-		"version 2 without summaries":          func(d *recoveryEnvelope) { d.RetiredRecords, d.RetiredAttempts = nil, nil },
-		"version 2 with only a record summary": func(d *recoveryEnvelope) { d.RetiredAttempts = nil },
+		"version 2 without summaries":        func(d *recoveryEnvelope) { d.RetiredRecords, d.RetiredAttempts, d.RetiredDormant = nil, nil, nil },
+		"version 2 without a record summary": func(d *recoveryEnvelope) { d.RetiredRecords = nil },
+		"dormant exceeding retired records": func(d *recoveryEnvelope) {
+			d.RetiredDormant = &retentionRecord{Retired: retired + 1, Revision: revision}
+		},
+		"dormant revision beyond document":     func(d *recoveryEnvelope) { d.RetiredDormant = &retentionRecord{Retired: 1, Revision: revision + 1} },
+		"zero dormant count with a summary":    func(d *recoveryEnvelope) { d.RetiredDormant = &retentionRecord{Retired: 0, Revision: 1} },
 		"version 1 with summaries":             func(d *recoveryEnvelope) { d.Version = retentionFreeVersion },
 		"summary exceeding consumed revisions": func(d *recoveryEnvelope) { d.RetiredRecords = &retentionRecord{Retired: revision, Revision: revision} },
 		"summary revision beyond document":     func(d *recoveryEnvelope) { d.RetiredAttempts = &retentionRecord{Retired: 1, Revision: revision + 1} },
@@ -394,19 +411,22 @@ func TestRecoveryRetentionSurvivesOfflineForget(t *testing.T) {
 		h.resumable(i)
 	}
 	store, root := h.write()
-	h.launch(9000, domain.RunExited, false)
-	if err := store.ReserveLaunch(ctx, mustDomainSnapshot(t, h.execution.Launches[len(h.execution.Launches)-1], domain.RunReserved)); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SaveLaunch(ctx, mustDomainSnapshot(t, h.execution.Launches[len(h.execution.Launches)-1], domain.RunLive)); err != nil {
-		t.Fatal(err)
-	}
-	record, err := domain.NewRecoveryRecord(h.binding(9000))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = store.SaveRecovery(ctx, record.Snapshot()); err != nil {
-		t.Fatal(err)
+	// The first admission retires the settled unit, the second a dormant one.
+	for _, run := range []int{9000, 9001} {
+		h.launch(run, domain.RunExited, false)
+		if err := store.ReserveLaunch(ctx, mustDomainSnapshot(t, h.execution.Launches[len(h.execution.Launches)-1], domain.RunReserved)); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SaveLaunch(ctx, mustDomainSnapshot(t, h.execution.Launches[len(h.execution.Launches)-1], domain.RunLive)); err != nil {
+			t.Fatal(err)
+		}
+		record, err := domain.NewRecoveryRecord(h.binding(run))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = store.SaveRecovery(ctx, record.Snapshot()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	audit, err := OpenMetadataStore(root, MaxRegistryBytes)
 	if err != nil {
@@ -424,17 +444,20 @@ func TestRecoveryRetentionSurvivesOfflineForget(t *testing.T) {
 		t.Fatalf("forget: %v", err)
 	}
 	doc, _ := readRecoveryFile(t, root)
-	got := []any{doc.Version, len(doc.Records), doc.RetiredRecords.Retired, doc.RetiredAttempts.Retired}
-	if diff := cmp.Diff([]any{retentionVersion, 0, uint64(1), uint64(1)}, got); diff != "" {
+	if doc.RetiredDormant == nil {
+		t.Fatal("forget dropped the dormant retention summary")
+	}
+	got := []any{doc.Version, len(doc.Records), doc.RetiredRecords.Retired, doc.RetiredAttempts.Retired, doc.RetiredDormant.Retired}
+	if diff := cmp.Diff([]any{retentionVersion, 0, uint64(2), uint64(1), uint64(1)}, got); diff != "" {
 		t.Fatalf("forget dropped the retention summary (-want +got):\n%s", diff)
 	}
 }
 
-// TestRecoveryUnitSettledGuardsUnreachableStates pins the defensive rules that
+// TestRecoveryUnitClassGuardsUnreachableStates pins the defensive rules that
 // the codec already makes unreachable through the store: an unexited record
 // never counts as consumed, and the unit of an explicitly kept origin (the
-// proposal being admitted) is never selected.
-func TestRecoveryUnitSettledGuardsUnreachableStates(t *testing.T) {
+// proposal being admitted) is never selected, settled or dormant.
+func TestRecoveryUnitClassGuardsUnreachableStates(t *testing.T) {
 	h := newRecoveryHistory(t)
 	h.consumedUnit(0, 1)
 	runs := map[string]domain.RunSnapshot{}
@@ -452,20 +475,25 @@ func TestRecoveryUnitSettledGuardsUnreachableStates(t *testing.T) {
 	exited := mustRecord(t, h.recovery.Records[0])
 	unexited := exited
 	unexited.ExitObserved, unexited.ExitCode = false, 0
-	got := []bool{
-		recoveryUnitSettled(exited, []domain.ResumeAttemptState{attempt.Snapshot()}, runs),
-		recoveryUnitSettled(unexited, []domain.ResumeAttemptState{attempt.Snapshot()}, runs),
+	got := []recoveryUnitClass{
+		classifyRecoveryUnit(exited, []domain.ResumeAttemptState{attempt.Snapshot()}, runs),
+		classifyRecoveryUnit(unexited, []domain.ResumeAttemptState{attempt.Snapshot()}, runs),
+		classifyRecoveryUnit(exited, nil, runs),
+		classifyRecoveryUnit(unexited, nil, runs),
 	}
-	if diff := cmp.Diff([]bool{true, false}, got); diff != "" {
-		t.Fatalf("settled predicate (-want +got):\n%s", diff)
+	if diff := cmp.Diff([]recoveryUnitClass{recoveryUnitSettled, recoveryUnitKept, recoveryUnitDormant, recoveryUnitKept}, got); diff != "" {
+		t.Fatalf("unit classification (-want +got):\n%s", diff)
 	}
 	revision := uint64(10)
 	h.recovery.Revision = &revision
-	doc := h.recovery
-	if err := retireRecoveryUnit(&doc, h.execution, historyIdentity(0).Run); !errors.Is(err, domain.ErrLimit) {
-		t.Fatalf("kept origin was retired: %v", err)
-	}
-	if err := retireRecoveryUnit(&doc, h.execution, ""); err != nil || len(doc.Records) != 0 {
-		t.Fatalf("eligible unit not retired: %v %d", err, len(doc.Records))
+	for _, attempts := range [][]resumeAttemptRecord{h.recovery.Attempts, {}} {
+		doc := h.recovery
+		doc.Attempts = attempts
+		if err := retireRecoveryUnit(&doc, h.execution, historyIdentity(0).Run); !errors.Is(err, domain.ErrLimit) {
+			t.Fatalf("kept origin was retired: %v", err)
+		}
+		if err := retireRecoveryUnit(&doc, h.execution, ""); err != nil || len(doc.Records) != 0 {
+			t.Fatalf("eligible unit not retired: %v %d", err, len(doc.Records))
+		}
 	}
 }
