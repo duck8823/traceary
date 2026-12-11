@@ -20,6 +20,34 @@ This ADR retains UI/integrated Desktop gates and every historical failed/unrun
 result. Neither framework is adopted; #2424 and #2414 remain open. Muse native
 work stays deferred. No native or security test is waived by the scheduling split.
 
+## 2026-12-11 framework decision: native SwiftUI
+
+The maintainer chose the Desktop UI framework on 2026-12-11: a **native macOS
+app in SwiftUI** (AppKit where SwiftUI lacks an API), macOS 26+, macOS only for
+the first wave, following the Human Interface Guidelines with Liquid Glass on the
+control layer (sidebar, toolbar, sheets) and an opaque content layer (terminal,
+diff). An Electron adoption recorded earlier the same day is superseded: Electron
+has no supported Liquid Glass API.
+
+- Every Electron/Wails v2 measurement, failure and unexecuted gate below stays as
+  recorded. Those results do not qualify SwiftUI. **No SwiftUI measurement exists
+  yet.**
+- The SwiftUI spike runs under the
+  [protocol fixed before measurement](../research/desktop-swiftui-spike-protocol.md),
+  with the thresholds below carried over unchanged. Terminal renderer and diff
+  view are candidates to evaluate there; xterm.js and Monaco are no longer
+  candidates.
+- Electron renderer hardening (sandbox, context isolation, Node disabled, CSP,
+  fuses) no longer applies to the chosen UI. It is replaced by App Sandbox,
+  hardened runtime, code signing and notarization. The typed IPC boundary to the
+  Go daemon stays (the Unix socket contract owned by #2471).
+- Windows/Linux Desktop stays out of the first wave.
+
+Unchanged: no agent wrappers, Session stays a log grouping identity, credentials
+stay with each host CLI, unknown host/version states stay `unknown`. Status stays
+Proposed; this decision passes no D0 gate and does not accept D0. #2424 and #2414
+stay open.
+
 ## Requirement summary
 
 The Desktop must show the correct worktree, terminal, history and attention target
@@ -496,8 +524,10 @@ Desktop does not silently unwrap, replace or create it.
 
 Both CLI and daemon verify the connected peer UID. Validate every path component
 from the user-owned state root; reject symlinks/unsafe ownership or permissions.
-Create the private runtime directory with 0700, bind under umask 077, revalidate
-path/socket ownership and inode after bind/connect and reject detected races.
+Create the private runtime directory with 0700, bind under the process umask and
+narrow the socket to 0600 before use (the process umask is never changed; see
+[daemon lifecycle](../runtime/daemon-lifecycle.md)), revalidate path/socket
+ownership and inode after bind/connect and reject detected races.
 Component checks alone are not a proof against same-UID TOCTOU; implementation
 needs descriptor-relative/no-follow operations and native negative tests. The
 private directory and peer identity are primary controls, not socket mode alone.
@@ -522,7 +552,8 @@ partial sends; no automatic resend.
 Executable/argv/env profiles are changed only through explicitly confirmed
 native host configuration; the renderer references an allowlisted profile ID,
 not arbitrary commands. D9 must verify app/update signatures, notarization and
-hardened-runtime policy and Electron fuses before distribution. Local ad-hoc
+hardened-runtime and App Sandbox policy before distribution (Electron fuses
+applied only to the superseded Electron candidate). Local ad-hoc
 fixture signing is not distribution certification.
 
 ### Lifetime, tests and implementation traceability
@@ -571,7 +602,7 @@ final-head CI still apply; native gates cannot be replaced by documentation chec
 - [ ] Equivalent native UI measurements and all manual mandatory gates.
 - [x] Independent Anthropic/Claude packet review completed; findings are triaged, not treated as approval.
 - [x] Final-delta Anthropic/Claude review of `5b0b41d6` on 2026-10-18; its lexical/ledger conditions are verified separately by the main session.
-- [ ] Maintainer architecture/framework adoption decision.
+- [ ] Maintainer architecture/framework adoption decision. The framework was chosen on 2026-12-11 (native SwiftUI); adoption for D1 still requires the spike evidence.
 - [ ] Full D0 acceptance and Status change to Accepted.
 - [x] D1–D10 planning child issues created with ownership, dependencies, positive/negative acceptance, validation and rollback; UI implementation remains blocked on UI D0; headless runtime follows human-accepted R0 #2471.
 Proposed-document delivery: on 2026-10-18 the maintainer explicitly authorized
