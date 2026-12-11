@@ -5,6 +5,7 @@ import (
 	"io"
 	"math"
 	"sort"
+	"strconv"
 	"time"
 
 	"golang.org/x/xerrors"
@@ -78,6 +79,10 @@ func (u *quotaUsecase) RefreshCodex(ctx context.Context) (int, error) {
 	return u.save(ctx, types.QuotaHostCodex, readings, u.deps.Clock.Now().UTC())
 }
 
+// save validates each reading on its own: a bad bucket (invalid ID, zero
+// reset time, out-of-range value) is reported through
+// application.QuotaRejectedReadingsError while the valid buckets of the same
+// capture are still recorded.
 func (u *quotaUsecase) save(ctx context.Context, host types.QuotaHost, readings []application.QuotaReading, now time.Time) (int, error) {
 	if len(readings) == 0 {
 		return 0, nil
@@ -87,7 +92,8 @@ func (u *quotaUsecase) save(ctx context.Context, host types.QuotaHost, readings 
 		return 0, xerrors.Errorf("invalid quota host: %w", err)
 	}
 	snapshots := make([]model.QuotaSnapshot, 0, len(readings))
-	for _, reading := range readings {
+	var rejected []application.QuotaRejectedReading
+	for index, reading := range readings {
 		snapshot, err := model.QuotaSnapshotOf(model.QuotaSnapshotInput{
 			Host:             host,
 			Bucket:           reading.Bucket,
@@ -99,14 +105,31 @@ func (u *quotaUsecase) save(ctx context.Context, host types.QuotaHost, readings 
 			Source:           source,
 		})
 		if err != nil {
-			return 0, xerrors.Errorf("invalid %s quota reading: %w", host, err)
+			rejected = append(rejected, rejectedQuotaReading(index, reading.Bucket))
+			continue
 		}
 		snapshots = append(snapshots, snapshot)
 	}
-	if err := u.deps.Repository.SaveLatest(ctx, snapshots); err != nil {
-		return 0, xerrors.Errorf("failed to save %s quota: %w", host, err)
+	saved := 0
+	if len(snapshots) > 0 {
+		if err := u.deps.Repository.SaveLatest(ctx, snapshots); err != nil {
+			return 0, xerrors.Errorf("failed to save %s quota: %w", host, err)
+		}
+		saved = len(snapshots)
 	}
-	return len(snapshots), nil
+	if len(rejected) > 0 {
+		return saved, xerrors.Errorf("partial %s quota capture: %w", host, &application.QuotaRejectedReadingsError{
+			Host: host, Saved: saved, Rejected: rejected,
+		})
+	}
+	return saved, nil
+}
+
+func rejectedQuotaReading(index int, bucket types.QuotaBucket) application.QuotaRejectedReading {
+	if _, err := types.QuotaBucketOf(bucket.String()); err != nil {
+		return application.QuotaRejectedReading{Bucket: "#" + strconv.Itoa(index+1), Reason: application.QuotaRejectedInvalidBucket}
+	}
+	return application.QuotaRejectedReading{Bucket: bucket.String(), Reason: application.QuotaRejectedInvalidValue}
 }
 
 func (u *quotaUsecase) Report(ctx context.Context, refreshErrors map[types.QuotaHost]string) (apptypes.QuotaReport, error) {

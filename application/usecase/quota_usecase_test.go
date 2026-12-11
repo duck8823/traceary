@@ -176,3 +176,49 @@ func TestQuotaUsecase_CaptureStatuslineFailures(t *testing.T) {
 		})
 	}
 }
+
+// One bad bucket (zero reset time, invalid ID) must not drop the valid
+// buckets of the same capture, and the rejection must be reported without
+// echoing an invalid ID.
+func TestQuotaUsecase_CaptureStatuslineRecordsValidBucketsAndReportsRejected(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	repo := &memoryQuotaRepository{}
+	uc := usecase.NewQuotaUsecase(usecase.QuotaUsecaseDependencies{
+		Statusline: map[types.QuotaHost]application.QuotaStatuslineSource{
+			types.QuotaHostAntigravity: stubStatuslineSource{readings: []application.QuotaReading{
+				{Bucket: "gemini/pro", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(50.0), ResetsAt: types.Some(now.Add(time.Hour))},
+				{Bucket: "zero-reset", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(10.0), ResetsAt: types.Some(time.Time{})},
+				{Bucket: "PRIVATE id with spaces", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(20.0)},
+				{Bucket: "shared-pool", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(40.0)},
+			}},
+		},
+		Repository: repo,
+		Clock:      &quotaClock{now: now},
+	})
+	n, err := uc.CaptureStatusline(context.Background(), types.QuotaHostAntigravity, strings.NewReader("{}"))
+	if n != 2 {
+		t.Fatalf("CaptureStatusline() saved = %d, want 2 (err %v)", n, err)
+	}
+	var rejected *application.QuotaRejectedReadingsError
+	if !errors.As(err, &rejected) {
+		t.Fatalf("CaptureStatusline() error = %v, want QuotaRejectedReadingsError", err)
+	}
+	wantRejected := []application.QuotaRejectedReading{
+		{Bucket: "zero-reset", Reason: application.QuotaRejectedInvalidValue},
+		{Bucket: "#3", Reason: application.QuotaRejectedInvalidBucket},
+	}
+	if diff := cmp.Diff(wantRejected, rejected.Rejected); diff != "" {
+		t.Fatalf("rejected mismatch (-want +got):\n%s", diff)
+	}
+	if rejected.Saved != 2 || strings.Contains(err.Error(), "PRIVATE") {
+		t.Fatalf("rejected error = %v", err)
+	}
+	var saved []string
+	for _, snapshot := range repo.saved {
+		saved = append(saved, snapshot.Bucket().String())
+	}
+	if diff := cmp.Diff([]string{"gemini/pro", "shared-pool"}, saved); diff != "" {
+		t.Fatalf("saved buckets mismatch (-want +got):\n%s", diff)
+	}
+}

@@ -114,8 +114,9 @@ type antigravityQuotaPayload struct {
 	Quota   map[string]*antigravityQuotaBucket `json:"quota"`
 }
 
-// Decode returns one reading per valid bucket. Buckets with an invalid ID are
-// skipped instead of failing the whole payload.
+// Decode returns one reading per bucket. The bucket ID is passed through
+// unvalidated: the use case validates each reading on its own, records the
+// valid ones and reports a rejected bucket instead of silently dropping it.
 func (AntigravityQuotaSource) Decode(_ context.Context, input io.Reader, now time.Time) ([]application.QuotaReading, error) {
 	var payload antigravityQuotaPayload
 	if err := readQuotaStatusline(input, &payload); err != nil {
@@ -134,13 +135,12 @@ func (AntigravityQuotaSource) Decode(_ context.Context, input io.Reader, now tim
 		if len(readings) == maxAntigravityQuotaBuckets {
 			break
 		}
-		bucket, err := types.QuotaBucketOf(key)
 		value := payload.Quota[key]
-		if err != nil || value == nil {
+		if value == nil {
 			continue
 		}
 		reading := application.QuotaReading{
-			Bucket:           bucket,
+			Bucket:           types.QuotaBucket(key),
 			Window:           types.QuotaWindowUnclassified,
 			RemainingPercent: remainingFromFraction(value.RemainingFraction),
 			ResetsAt:         antigravityResetTime(value, now),
@@ -153,7 +153,9 @@ func (AntigravityQuotaSource) Decode(_ context.Context, input io.Reader, now tim
 
 func antigravityResetTime(value *antigravityQuotaBucket, now time.Time) types.Optional[time.Time] {
 	if value.ResetTime != nil {
-		if parsed, err := time.Parse(time.RFC3339, *value.ResetTime); err == nil {
+		// A zero or pre-epoch reset_time (for example 0001-01-01T00:00:00Z)
+		// is a placeholder, not a reset: fall back to reset_in_seconds.
+		if parsed, err := time.Parse(time.RFC3339, *value.ResetTime); err == nil && parsed.Unix() > 0 {
 			return types.Some(parsed.UTC())
 		}
 	}

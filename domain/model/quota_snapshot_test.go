@@ -30,7 +30,7 @@ func TestQuotaSnapshotOf_RejectsInvalidFields(t *testing.T) {
 	tests := map[string]func(*model.QuotaSnapshotInput){
 		"unknown host":           func(in *model.QuotaSnapshotInput) { in.Host = "gemini" },
 		"empty bucket":           func(in *model.QuotaSnapshotInput) { in.Bucket = "" },
-		"bucket with slash":      func(in *model.QuotaSnapshotInput) { in.Bucket = "a/b" },
+		"bucket with space":      func(in *model.QuotaSnapshotInput) { in.Bucket = "a b" },
 		"unknown window":         func(in *model.QuotaSnapshotInput) { in.Window = "daily" },
 		"source of another host": func(in *model.QuotaSnapshotInput) { in.Source = types.QuotaSourceCodexAppServer },
 		"remaining above 100":    func(in *model.QuotaSnapshotInput) { in.RemainingPercent = types.Some(100.1) },

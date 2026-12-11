@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/duck8823/traceary/domain/types"
@@ -11,6 +13,9 @@ import (
 
 // QuotaReading is one allowlisted bucket value decoded from a host-owned
 // surface. It never carries raw payload text, account identifiers or email.
+// Bucket may be an unvalidated host ID; the use case validates every reading
+// on its own when it builds the snapshot, so one bad bucket never drops the
+// others.
 type QuotaReading struct {
 	Bucket           types.QuotaBucket
 	Window           types.QuotaWindow
@@ -59,4 +64,36 @@ func QuotaReadErrorCode(err error) string {
 		return readErr.Code
 	}
 	return QuotaReadErrorRequestFailed
+}
+
+// QuotaRejectedReading names one reading that failed validation. Bucket is
+// the host ID only when that ID is itself valid; otherwise it is the
+// reading's position ("#3"), so an invalid ID is never echoed.
+type QuotaRejectedReading struct {
+	Bucket string
+	Reason string
+}
+
+// Rejected reading reasons.
+const (
+	QuotaRejectedInvalidBucket = "invalid bucket id"
+	QuotaRejectedInvalidValue  = "invalid value"
+)
+
+// QuotaRejectedReadingsError reports readings that were not recorded while
+// the valid readings of the same capture were. It carries no payload text.
+type QuotaRejectedReadingsError struct {
+	Host     types.QuotaHost
+	Saved    int
+	Rejected []QuotaRejectedReading
+}
+
+// Error lists the rejected buckets and their reasons.
+func (e *QuotaRejectedReadingsError) Error() string {
+	parts := make([]string, 0, len(e.Rejected))
+	for _, rejected := range e.Rejected {
+		parts = append(parts, rejected.Bucket+" ("+rejected.Reason+")")
+	}
+	return strconv.Itoa(len(e.Rejected)) + " " + e.Host.String() + " quota reading(s) rejected, " +
+		strconv.Itoa(e.Saved) + " recorded: " + strings.Join(parts, ", ")
 }

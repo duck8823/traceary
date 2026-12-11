@@ -110,16 +110,23 @@ func TestAntigravityQuotaSource_Decode(t *testing.T) {
 	    "gemini-weekly":{"remaining_fraction":0.9378,"reset_time":"2026-12-17T07:50:32Z","reset_in_seconds":560580},
 	    "unknown-shared":{"remaining_amount":12,"reset_in_seconds":3600},
 	    "off-bucket":{"remaining_fraction":1,"disabled":true},
-	    "bad bucket id":{"remaining_fraction":0.5}
+	    "bad bucket id":{"remaining_fraction":0.5},
+	    "gemini/pro":{"remaining_fraction":0.25,"reset_time":"0001-01-01T00:00:00Z","reset_in_seconds":60},
+	    "zero-reset":{"remaining_fraction":0.75,"reset_time":"0001-01-01T00:00:00Z"}
 	  }}`
 	got, err := filesystem.NewAntigravityQuotaSource().Decode(context.Background(), strings.NewReader(payload), quotaNow)
 	if err != nil {
 		t.Fatalf("Decode() error = %v", err)
 	}
+	// Bucket IDs are passed through for the use case to validate (and
+	// report), and a zero reset_time is a placeholder, not a reset.
 	want := []application.QuotaReading{
+		{Bucket: "bad bucket id", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(50.0), ResetsAt: types.None[time.Time]()},
 		{Bucket: "gemini-weekly", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(93.78), ResetsAt: types.Some(time.Date(2026, 12, 17, 7, 50, 32, 0, time.UTC))},
+		{Bucket: "gemini/pro", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(25.0), ResetsAt: types.Some(quotaNow.Add(time.Minute))},
 		{Bucket: "off-bucket", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(100.0), ResetsAt: types.None[time.Time](), Disabled: true},
 		{Bucket: "unknown-shared", Window: types.QuotaWindowUnclassified, RemainingPercent: types.None[float64](), ResetsAt: types.Some(quotaNow.Add(time.Hour))},
+		{Bucket: "zero-reset", Window: types.QuotaWindowUnclassified, RemainingPercent: types.Some(75.0), ResetsAt: types.None[time.Time]()},
 	}
 	if diff := cmp.Diff(want, got, quotaCmpOptions(), cmp.Comparer(func(a, b float64) bool {
 		d := a - b
