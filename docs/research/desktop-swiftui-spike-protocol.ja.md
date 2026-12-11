@@ -200,13 +200,15 @@ Issue [#2544](https://github.com/duck8823/traceary/issues/2544)。最初の計�
    記録した自身の `mach_absolute_time` とする。app の commit 時刻は同じ時計で読む。これは event の配送時間を含み、基準の定義より短くなることはない。
    app が `NSEvent.timestamp` で観測した値は、診断用に並べて記録するだけである。
 3. **Process 集合。** app の resource coalition は、公開 SDK が宣言していない `proc_pidinfo` の flavor で列挙する。run header には、
-   各試験の開始時と終了時の coalition ID と、全 member の PID と実行ファイルの path を記録する。列挙に失敗した run の CPU とメモリの結果は、
-   合格ではなく harness の失敗とする。
+   各試験の開始時と終了時の coalition ID と、全 member の PID と実行ファイルの path を記録し、process 集合は両者の和集合とする。
+   試験開始時に列挙に失敗した場合、その run は harness の失敗とする。他の計測値が出た後の試験終了時に失敗した場合、その run は再実行しない。
+   他の結果は有効のままとし、その cohort の CPU とメモリは未実施とする。
 4. **Pasteboard。** paste、clipboard、OSC 52 の gate は汎用 pasteboard を上書きする。maintainer が計測の時間帯に同意した場合にだけ実行し、
-   その同意を run header に記録する。
+   その同意を run header に記録する。同意がなければそれらの gate は未実施となり、採用しない。
 5. **Diff 候補。** T3 は diff 候補ごとに B1、B2 の順で 1 回ずつ、同じ cohort の別の試験として行う。判定には各候補の最初に完了した T3 run を使う。
-   採用する diff 候補は、自身の T3 run で合格しなければならない。
+   採用する diff 候補は、自身の T3 run で操作 p95、配送、メモリのすべてに合格しなければならない。メモリと配送の定義の「T1–T4」は両方の T3 run を含む。
 6. **PTY source の crash gate。** 専用の 5 回目の負荷試験（T5: 前面、60 秒、同じ負荷）で行い、30 秒の時点で terminal 2 の source を kill する。
-   T5 は操作、resize、配送の閾値には使わない。ただし T5 の terminal 1 と 3 の配送は byte 一致でなければならない。
+   T5 は操作、resize、メモリ、配送の閾値には使わない。ただし T5 の terminal 1 と 3 の配送は byte 一致でなければならない。
+   「hang しない」とは、kill から T5 の終了まで毎秒、app の main thread が harness の ping に 1 秒以内に応答することをいう。
 7. **権限の状態。** run header に、harness の event 送信権限の状態（`CGPreflightPostEventAccess`）と Accessibility の状態を記録する。
    spike はこれらを変更しない。送信が拒否された場合、その run は harness の失敗とする。

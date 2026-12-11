@@ -250,19 +250,26 @@ taken) prompted items 1–4.
 3. **Process set.** The app's resource coalition is enumerated with a
    `proc_pidinfo` flavor that the public SDK does not declare. The run header
    records the coalition ID and every member PID with its executable path at
-   the start and end of each trial. If enumeration fails, the CPU and memory
-   results of that run are a harness failure, not a pass.
+   the start and end of each trial; the process set is the union of both. If
+   enumeration fails at a trial's start, the run is a harness failure. If it
+   fails at a trial's end, after other measurements exist, the run is not
+   repeated: its other results stand, and CPU and memory are unexecuted for that
+   cohort.
 4. **Pasteboard.** The paste, clipboard and OSC 52 gates overwrite the general
    pasteboard. They run only when the maintainer has agreed to a measurement
-   window, and the run header records that agreement.
+   window, and the run header records that agreement. Without that agreement
+   those gates are unexecuted, which means no adoption.
 5. **Diff candidates.** T3 runs once per diff candidate, B1 then B2, each a
    separate trial in the same cohort; the first complete T3 run of each
    candidate is the one judged. The adopted diff candidate must pass on its own
-   T3 run.
+   T3 run: interaction p95, delivery and memory. "T1–T4" in the memory and
+   delivery definitions includes both T3 runs.
 6. **PTY source crash gate.** It runs in its own fifth load run (T5: foreground,
    60 s, same load), with the source of terminal 2 killed at 30 s. T5 is not
-   used for interaction, resize or delivery thresholds; delivery for terminals
-   1 and 3 in T5 must still be byte-exact.
+   used for interaction, resize, memory or delivery thresholds; delivery for
+   terminals 1 and 3 in T5 must still be byte-exact. "Does not hang" means the
+   app's main thread answers a harness ping within 1 s at every second from the
+   kill to the end of T5.
 7. **Permission state.** The run header records the harness's post-event
    permission state (`CGPreflightPostEventAccess`) and Accessibility state. The
    spike never changes them; if posting is denied, the run is a harness failure.
