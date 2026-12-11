@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	app "github.com/duck8823/traceary/application/runtime"
 	domain "github.com/duck8823/traceary/domain/runtime"
 )
 
@@ -109,5 +110,59 @@ func TestOwnedNativeMetadataMissingOrUnknownFilesNeverBecomeBindingEvidence(t *t
 	}
 	if _, err := (&ptyChild{}).RecoveryBinding(context.Background()); !errors.Is(err, domain.ErrUnsupported) {
 		t.Fatal("ordinary unqualified child gained native authority")
+	}
+}
+
+func TestOwnedNativeRecoveryBindingReverifiesRegisteredVersionAtExit(t *testing.T) {
+	tests := []struct {
+		name, printed string
+		want          error
+	}{
+		// A matching line proceeds to the static source check, which refuses
+		// this unpinned script entry; it never reaches history or auth.
+		{"registered version proceeds to source check", "2.1.341 (Claude Code)", domain.ErrUnsupported},
+		{"changed version is refused at exit", "2.1.342 (Claude Code)", domain.ErrChanged},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "claude")
+			if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '%s\\n' "+nativeShellLiteral(tt.printed)+"\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			witness, err := executableWitness(context.Background(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			profile, err := domain.HostProfileFrom(domain.HostProfileState{ID: "claude", Host: "claude", Executable: path, ExecutableWitness: witness, Version: "2.1.341 (Claude Code)"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, _, _ := nativeStartFixture()
+			project, err := domain.ProjectOf(plan.CWD, plan.CWD+"/.git", "project-witness")
+			if err != nil {
+				t.Fatal(err)
+			}
+			worktree, err := domain.WorktreeOf(project.ID(), plan.CWD, plan.CWD+"/.git", plan.Store, "worktree-witness")
+			if err != nil {
+				t.Fatal(err)
+			}
+			target, err := domain.TargetOf(worktree, "claude")
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := []string{"HOME=" + dir, "PATH=/usr/bin:/bin"}
+			child := &ptyChild{
+				launcher: &PTYLauncher{environment: env}, target: target, profile: profile, pid: 1,
+				selection:      app.OutputSelection{Identity: plan.Identity},
+				nativeRecovery: &ownedClaudeRecovery{environment: env, artifact: witness, finished: true, final: nativeStartEvent{Plan: plan}},
+			}
+			if _, err := child.RecoveryBinding(context.Background()); !errors.Is(err, tt.want) {
+				t.Fatalf("RecoveryBinding error = %v, want %v", err, tt.want)
+			}
+		})
 	}
 }

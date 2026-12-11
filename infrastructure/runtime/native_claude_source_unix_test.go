@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	domain "github.com/duck8823/traceary/domain/runtime"
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestClaudeRecoveryEnvironmentRefusesOverrideWithoutChangingInput(t *testing.T) {
@@ -142,5 +143,135 @@ func TestClaudeRecoveryProviderProbeUsesOnlyNativeAuthStatusWithoutInput(t *test
 	}
 	if err := verifyClaudeRecoveryProvider(context.Background(), source, []string{"HOME=" + dir}, dir); err == nil {
 		t.Fatal("alternate auth accepted")
+	}
+}
+
+// claudeWrapperFixture lays out a synthetic operator wrapper under a temporary
+// HOME and returns pins matching its synthetic contents. Nothing is executed.
+func claudeWrapperFixture(t *testing.T, artifact []byte) (home string, profile domain.HostProfile, pins claudeRecoveryWrapperPins, artifactPath string) {
+	t.Helper()
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(home, ".local", "lib", "claude-print-wif", "bin")
+	for _, dir := range []string{root, filepath.Join(home, ".local", "bin"), filepath.Join(home, "artifacts"), filepath.Join(home, ".claude", "projects")} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	digest := func(data []byte) string {
+		sum := sha256.Sum256(data)
+		return hex.EncodeToString(sum[:])
+	}
+	entry := []byte("#!/bin/sh\nexit 0\n")
+	router := []byte("# synthetic router\n")
+	verifier := []byte("# synthetic verifier\n")
+	if err := os.WriteFile(filepath.Join(root, "claude"), entry, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "claude_router.py"), router, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "verify_wif.py"), verifier, 0600); err != nil {
+		t.Fatal(err)
+	}
+	artifactPath = filepath.Join(home, "artifacts", "claude")
+	if err := os.WriteFile(artifactPath, artifact, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(artifactPath, filepath.Join(home, ".local", "bin", "claude")); err != nil {
+		t.Fatal(err)
+	}
+	witness, err := executableWitness(context.Background(), filepath.Join(root, "claude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err = domain.HostProfileFrom(domain.HostProfileState{ID: "claude", Host: "claude", Executable: filepath.Join(root, "claude"), ExecutableWitness: witness, Version: "2.1.341 (Claude Code)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return home, profile, claudeRecoveryWrapperPins{entry: digest(entry), router: digest(router), verifier: digest(verifier)}, artifactPath
+}
+
+var syntheticELF = append([]byte{0x7f, 'E', 'L', 'F'}, []byte("synthetic native artifact")...)
+
+func TestClaudeRecoveryWrapperPathBindsResolvedNativeArtifact(t *testing.T) {
+	tests := []struct {
+		name     string
+		artifact []byte
+		wantErr  error
+	}{
+		{"native artifact is bound by witness", syntheticELF, nil},
+		{"script artifact is refused", []byte("#!/bin/sh\nexit 0\n"), domain.ErrChanged},
+		{"unknown format artifact is refused", []byte("not an executable format"), domain.ErrChanged},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home, profile, pins, artifactPath := claudeWrapperFixture(t, tt.artifact)
+			source, err := inspectClaudeRecoverySourceWith(context.Background(), profile, []string{"HOME=" + home}, pins)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("inspect error = %v, want %v", err, tt.wantErr)
+			}
+			if tt.wantErr != nil {
+				return
+			}
+			want, err := executableWitness(context.Background(), artifactPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(want, source.Artifact); diff != "" {
+				t.Fatalf("artifact witness (-want +got):\n%s", diff)
+			}
+			if source.Artifact == profile.Snapshot().ExecutableWitness {
+				t.Fatal("wrapper path bound the wrapper entry instead of the native artifact")
+			}
+		})
+	}
+}
+
+func TestClaudeRecoveryWrapperArtifactSwapBreaksLaunchBinding(t *testing.T) {
+	home, profile, pins, artifactPath := claudeWrapperFixture(t, syntheticELF)
+	env := []string{"HOME=" + home}
+	launched, err := inspectClaudeRecoverySourceWith(context.Background(), profile, env, pins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned := &ownedClaudeRecovery{environment: env, artifact: launched.Artifact}
+	if got, err := owned.boundSource(context.Background(), profile, pins); err != nil || got != launched {
+		t.Fatalf("launched artifact rejected: %+v %v", got, err)
+	}
+	if _, err := (&ownedClaudeRecovery{environment: env}).boundSource(context.Background(), profile, pins); !errors.Is(err, domain.ErrChanged) {
+		t.Fatalf("child without launch artifact gained recovery: %v", err)
+	}
+	// Another native artifact of identical format; the wrapper and its pinned
+	// modules are unchanged, so only the artifact witness can detect the swap.
+	if err := os.WriteFile(artifactPath, append(append([]byte{}, syntheticELF...), " replaced"...), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inspectClaudeRecoverySourceWith(context.Background(), profile, env, pins); err != nil {
+		t.Fatalf("swapped native artifact must still be well formed: %v", err)
+	}
+	if _, err := owned.boundSource(context.Background(), profile, pins); !errors.Is(err, domain.ErrChanged) {
+		t.Fatalf("swapped artifact promoted: %v", err)
+	}
+}
+
+func TestClaudeRecoveryNativeEntryBindsItsOwnWitness(t *testing.T) {
+	home, _, pins, artifactPath := claudeWrapperFixture(t, syntheticELF)
+	witness, err := executableWitness(context.Background(), artifactPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := domain.HostProfileFrom(domain.HostProfileState{ID: "claude", Host: "claude", Executable: artifactPath, ExecutableWitness: witness, Version: "2.1.341 (Claude Code)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := inspectClaudeRecoverySourceWith(context.Background(), profile, []string{"HOME=" + home}, pins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(witness, source.Artifact); diff != "" {
+		t.Fatalf("artifact witness (-want +got):\n%s", diff)
 	}
 }

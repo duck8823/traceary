@@ -235,6 +235,16 @@
       "auto_fix_available": false
     },
     {
+      "name": "codex-host-contract",
+      "status": "skip",
+      "severity": "PASS",
+      "section": "Hooks",
+      "message": "codex host CLI is not on PATH; contract not observed",
+      "hint": "",
+      "fix_command": "",
+      "auto_fix_available": false
+    },
+    {
       "name": "codex-capture",
       "status": "pass",
       "severity": "PASS",
@@ -621,6 +631,16 @@
           "auto_fix_available": false
         },
         {
+          "name": "codex-host-contract",
+          "status": "skip",
+          "severity": "PASS",
+          "section": "Hooks",
+          "message": "codex host CLI is not on PATH; contract not observed",
+          "hint": "",
+          "fix_command": "",
+          "auto_fix_available": false
+        },
+        {
           "name": "codex-capture",
           "status": "pass",
           "severity": "PASS",
@@ -741,7 +761,7 @@
     }
   ],
   "summary": {
-    "pass": 26,
+    "pass": 27,
     "warn": 1,
     "fail": 0
   },

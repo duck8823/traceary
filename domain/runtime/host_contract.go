@@ -25,11 +25,22 @@ const (
 
 // hostVersionFamily detects a --version line format. It is a family window
 // (same major, at or after the first evidenced release), never an equality pin.
+// minorDriftWarn is an advisory ceiling, never an acceptance bound: when it is
+// set, an observed release that many minors (or more) past the newest verified
+// release still matches, but diagnostics should ask for fresh evidence.
 type hostVersionFamily struct {
 	prefix, suffix string
 	major          int
 	minimum        [3]int
+	minorDriftWarn int
 }
+
+// CodexEvidenceMinorDriftWarn is the advisory minor-release distance for the
+// 0.x Codex family. 0.x minors may change semantics while keeping field names.
+// #2516 accepted codex-cli 0.175.0, nine minors past the evidenced 0.166.0,
+// on schema documentation alone; ten minors is the first distance beyond that
+// accepted gap. Appending newer live evidence to verified moves the window.
+const CodexEvidenceMinorDriftWarn = 10
 
 // HostContract is the observed payload/boundary/history contract for one host
 // family. Verified versions are provenance evidence only, not the acceptance key.
@@ -65,7 +76,7 @@ var hostContracts = []HostContract{
 	{
 		id:          "codex-cli-hooks.v1",
 		host:        "codex",
-		family:      hostVersionFamily{prefix: "codex-cli ", major: 0, minimum: [3]int{0, 166, 0}},
+		family:      hostVersionFamily{prefix: "codex-cli ", major: 0, minimum: [3]int{0, 166, 0}, minorDriftWarn: CodexEvidenceMinorDriftWarn},
 		verified:    []string{"codex-cli 0.166.0"},
 		claimFields: []string{"session_id", "thread_id", "turn_id", "hook_event_name"},
 		boundaries: map[ObservationKind][]string{
@@ -170,24 +181,81 @@ func (c HostContract) AcceptsBareVersion(version string) bool {
 	return c.family.acceptsSemver(version)
 }
 
-func (f hostVersionFamily) acceptsLine(line string) bool {
-	if len(line) > 256 || !strings.HasPrefix(line, f.prefix) || !strings.HasSuffix(line, f.suffix) || len(line) < len(f.prefix)+len(f.suffix) {
-		return false
+// HostContractDrift describes how far an observed release is past the newest
+// verified release of its contract. It is advisory and never changes matching.
+type HostContractDrift struct {
+	// MinorsPast is the minor distance from the newest verified release; zero
+	// when the observed release is at or before it.
+	MinorsPast int
+	// Ceiling is the contract's advisory minor distance; zero means none.
+	Ceiling int
+	// Exceeded reports MinorsPast >= Ceiling for a contract with a ceiling.
+	Exceeded bool
+}
+
+// EvidenceDrift reports the advisory drift of a matched --version line from
+// the newest verified release. ok is false when the line is not in this
+// contract's family or no verified release parses.
+func (c HostContract) EvidenceDrift(versionLine string) (HostContractDrift, bool) {
+	if c.id == "" {
+		return HostContractDrift{}, false
 	}
-	return f.acceptsSemver(line[len(f.prefix) : len(line)-len(f.suffix)])
+	observed, ok := c.family.semverOfLine(versionLine)
+	if !ok || !c.family.acceptsParsed(observed) {
+		return HostContractDrift{}, false
+	}
+	newest, found := [3]int{}, false
+	for _, verified := range c.verified {
+		parsed, ok := c.family.semverOfLine(verified)
+		if !ok || parsed[0] != observed[0] {
+			continue
+		}
+		if !found || compareHostSemver(parsed, newest) > 0 {
+			newest, found = parsed, true
+		}
+	}
+	if !found {
+		return HostContractDrift{}, false
+	}
+	drift := HostContractDrift{Ceiling: c.family.minorDriftWarn}
+	if observed[1] > newest[1] {
+		drift.MinorsPast = observed[1] - newest[1]
+	}
+	drift.Exceeded = drift.Ceiling > 0 && drift.MinorsPast >= drift.Ceiling
+	return drift, true
+}
+
+func compareHostSemver(a, b [3]int) int {
+	for i := range a {
+		if a[i] != b[i] {
+			if a[i] > b[i] {
+				return 1
+			}
+			return -1
+		}
+	}
+	return 0
+}
+
+func (f hostVersionFamily) semverOfLine(line string) ([3]int, bool) {
+	if len(line) > 256 || !strings.HasPrefix(line, f.prefix) || !strings.HasSuffix(line, f.suffix) || len(line) < len(f.prefix)+len(f.suffix) {
+		return [3]int{}, false
+	}
+	return parseHostSemver(line[len(f.prefix) : len(line)-len(f.suffix)])
+}
+
+func (f hostVersionFamily) acceptsLine(line string) bool {
+	parsed, ok := f.semverOfLine(line)
+	return ok && f.acceptsParsed(parsed)
 }
 
 func (f hostVersionFamily) acceptsSemver(version string) bool {
 	parsed, ok := parseHostSemver(version)
-	if !ok || parsed[0] != f.major {
-		return false
-	}
-	for i := range parsed {
-		if parsed[i] != f.minimum[i] {
-			return parsed[i] > f.minimum[i]
-		}
-	}
-	return true
+	return ok && f.acceptsParsed(parsed)
+}
+
+func (f hostVersionFamily) acceptsParsed(parsed [3]int) bool {
+	return parsed[0] == f.major && compareHostSemver(parsed, f.minimum) >= 0
 }
 
 // parseHostSemver accepts only MAJOR.MINOR.PATCH without leading zeros,

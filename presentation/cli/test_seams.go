@@ -23,6 +23,7 @@ type (
 	afterInspectGrokTranscriptHookFn = func()
 	detectRepoContextFn              = func(context.Context) (string, error)
 	listTracearyProcessSnapshotsFn   = func() ([]tracearyProcessSnapshot, error)
+	hostContractVersionProbeFn       = func(context.Context, []string) (string, bool, error)
 )
 
 var (
@@ -36,6 +37,7 @@ var (
 	afterInspectGrokTranscriptHookSlot atomic.Pointer[afterInspectGrokTranscriptHookFn]
 	detectRepoContextSlot              atomic.Pointer[detectRepoContextFn]
 	listTracearyProcessSnapshotsSlot   atomic.Pointer[listTracearyProcessSnapshotsFn]
+	hostContractVersionProbeSlot       atomic.Pointer[hostContractVersionProbeFn]
 )
 
 func init() {
@@ -48,6 +50,7 @@ func init() {
 	storeResolveHookTranscriptSessionIDFunc(resolveHookSessionID)
 	storeDetectRepoContextFunc(detectRepoContext)
 	storeListTracearyProcessSnapshotsFunc(defaultListTracearyProcessSnapshots)
+	storeHostContractVersionProbeFunc(probeHostVersionLine)
 }
 
 func storeUserHomeDirFunc(f userHomeDirFn) {
@@ -144,4 +147,12 @@ func storeListTracearyProcessSnapshotsFunc(f listTracearyProcessSnapshotsFn) {
 
 func listTracearyProcessSnapshotsFunc() ([]tracearyProcessSnapshot, error) {
 	return (*listTracearyProcessSnapshotsSlot.Load())()
+}
+
+func storeHostContractVersionProbeFunc(f hostContractVersionProbeFn) {
+	hostContractVersionProbeSlot.Store(&f)
+}
+
+func hostContractVersionProbeFunc(ctx context.Context, binaries []string) (string, bool, error) {
+	return (*hostContractVersionProbeSlot.Load())(ctx, binaries)
 }

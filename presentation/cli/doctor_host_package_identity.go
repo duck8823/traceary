@@ -53,12 +53,16 @@ func (c *RootCLI) nativeHostPackageChecks(ctx context.Context, client, projectDi
 // hostPackageIdentityChecks produces the host package identity family: the
 // installed package version for every host manifest/cache
 // (inspectPluginVersionChecks) plus the native grok/kimi/muse activation checks
-// for the resolved clients. It is store-independent by construction — every
+// for the resolved clients, and the observed host contract and --version line
+// for clients with a contract. It is store-independent by construction — every
 // call it makes reads host manifests, host plugin caches, or host CLI probes
 // only — so it stays available in the bounded (large-store) doctor report.
 func (c *RootCLI) hostPackageIdentityChecks(ctx context.Context, clients []string, projectDir, currentVersion string) []doctorCheck {
 	checks := make([]doctorCheck, 0, len(clients)+4)
 	for _, client := range clients {
+		if contractCheck, handled := inspectHostContract(ctx, client); handled {
+			checks = append(checks, contractCheck)
+		}
 		nativeChecks, handled := c.nativeHostPackageChecks(ctx, client, projectDir, currentVersion)
 		if !handled {
 			continue

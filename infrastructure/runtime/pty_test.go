@@ -53,6 +53,9 @@ func TestMain(m *testing.M) {
 				_, _ = os.Stdout.Write(bytes.Repeat([]byte("x"), 5000))
 			case "slow":
 				time.Sleep(3 * time.Second)
+			case "claude":
+				// Synthetic contract-family line for start wiring tests only.
+				_, _ = io.WriteString(os.Stdout, "2.1.341 (Claude Code)\n")
 			default:
 				_, _ = io.WriteString(os.Stdout, "fixture 1\n")
 			}

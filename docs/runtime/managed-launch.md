@@ -42,7 +42,9 @@ regular executable mode and witness are verified before running the probe.
 Unknown or changed versions fail closed without echoing probe output.
 `runtime profile list` also reports `contract`, the observed host contract the
 registered version line matches (`unknown` when none), and
-`contract_verified_versions`, which are provenance only (#2516).
+`contract_verified_versions`, which are provenance only (#2516). `traceary doctor`
+reports the same contract and observed version line per installed host as
+`<client>-host-contract` (#2531).
 
 Interactive launch argv is currently fixed empty. Management clients cannot
 supply executable, argv, environment, cwd or store overrides. Host-specific launch

@@ -18,6 +18,10 @@ func TestHostContractForSelectsByVersionLineFamilyNotEquality(t *testing.T) {
 		{"claude older than evidence is unknown", "claude", "2.1.317 (Claude Code)", domain.HostContractUnknown},
 		{"claude next major is unknown", "claude", "3.0.0 (Claude Code)", domain.HostContractUnknown},
 		{"claude missing product suffix is unknown", "claude", "2.1.341", domain.HostContractUnknown},
+		{"claude same-length wrong suffix is unknown", "claude", "2.1.341 (Claude Xode)", domain.HostContractUnknown},
+		{"claude suffix without separator is unknown", "claude", "2.1.341(Claude Code)", domain.HostContractUnknown},
+		{"claude trailing text after suffix is unknown", "claude", "2.1.341 (Claude Code) ", domain.HostContractUnknown},
+		{"codex same-length wrong prefix is unknown", "codex", "codex-cla 0.175.0", domain.HostContractUnknown},
 		{"claude prerelease is unknown", "claude", "2.1.341-beta (Claude Code)", domain.HostContractUnknown},
 		{"claude leading zero is unknown", "claude", "2.01.341 (Claude Code)", domain.HostContractUnknown},
 		{"codex evidenced version", "codex", "codex-cli 0.166.0", "codex-cli-hooks.v1"},
@@ -201,5 +205,48 @@ func TestHostContractClaimFieldsAreUniqueUnderCaseFolding(t *testing.T) {
 				seen[key] = field
 			}
 		})
+	}
+}
+
+func TestHostContractEvidenceDriftIsAdvisoryNotAcceptance(t *testing.T) {
+	tests := []struct {
+		name, host, version string
+		want                domain.HostContractDrift
+		wantOK              bool
+	}{
+		{"codex evidenced version has no drift", "codex", "codex-cli 0.166.0", domain.HostContractDrift{Ceiling: domain.CodexEvidenceMinorDriftWarn}, true},
+		{"codex patch past evidence has no minor drift", "codex", "codex-cli 0.166.9", domain.HostContractDrift{Ceiling: domain.CodexEvidenceMinorDriftWarn}, true},
+		{"codex installed version stays under ceiling", "codex", "codex-cli 0.175.0", domain.HostContractDrift{MinorsPast: 9, Ceiling: domain.CodexEvidenceMinorDriftWarn}, true},
+		{"codex at ceiling is exceeded", "codex", "codex-cli 0.176.0", domain.HostContractDrift{MinorsPast: 10, Ceiling: domain.CodexEvidenceMinorDriftWarn, Exceeded: true}, true},
+		{"codex far past ceiling is exceeded", "codex", "codex-cli 0.200.3", domain.HostContractDrift{MinorsPast: 34, Ceiling: domain.CodexEvidenceMinorDriftWarn, Exceeded: true}, true},
+		{"claude has no ceiling", "claude", "2.9.0 (Claude Code)", domain.HostContractDrift{MinorsPast: 8}, true},
+		{"antigravity has no ceiling", "antigravity", "1.5.28", domain.HostContractDrift{}, true},
+		{"codex unknown line has no drift", "codex", "codex-cli 0.165.0", domain.HostContractDrift{}, false},
+		{"codex foreign line has no drift", "codex", "2.1.341 (Claude Code)", domain.HostContractDrift{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			contract, _ := domain.HostContractFor(tt.host, "")
+			for _, line := range []string{"2.1.318 (Claude Code)", "codex-cli 0.166.0", "1.5.0"} {
+				if c, ok := domain.HostContractFor(tt.host, line); ok {
+					contract = c
+				}
+			}
+			got, ok := contract.EvidenceDrift(tt.version)
+			if ok != tt.wantOK {
+				t.Fatalf("EvidenceDrift ok=%v want %v", ok, tt.wantOK)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Fatalf("drift (-want +got):\n%s", diff)
+			}
+			if tt.wantOK {
+				if _, matched := domain.HostContractFor(tt.host, tt.version); !matched {
+					t.Fatal("advisory drift changed contract matching")
+				}
+			}
+		})
+	}
+	if _, ok := (domain.HostContract{}).EvidenceDrift("codex-cli 0.200.0"); ok {
+		t.Fatal("zero contract reported drift")
 	}
 }

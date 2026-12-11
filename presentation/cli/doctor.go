@@ -498,6 +498,11 @@ func (c *RootCLI) buildDoctorReport(ctx context.Context, input doctorCommandInpu
 	report.Checks = append(report.Checks, c.inspectHookGrokTranscriptDiagnostics(time.Now().UTC()))
 
 	for _, targetClient := range resolvedClients {
+		// Observed host contract and --version line; advisory only, it never
+		// changes runtime binding (domain/runtime HostContractFor).
+		if contractCheck, handled := inspectHostContract(ctx, targetClient); handled {
+			report.Checks = append(report.Checks, contractCheck)
+		}
 		if targetClient == "kimi" || targetClient == "muse" {
 			// Kimi and Muse have no hook install path (plugin distribution
 			// is the path), so the shared ResolveInstallPath would fail

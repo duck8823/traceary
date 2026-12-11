@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -62,6 +63,10 @@ func TestMain(m *testing.M) {
 	}
 	storeListTracearyProcessSnapshotsFunc(func() ([]tracearyProcessSnapshot, error) {
 		return nil, nil
+	})
+	// Doctor must not execute the operator's installed host CLIs in tests.
+	storeHostContractVersionProbeFunc(func(context.Context, []string) (string, bool, error) {
+		return "", false, nil
 	})
 
 	if dbPath := strings.TrimSpace(os.Getenv(testDBPathEnvKey)); dbPath != "" {

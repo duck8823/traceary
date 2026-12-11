@@ -413,17 +413,36 @@ change.
   in the same family remain readable.
 - Native artifact digests become native executable format detection (Mach-O or
   ELF header, read without executing). On the direct-native path the header is
-  read in the same pass as the registered executable witness; on the operator
-  wrapper path the resolved native artifact is not yet bound to a witness or
-  version (follow-up #2531). The fixed operator wrapper digests (`claude-print-wif` entry,
-  router, verifier) remain integrity checks of that wrapper, not host pins.
+  read in the same pass as the registered executable witness. On the operator
+  wrapper path the resolved native artifact must be native and its witness is
+  recorded in the recovery source; the witness observed immediately before the
+  managed child starts must match at child exit, and the exit-time recovery
+  binding also re-runs the registered `--version` check (#2531). The artifact
+  witness is an in-memory launch-to-exit binding held by the owned child; it is
+  not persisted in `RecoveryBinding`. Between exit and a later `Resume`,
+  binding therefore relies on `RevalidateRecovery`, which re-runs the
+  registered `--version` check and the static source check, including the
+  native-format check of the resolved artifact. The fixed
+  operator wrapper digests (`claude-print-wif` entry, router, verifier) remain
+  integrity checks of that wrapper, not host pins.
 - Verified versions stay in `docs/runtime/evidence/` and in the contract as
   provenance only. `traceary runtime profile list` reports `version`,
   `contract` (`unknown` when unmatched) and `contract_verified_versions`.
+  `traceary doctor` reports the same contract and the observed `--version`
+  line per host as `<client>-host-contract` (#2531).
+- The Codex 0.x family keeps its window open (no hard minor ceiling), because
+  a ceiling would refuse binding on every new minor. Instead the contract
+  carries an advisory minor distance of 10: doctor warns when the observed
+  release is 10 or more minors past the newest verified release. #2516 accepted
+  `codex-cli 0.175.0`, nine minors past the evidenced 0.166.0, on schema
+  documentation alone, so 10 is the first distance beyond that accepted gap.
+  Appending newer live evidence to the contract moves the window. Claude and
+  Antigravity have no advisory ceiling.
 - Fixtures under `infrastructure/filesystem/testdata/host_contracts/` cover the
   evidenced and the installed version of each first-class host. Fixtures for
   installed versions are built from the documented hook schema and still need
-  live payload confirmation. They are not native qualification evidence.
+  live payload confirmation (tracked in #2543). They are not native
+  qualification evidence.
 
 Rollback: revert the change. The evidence files and stored registry are
 unchanged, so earlier exact pins come back without migration. A host whose

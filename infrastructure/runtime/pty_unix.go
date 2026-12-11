@@ -240,10 +240,13 @@ func (l *PTYLauncher) start(ctx context.Context, descriptor domain.LaunchDescrip
 	command := exec.Command(snapshot.Profile.Snapshot().Executable)
 	command.Dir = snapshot.Target.Worktree().Path()
 	command.Env = launchEnvironment(l.environment, snapshot.Target.Worktree().Store(), snapshot.Identity)
+	// The native artifact witness observed immediately before Start binds the
+	// child's later recovery; a swapped wrapper target must not be promoted.
+	var nativeArtifact string
 	if nativePlan != nil {
 		p := nativePlan.slot.intent.Plan.plan()
 		source, sourceErr := inspectClaudeRecoverySource(ctx, snapshot.Profile, l.environment)
-		if sourceErr != nil || p.Identity != snapshot.Identity || p.CWD != command.Dir || p.Store != snapshot.Target.Worktree().Store() || source.Namespace != p.Namespace {
+		if sourceErr != nil || source.Artifact == "" || p.Identity != snapshot.Identity || p.CWD != command.Dir || p.Store != snapshot.Target.Worktree().Store() || source.Namespace != p.Namespace {
 			if p.Source == "resume" {
 				_ = slave.Close()
 				_ = unix.Close(fd)
@@ -254,6 +257,7 @@ func (l *PTYLauncher) start(ctx context.Context, descriptor domain.LaunchDescrip
 		} else {
 			command.Args = append([]string{command.Path}, nativePlan.args()...)
 			command.Env = interruptedContinuationDisabled(command.Env)
+			nativeArtifact = source.Artifact
 		}
 	}
 	if agyPlan != nil {
@@ -295,7 +299,7 @@ func (l *PTYLauncher) start(ctx context.Context, descriptor domain.LaunchDescrip
 	watchErr := watch.bind(ctx, command.Process.Pid)
 	child := &ptyChild{pid: command.Process.Pid, done: make(chan struct{}), output: output, fd: fd, launcher: l, target: snapshot.Target, profile: snapshot.Profile, selection: selection, controlsClosed: watchErr != nil, controlErr: watchErr, stopDrain: make(chan struct{}), closeDrain: make(chan struct{}), drained: make(chan struct{}), terminalClosed: make(chan struct{})}
 	if nativePlan != nil {
-		child.nativeRecovery = &ownedClaudeRecovery{slot: nativePlan.slot, environment: append([]string{}, l.environment...)}
+		child.nativeRecovery = &ownedClaudeRecovery{slot: nativePlan.slot, environment: append([]string{}, l.environment...), artifact: nativeArtifact}
 	}
 	if agyPlan != nil {
 		child.agyMetadata = &ownedAntigravityMetadata{slot: agyPlan.slot}
