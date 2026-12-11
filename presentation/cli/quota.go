@@ -22,8 +22,9 @@ import (
 const quotaHookTimeout = 5 * time.Second
 
 // quotaStatuslineDrainLimit bounds how much of an oversized statusline
-// payload the hook discards after decoding, so a writer that never closes
-// its end cannot keep the hook running.
+// payload the hook discards after decoding, so a writer that keeps writing
+// cannot keep the hook running. A writer that stays open without writing
+// still blocks the read, as it does for the decoder.
 const quotaStatuslineDrainLimit = 16 << 20
 
 // newHookQuotaCommand is the opt-in statusline capture entrypoint. It writes
