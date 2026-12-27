@@ -176,7 +176,7 @@ func TestCodexUsageSource_IgnoresForeignRolloutMatchingOnlySuffixTail(t *testing
 	}
 }
 
-func TestCodexUsageSource_RejectsConflictingSessionMetadata(t *testing.T) {
+func TestCodexUsageSource_BlocksOnConflictingSessionMetadata(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("CODEX_HOME", "")
 	sessionID := "renamed-rollout-session"
@@ -194,10 +194,8 @@ func TestCodexUsageSource_RejectsConflictingSessionMetadata(t *testing.T) {
 	if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := filesystem.NewCodexUsageSourceForTest(func() (string, error) { return home, nil }, 1024*1024, 1024*1024).Load(context.Background(), application.CodexUsageLoadCriteria{SessionID: types.SessionID(sessionID)})
-	if err == nil || !strings.Contains(err.Error(), "does not match the requested session") || strings.Contains(err.Error(), foreignID) {
-		t.Fatalf("Load() error = %v", err)
-	}
+	result, err := filesystem.NewCodexUsageSourceForTest(func() (string, error) { return home, nil }, 1024*1024, 1024*1024).Load(context.Background(), application.CodexUsageLoadCriteria{SessionID: types.SessionID(sessionID)})
+	assertBlockedUsage(t, result.Progress, err, "does not match the requested session", foreignID)
 }
 
 func TestCodexUsageSource_RejectsMultipleMatchingRollouts(t *testing.T) {
@@ -287,9 +285,9 @@ func TestCodexUsageSource_PartialRolloutCountersPreserveKnownDimensions(t *testi
 
 func TestCodexUsageSource_PartialRolloutRejectsNegativeAndSharedDimensionRegression(t *testing.T) {
 	tests := []struct {
-		name          string
-		lines         []string
-		wantLoadError bool
+		name        string
+		lines       []string
+		wantBlocked bool
 	}{
 		{
 			name: "negative known dimension",
@@ -297,7 +295,7 @@ func TestCodexUsageSource_PartialRolloutRejectsNegativeAndSharedDimensionRegress
 				`{"timestamp":"2026-07-23T01:00:00Z","type":"turn_context","payload":{"turn_id":"turn-negative","model":"gpt"}}`,
 				`{"timestamp":"2026-07-23T01:00:01Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":-1}}}}`,
 			},
-			wantLoadError: true,
+			wantBlocked: true,
 		},
 		{
 			name: "shared known dimension regression",
@@ -322,10 +320,8 @@ func TestCodexUsageSource_PartialRolloutRejectsNegativeAndSharedDimensionRegress
 				t.Fatal(err)
 			}
 			result, err := filesystem.NewCodexUsageSourceForTest(func() (string, error) { return home, nil }, 1024*1024, 1024*1024).Load(context.Background(), application.CodexUsageLoadCriteria{SessionID: types.SessionID(sessionID)})
-			if tc.wantLoadError {
-				if err == nil || !strings.Contains(err.Error(), "invalid Codex token_count usage") {
-					t.Fatalf("Load() error = %v", err)
-				}
+			if tc.wantBlocked {
+				assertBlockedUsage(t, result.Progress, err, "invalid Codex token_count usage", "")
 				return
 			}
 			if err != nil {
@@ -428,7 +424,7 @@ func TestCodexUsageSource_LaterTerminalWithoutSnapshotIsUnavailable(t *testing.T
 	}
 }
 
-func TestCodexUsageSource_RejectsMalformedAuthoritativeUsage(t *testing.T) {
+func TestCodexUsageSource_BlocksOnMalformedAuthoritativeUsage(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("CODEX_HOME", "")
 	sessionID := "malformed-session"
@@ -439,13 +435,11 @@ func TestCodexUsageSource_RejectsMalformedAuthoritativeUsage(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":"private-invalid"}}}}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := filesystem.NewCodexUsageSourceForTest(func() (string, error) { return home, nil }, 1024, 1024).Load(context.Background(), application.CodexUsageLoadCriteria{SessionID: types.SessionID(sessionID)})
-	if err == nil || !strings.Contains(err.Error(), "invalid Codex token_count usage") || strings.Contains(err.Error(), "private-invalid") {
-		t.Fatalf("Load() error = %v", err)
-	}
+	result, err := filesystem.NewCodexUsageSourceForTest(func() (string, error) { return home, nil }, 1024, 1024).Load(context.Background(), application.CodexUsageLoadCriteria{SessionID: types.SessionID(sessionID)})
+	assertBlockedUsage(t, result.Progress, err, "invalid Codex token_count usage", "private-invalid")
 }
 
-func TestCodexUsageSource_RejectsMalformedTimestampWithoutEchoingValue(t *testing.T) {
+func TestCodexUsageSource_BlocksOnMalformedTimestampWithoutEchoingValue(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("CODEX_HOME", "")
 	sessionID := "malformed-timestamp-session"
@@ -461,10 +455,8 @@ func TestCodexUsageSource_RejectsMalformedTimestampWithoutEchoingValue(t *testin
 	if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := filesystem.NewCodexUsageSourceForTest(func() (string, error) { return home, nil }, 1024*1024, 1024*1024).Load(context.Background(), application.CodexUsageLoadCriteria{SessionID: types.SessionID(sessionID)})
-	if err == nil || !strings.Contains(err.Error(), "invalid Codex token_count timestamp") || strings.Contains(err.Error(), privateValue) {
-		t.Fatalf("Load() error = %v", err)
-	}
+	result, err := filesystem.NewCodexUsageSourceForTest(func() (string, error) { return home, nil }, 1024*1024, 1024*1024).Load(context.Background(), application.CodexUsageLoadCriteria{SessionID: types.SessionID(sessionID)})
+	assertBlockedUsage(t, result.Progress, err, "invalid Codex token_count timestamp", privateValue)
 }
 
 func TestCodexUsageSource_RejectsSymlinkedDateComponent(t *testing.T) {
@@ -513,7 +505,7 @@ func TestCodexUsageSource_MissingSessionIsSupportedEmptyResult(t *testing.T) {
 	}
 }
 
-func TestCodexUsageSource_RejectsOversizedMatchedFile(t *testing.T) {
+func TestCodexUsageSource_BlocksOnOversizedLine(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("CODEX_HOME", "")
 	sessionID := "oversized-session"
@@ -524,9 +516,7 @@ func TestCodexUsageSource_RejectsOversizedMatchedFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Repeat("x", 65)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	source := filesystem.NewCodexUsageSourceForTest(func() (string, error) { return home, nil }, 64, 1024)
-	_, err := source.Load(context.Background(), application.CodexUsageLoadCriteria{SessionID: types.SessionID(sessionID)})
-	if err == nil || !strings.Contains(err.Error(), "exceeds") {
-		t.Fatalf("Load() error = %v", err)
-	}
+	source := filesystem.NewCodexUsageSourceForTest(func() (string, error) { return home, nil }, 1024, 64)
+	result, err := source.Load(context.Background(), application.CodexUsageLoadCriteria{SessionID: types.SessionID(sessionID)})
+	assertBlockedUsage(t, result.Progress, err, "line exceeds 64-byte limit", "xxx")
 }

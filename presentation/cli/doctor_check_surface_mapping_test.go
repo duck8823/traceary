@@ -18,6 +18,7 @@ var doctorCheckSurfaceMapping = map[string]string{
 	"codex-capture":                 "pillar:session-events",
 	"memory-inbox-saturation":       "pillar:durable-memory",
 	"consolidation-conversion":      "pillar:durable-memory",
+	"usage-capture":                 "capability:hook-delivery-and-spool",
 	"hook-spool":                    "capability:hook-delivery-and-spool",
 	"hook-state-residue":            "capability:hook-delivery-and-spool",
 	"hook-memory-extract":           "capability:hook-delivery-and-spool",

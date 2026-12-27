@@ -459,7 +459,7 @@ func (c *RootCLI) runHookUsage(
 		if err != nil {
 			return xerrors.Errorf("failed to capture Codex usage: %w", err)
 		}
-		warnMissingUsageSource(client, sessionID, result.SourceMissing)
+		warnUncapturedUsage(client, sessionID, result.SourceMissing, result.BlockedReason)
 	case "claude":
 		result, err := c.claudeUsage.Capture(ctx, usecase.ClaudeUsageCaptureInput{
 			SessionID: sessionID, DeliveryID: deliveryID,
@@ -467,7 +467,7 @@ func (c *RootCLI) runHookUsage(
 		if err != nil {
 			return xerrors.Errorf("failed to capture Claude usage: %w", err)
 		}
-		warnMissingUsageSource(client, sessionID, result.SourceMissing)
+		warnUncapturedUsage(client, sessionID, result.SourceMissing, result.BlockedReason)
 	case "gemini":
 		var eventTime time.Time
 		if raw, ok := canonicalGeminiHookTimestamp(hookPayloadString(payload, "timestamp", "")); ok {
@@ -657,9 +657,17 @@ func (c *RootCLI) runHookCompact(
 		return xerrors.Errorf("failed to initialize store: %w", err)
 	}
 
-	sessionID, err := resolveHookSessionID(payload, client)
+	sessionID, err := resolveHookCompactSessionID(payload, client)
 	if err != nil {
 		return err
+	}
+	if sessionID == "" && action != "session-start-compact" {
+		// The compacting subagent is unidentifiable. Keep the evidence under the
+		// attribution every other event of that subagent already gets.
+		sessionID, err = resolveHookSessionID(payload, client)
+		if err != nil {
+			return err
+		}
 	}
 
 	switch action {
@@ -733,7 +741,7 @@ func (c *RootCLI) runHookCompact(
 		}
 		return nil
 	case "session-start-compact":
-		if output == nil {
+		if output == nil || sessionID == "" {
 			return nil
 		}
 		return c.printCompactSummaryWithOptions(ctx, output, compactSummaryOptions{

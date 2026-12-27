@@ -170,11 +170,16 @@ func isHookSubagentIdentity(value string) bool {
 	return false
 }
 
-// warnMissingUsageSource separates "the host transcript was not found" from
-// "the transcript has no usage yet", which otherwise both succeed silently.
-func warnMissingUsageSource(client string, sessionID types.SessionID, missing bool) {
+// warnUncapturedUsage separates "the host transcript was not found" and "a
+// record cannot be read" from "the transcript has no usage yet", which
+// otherwise all succeed silently.
+func warnUncapturedUsage(client string, sessionID types.SessionID, missing bool, blockedReason string) {
 	if missing {
 		slog.Warn("hook usage source not found; no usage was captured", "client", client, "session_id", sessionID)
+	}
+	if blockedReason != "" {
+		slog.Warn("hook usage source has an unreadable record; later usage is not captured",
+			"client", client, "session_id", sessionID, "reason", blockedReason)
 	}
 }
 
