@@ -141,6 +141,9 @@ func resolveQueuedHookUsageSessionID(payload []byte, client string) (types.Sessi
 	if queued == "" {
 		return resolveHookUsageSessionID(payload, client)
 	}
+	if wrapped := explicitOneShotRuntimeSessionID(); wrapped.String() == queued {
+		return wrapped, nil
+	}
 	return hookTranscriptOwner(types.SessionID(queued)), nil
 }
 

@@ -87,6 +87,9 @@ func TestRootCLI_HookUsageReplay_UsesTheQueuedSession(t *testing.T) {
 		}},
 		{name: "record queued for an active child by an earlier version", queued: usageRootSessionID + ":sub:agent-a1", want: usageRootSessionID},
 		{name: "record queued for a nested child", queued: usageRootSessionID + ":sub:toolu_a:sub:agent-b", want: usageRootSessionID},
+		{name: "wrapper session ID that looks like a child", queued: "batch:sub:agent-retry", want: "batch:sub:agent-retry", env: map[string]string{
+			"TRACEARY_RUNTIME_MODE": "one_shot", "TRACEARY_RUNTIME_SESSION_ID": "batch:sub:agent-retry",
+		}},
 		{name: "session ID that merely contains the separator", queued: "batch:sub:retry", want: "batch:sub:retry"},
 	}
 	for _, tt := range tests {
