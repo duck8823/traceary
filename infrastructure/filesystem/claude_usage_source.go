@@ -66,7 +66,7 @@ func (s *claudeUsageSource) Load(
 	rootHandle, err := os.OpenRoot(root)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return application.ClaudeUsageLoadResult{Mode: application.ClaudeUsageModeTranscriptCalls}, nil
+			return application.ClaudeUsageLoadResult{Mode: application.ClaudeUsageModeTranscriptCalls, SourceMissing: true}, nil
 		}
 		return application.ClaudeUsageLoadResult{}, xerrors.Errorf("failed to open Claude projects root")
 	}
@@ -98,7 +98,7 @@ func (s *claudeUsageSource) Load(
 	}
 	sort.Strings(paths)
 	if len(paths) == 0 {
-		return application.ClaudeUsageLoadResult{Mode: application.ClaudeUsageModeTranscriptCalls}, nil
+		return application.ClaudeUsageLoadResult{Mode: application.ClaudeUsageModeTranscriptCalls, SourceMissing: true}, nil
 	}
 	if len(paths) != 1 {
 		return application.ClaudeUsageLoadResult{}, xerrors.Errorf("ambiguous Claude usage source")

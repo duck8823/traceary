@@ -220,6 +220,33 @@ func TestClaudeUsageSource_RejectsAmbiguousExactSessionFiles(t *testing.T) {
 	}
 }
 
+func TestClaudeUsageSource_DistinguishesMissingTranscriptFromTranscriptWithoutUsage(t *testing.T) {
+	tests := []struct {
+		name        string
+		sessionID   string
+		wantMissing bool
+	}{
+		{name: "transcript without usage", sessionID: "known-session", wantMissing: false},
+		{name: "no transcript for session", sessionID: "other-session", wantMissing: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("CLAUDE_CONFIG_DIR", "")
+			home := t.TempDir()
+			writeClaudeUsageFixture(t, home, "known-session", `{"type":"user","sessionId":"known-session"}`+"\n")
+			result, err := filesystem.NewClaudeUsageSourceForTest(
+				func() (string, error) { return home, nil }, 1024*1024, 1024*1024,
+			).Load(context.Background(), application.ClaudeUsageLoadCriteria{SessionID: types.SessionID(tt.sessionID)})
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if len(result.Samples) != 0 || result.SourceMissing != tt.wantMissing {
+				t.Fatalf("result = %+v, want no samples and SourceMissing=%t", result, tt.wantMissing)
+			}
+		})
+	}
+}
+
 func TestClaudeUsageSource_UsesExactSessionNameInsteadOfGlobPattern(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	home := t.TempDir()

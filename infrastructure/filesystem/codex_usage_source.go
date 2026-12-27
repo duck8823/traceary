@@ -83,7 +83,7 @@ func (s *codexUsageSource) Load(
 	if len(matched) > 1 {
 		return application.CodexUsageLoadResult{}, xerrors.Errorf("ambiguous Codex usage source: %d rollouts match the session", len(matched))
 	}
-	result := application.CodexUsageLoadResult{}
+	result := application.CodexUsageLoadResult{SourceMissing: len(matched) == 0}
 	for _, path := range matched {
 		loaded, err := s.loadFile(ctx, root, path, sessionID)
 		if err != nil {
