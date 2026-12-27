@@ -462,6 +462,16 @@ func TestExtractTracearyManagedKey(t *testing.T) {
 			want:  "traceary-usage.sh:codex",
 		},
 		{
+			name:  "direct hook passive lifecycle signal",
+			input: "'traceary' 'hook' 'passive' 'codex' 'session_end'",
+			want:  "traceary-passive.sh:codex:session_end",
+		},
+		{
+			name:  "direct hook passive without action",
+			input: "'traceary' 'hook' 'passive' 'codex'",
+			want:  "",
+		},
+		{
 			name:  "direct hook with apostrophe in binary path",
 			input: "'/Users/O'\"'\"'Connor/bin/traceary' 'hook' 'session' 'claude' 'start'",
 			want:  "traceary-session.sh:claude:start",

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/duck8823/traceary/infrastructure/filesystem"
 )
 
@@ -42,6 +44,8 @@ commands = [
     "'traceary' 'hook' 'transcript' 'codex'",
     "'traceary' 'hook' 'session' 'codex' 'stop'",
     "'traceary' 'hook' 'audit' 'codex'",
+    "'traceary' 'hook' 'passive' 'codex' 'session_end'",
+    "'traceary' 'hook' 'passive' 'codex' 'interrupt'",
 ]
 print(json.dumps({"id": 1, "result": {"data": [{
     "cwd": "/tmp/project",
@@ -89,19 +93,19 @@ func TestClassifyCodexPluginHookTrust(t *testing.T) {
 	}{
 		{
 			name:       "all current hooks trusted",
-			hooksJSON:  trustedCodexHooksJSON("traceary@market", expectedCodexPluginHookCount()),
+			hooksJSON:  trustedCodexHooksJSON(t, "traceary@market", expectedCodexPluginHookCount()),
 			wantStatus: codexPluginHookTrustTrusted,
 			wantCount:  expectedCodexPluginHookCount(),
 		},
 		{
 			name:       "trusted obsolete hook set is incomplete",
-			hooksJSON:  trustedCodexHooksJSON("traceary@market", expectedCodexPluginHookCount()-1),
+			hooksJSON:  trustedCodexHooksJSON(t, "traceary@market", expectedCodexPluginHookCount()-1),
 			wantStatus: codexPluginHookTrustIncomplete,
 			wantCount:  expectedCodexPluginHookCount() - 1,
 		},
 		{
 			name:       "unexpected extra trusted hook is incomplete",
-			hooksJSON:  trustedCodexHooksJSON("traceary@market", expectedCodexPluginHookCount()+1),
+			hooksJSON:  trustedCodexHooksJSON(t, "traceary@market", expectedCodexPluginHookCount()+1),
 			wantStatus: codexPluginHookTrustIncomplete,
 			wantCount:  expectedCodexPluginHookCount() + 1,
 		},
@@ -175,7 +179,7 @@ func TestClassifyCodexPluginHookTrust_NamesExtraCommand(t *testing.T) {
 		Hooks    []codexHookListMetadata `json:"hooks"`
 		Warnings []string                `json:"warnings"`
 		Errors   []codexHookErrorInfo    `json:"errors"`
-	}{Hooks: currentCodexHooks("traceary@market")})
+	}{Hooks: currentCodexHooks(t, "traceary@market")})
 	response.Data[0].Hooks = append(response.Data[0].Hooks, codexHookListMetadata{
 		PluginID:   "traceary@market",
 		Enabled:    true,
@@ -201,7 +205,7 @@ func TestClassifyCodexPluginHookTrust_NamesExtraCommand(t *testing.T) {
 // hook set (fewer commands than the package expects) naming which specific
 // expected command is absent, not just the count.
 func TestClassifyCodexPluginHookTrust_NamesMissingCommand(t *testing.T) {
-	hooks := currentCodexHooks("traceary@market")
+	hooks := currentCodexHooks(t, "traceary@market")
 	var withoutUsage []codexHookListMetadata
 	for _, hook := range hooks {
 		if strings.Contains(hook.Command, "'usage'") {
@@ -235,7 +239,7 @@ func TestClassifyCodexPluginHookTrust_NamesMissingCommand(t *testing.T) {
 // with another trusted command. Install ownership must use this same complete
 // effective-contract evidence as doctor.
 func TestClassifyCodexPluginHookTrust_RequiresUsageInCurrentContract(t *testing.T) {
-	hooks := currentCodexHooks("traceary@market")
+	hooks := currentCodexHooks(t, "traceary@market")
 	for i := range hooks {
 		if strings.Contains(hooks[i].Command, "'usage'") {
 			hooks[i].Command = "'traceary' 'hook' 'compact' 'codex' 'legacy-phase'"
@@ -258,33 +262,78 @@ func TestClassifyCodexPluginHookTrust_RequiresUsageInCurrentContract(t *testing.
 }
 
 // currentCodexHooks builds one enabled+trusted codexHookListMetadata entry
-// per command in the current packaged Codex contract, with literal command
-// text matching what Codex's hooks/list reports for the shipped
-// plugins/traceary/hooks.json (verified against a live `codex app-server`
-// probe during investigation of issue 1975).
-func currentCodexHooks(pluginKey string) []codexHookListMetadata {
-	commands := []string{
-		"'traceary' 'hook' 'session' 'codex' 'start'",
-		"'traceary' 'hook' 'subagent-start' 'codex'",
-		"'traceary' 'hook' 'subagent-stop' 'codex'",
-		"'traceary' 'hook' 'compact' 'codex' 'pre-compact'",
-		"'traceary' 'hook' 'compact' 'codex' 'post-compact'",
-		"'traceary' 'hook' 'prompt' 'codex'",
-		"'traceary' 'hook' 'usage' 'codex'",
-		"'traceary' 'hook' 'transcript' 'codex'",
-		"'traceary' 'hook' 'session' 'codex' 'stop'",
-		"'traceary' 'hook' 'audit' 'codex'",
-	}
-	hooks := make([]codexHookListMetadata, 0, len(commands))
-	for _, command := range commands {
-		hooks = append(hooks, codexHookListMetadata{
-			PluginID:   pluginKey,
-			Enabled:    true,
-			TrustState: "trusted",
-			Command:    command,
-		})
+// per command in the shipped plugins/traceary/hooks.json, which is the same
+// command text Codex's hooks/list reports. Reading the package keeps these
+// tests from drifting away from what is actually installed.
+func currentCodexHooks(t *testing.T, pluginKey string) []codexHookListMetadata {
+	t.Helper()
+	var hooks []codexHookListMetadata
+	for _, commands := range packagedCodexHookCommands(t) {
+		for _, command := range commands {
+			hooks = append(hooks, codexHookListMetadata{
+				PluginID:   pluginKey,
+				Enabled:    true,
+				TrustState: "trusted",
+				Command:    command,
+			})
+		}
 	}
 	return hooks
+}
+
+// packagedCodexHookCommands returns the command strings in the shipped Codex
+// plugin package, grouped by event.
+func packagedCodexHookCommands(t *testing.T) map[string][]string {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join("..", "..", "plugins", "traceary", "hooks.json"))
+	if err != nil {
+		t.Fatalf("ReadFile(packaged Codex hooks) error = %v", err)
+	}
+	var document struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(content, &document); err != nil {
+		t.Fatalf("Unmarshal(packaged Codex hooks) error = %v", err)
+	}
+	commands := make(map[string][]string, len(document.Hooks))
+	for event, entries := range document.Hooks {
+		for _, entry := range entries {
+			for _, hook := range entry.Hooks {
+				commands[event] = append(commands[event], hook.Command)
+			}
+		}
+	}
+	return commands
+}
+
+// TestCodexManagedEventKeys_MatchPackagedHooks fails when a hook is added to
+// or removed from the Codex plugin package without updating doctor.
+func TestCodexManagedEventKeys_MatchPackagedHooks(t *testing.T) {
+	packaged := map[string][]string{}
+	packagedEvents := []string{}
+	for event, commands := range packagedCodexHookCommands(t) {
+		packagedEvents = append(packagedEvents, event)
+		for _, command := range commands {
+			key := testCodexManagedKeyExtractor("", command)
+			if key == "" {
+				t.Errorf("%s command %q is not recognized as Traceary-managed", event, command)
+			}
+			packaged[event] = append(packaged[event], key)
+		}
+	}
+	if diff := cmp.Diff(packaged, codexManagedEventKeys); diff != "" {
+		t.Errorf("codexManagedEventKeys mismatch (-packaged +doctor):\n%s", diff)
+	}
+	managedEvents := append([]string(nil), codexManagedEvents...)
+	sort.Strings(packagedEvents)
+	sort.Strings(managedEvents)
+	if diff := cmp.Diff(packagedEvents, managedEvents); diff != "" {
+		t.Errorf("codexManagedEvents mismatch (-packaged +doctor):\n%s", diff)
+	}
 }
 
 func cmpDiffStrings(got, want []string) string {
@@ -316,6 +365,20 @@ func TestCodexPluginHookTrustCheck_NamesCommandDiff(t *testing.T) {
 	})
 	if !strings.Contains(check.Message, "extra: traceary-compact.sh:codex:legacy-phase") {
 		t.Fatalf("Message = %q, want it to name the extra command", check.Message)
+	}
+}
+
+// TestCodexPluginHookTrustCheck_IncompleteHintUsesHooksReview keeps the
+// recovery hint on `/hooks`; Codex CLI has no `codex plugins refresh`.
+func TestCodexPluginHookTrustCheck_IncompleteHintUsesHooksReview(t *testing.T) {
+	check := codexPluginHookTrustCheck(codexPluginHookTrustResult{
+		PluginKey: "traceary@market", Status: codexPluginHookTrustIncomplete,
+	})
+	if !strings.Contains(check.Hint, "`/hooks`") {
+		t.Errorf("Hint = %q, want it to point at /hooks", check.Hint)
+	}
+	if strings.Contains(check.Hint, "codex plugins") {
+		t.Errorf("Hint = %q, must not recommend a nonexistent Codex subcommand", check.Hint)
 	}
 }
 
@@ -353,8 +416,9 @@ func TestCodexPluginHookTrustCheck(t *testing.T) {
 	}
 }
 
-func trustedCodexHooksJSON(pluginKey string, count int) string {
-	hooks := currentCodexHooks(pluginKey)
+func trustedCodexHooksJSON(t *testing.T, pluginKey string, count int) string {
+	t.Helper()
+	hooks := currentCodexHooks(t, pluginKey)
 	if count < len(hooks) {
 		hooks = hooks[:count]
 	}
@@ -367,7 +431,7 @@ func trustedCodexHooksJSON(pluginKey string, count int) string {
 	response := map[string]any{"data": []map[string]any{{"hooks": hooks}}}
 	encoded, err := json.Marshal(response)
 	if err != nil {
-		panic(err)
+		t.Fatalf("Marshal() error = %v", err)
 	}
 	return string(encoded)
 }
