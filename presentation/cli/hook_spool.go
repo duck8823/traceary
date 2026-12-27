@@ -188,6 +188,15 @@ type explicitHookPayloadReader struct {
 }
 type hookSpoolReceiptContextKey struct{}
 
+// hookSpoolReplayContextKey marks a delivery drained from the backlog. It may
+// belong to another session than the process that replays it.
+type hookSpoolReplayContextKey struct{}
+
+func isHookSpoolReplay(ctx context.Context) bool {
+	replay, _ := ctx.Value(hookSpoolReplayContextKey{}).(bool)
+	return replay
+}
+
 // withHookSpoolReceipt also carries the trusted workspace acquisition across
 // native normalization and reader re-wrapping. Plain readers preserve context.
 func withHookSpoolReceipt(ctx context.Context, input io.Reader) context.Context {
@@ -465,6 +474,7 @@ func (c *RootCLI) replayHookSpoolRecord(ctx context.Context, record hookSpoolRec
 	// A backlog record must not inherit another delivery's acquisition context.
 	ctx = context.WithValue(ctx, hookWorkspaceCaptureContextKey{}, hookWorkspaceCapture{value: record.ResolvedWorkspace, failed: record.WorkspaceCaptureFailed})
 	ctx = context.WithValue(ctx, hookSpoolReceiptContextKey{}, record.ReceiptID)
+	ctx = context.WithValue(ctx, hookSpoolReplayContextKey{}, true)
 	input := record.payloadReader()
 	dbPath := record.DBPath
 	client := record.Client

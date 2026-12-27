@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,7 @@ type compactHookHarness struct {
 	db       *sqliteinfra.Database
 	dbPath   string
 	stateDir string
+	spooled  string
 }
 
 func newCompactHookHarness(t *testing.T) *compactHookHarness {
@@ -145,50 +147,90 @@ func TestRootCLI_HookSessionStart_SubagentCompactRenewsOnlyItsLease(t *testing.T
 	}
 }
 
-// A compact spooled by one session can be replayed by another session's
-// process, whose identity later events without session_id depend on.
-func TestRootCLI_HookSessionStart_CompactKeepsAnotherSessionsProcessState(t *testing.T) {
-	const other = "11111111-6729-7bd1-bcfa-2e330f334de0"
-	h := newCompactHookHarness(t)
-	h.startRootWith()
-	h.run(`{"session_id":"`+other+`","source":"startup"}`, "session", "claude", "start")
-	h.run(compactPayload(""), "session", "claude", "start")
-
-	h.run(`{"prompt":"hello"}`, "prompt", "claude")
-	db, err := sql.Open("sqlite", h.dbPath)
+func (h *compactHookHarness) spoolRootCompact() {
+	h.t.Helper()
+	spool := filepath.Join(h.stateDir, "spool")
+	if err := os.MkdirAll(spool, 0o700); err != nil {
+		h.t.Fatal(err)
+	}
+	record, err := json.Marshal(map[string]any{
+		"schema_version": 1, "command": "session", "client": "claude", "action": "start", "db_path": h.dbPath,
+		"payload": compactPayload(""), "created_at": "2026-07-23T01:00:01Z",
+	})
 	if err != nil {
-		t.Fatal(err)
+		h.t.Fatal(err)
 	}
-	defer func() { _ = db.Close() }()
-	var recorded string
-	if err := db.QueryRow(`SELECT session_id FROM events WHERE kind = 'prompt'`).Scan(&recorded); err != nil {
-		t.Fatal(err)
-	}
-	if diff := cmp.Diff(other, recorded); diff != "" {
-		t.Fatalf("prompt session mismatch (-want +got):\n%s", diff)
+	h.spooled = filepath.Join(spool, "20260723T010001.000000000Z-1.json")
+	if err := os.WriteFile(h.spooled, record, 0o600); err != nil {
+		h.t.Fatal(err)
 	}
 }
 
-// A process whose own startup was missed has no session yet; a replayed compact
-// of another session must not become its identity.
-func TestRootCLI_HookSessionStart_CompactDoesNotClaimAnEmptyProcess(t *testing.T) {
-	h := newCompactHookHarness(t)
-	h.startRootWith()
-	otherProcess := t.TempDir()
-	t.Setenv("TRACEARY_HOOK_STATE_DIR", otherProcess)
-	h.run(compactPayload(""), "session", "claude", "start")
+// Events without session_id are attributed to the per-process session, so the
+// recorded session shows which session owns the process after a compact.
+func TestRootCLI_HookSessionStart_CompactAndProcessState(t *testing.T) {
+	const other = "11111111-6729-7bd1-bcfa-2e330f334de0"
+	tests := []struct {
+		name string
+		act  func(h *compactHookHarness)
+		want []string
+	}{
+		{name: "live compact restores a missing process session", want: []string{compactRoot}, act: func(h *compactHookHarness) {
+			h.run(compactPayload(""), "session", "claude", "start")
+		}},
+		{name: "replay keeps the session of the replaying process", want: []string{other}, act: func(h *compactHookHarness) {
+			h.run(`{"session_id":"`+other+`","source":"startup"}`, "session", "claude", "start")
+			h.spoolRootCompact()
+			h.run(`{"session_id":"`+other+`","prompt":"drain"}`, "prompt", "claude")
+		}},
+		{name: "replay does not claim a process without a session", act: func(h *compactHookHarness) {
+			h.spoolRootCompact()
+			h.run(`{"session_id":"`+other+`","prompt":"drain"}`, "prompt", "claude")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newCompactHookHarness(t)
+			h.startRootWith()
+			// The state key stands for the process: switch to one without a session.
+			t.Setenv("TRACEARY_HOOK_STATE_KEY", "another-process")
+			tt.act(h)
+			if h.spooled != "" {
+				if _, err := os.Stat(h.spooled); !os.IsNotExist(err) {
+					t.Fatalf("spooled compact was not replayed: %v", err)
+				}
+			}
 
-	entries, err := filepath.Glob(filepath.Join(otherProcess, "*"))
+			h.run(`{"prompt":"without session"}`, "prompt", "claude")
+			if diff := cmp.Diff(tt.want, h.promptSessions("without session")); diff != "" {
+				t.Fatalf("prompt sessions mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func (h *compactHookHarness) promptSessions(prompt string) []string {
+	h.t.Helper()
+	db, err := sql.Open("sqlite", h.dbPath)
 	if err != nil {
-		t.Fatal(err)
+		h.t.Fatal(err)
 	}
-	for _, entry := range entries {
-		body, err := os.ReadFile(entry)
-		if err != nil {
-			continue
-		}
-		if strings.TrimSpace(string(body)) == compactRoot {
-			t.Fatalf("replayed compact claimed the process state in %s", filepath.Base(entry))
-		}
+	defer func() { _ = db.Close() }()
+	rows, err := db.Query(`SELECT session_id FROM events WHERE kind = 'prompt' AND body LIKE '%' || ? || '%'`, prompt)
+	if err != nil {
+		h.t.Fatal(err)
 	}
+	defer func() { _ = rows.Close() }()
+	var sessions []string
+	for rows.Next() {
+		var session string
+		if err := rows.Scan(&session); err != nil {
+			h.t.Fatal(err)
+		}
+		sessions = append(sessions, session)
+	}
+	if err := rows.Err(); err != nil {
+		h.t.Fatal(err)
+	}
+	return sessions
 }

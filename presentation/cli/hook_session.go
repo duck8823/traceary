@@ -112,7 +112,7 @@ func (c *RootCLI) runHookSession(
 				slog.Debug("failed to attach host-reported session model", "error", err, "session_id", sessionID.String())
 			}
 		}
-		ownsProcessState, err := ownsHookProcessState(client, sessionID, continued)
+		ownsProcessState, err := ownsHookProcessState(ctx, client, sessionID, continued)
 		if err != nil {
 			return err
 		}

@@ -111,11 +111,11 @@ func (c *RootCLI) continueHookSubagentSession(payload []byte, client string) err
 }
 
 // ownsHookProcessState reports whether a session start may set the per-process
-// session and workspace. A compact replayed by another session's process must
-// not take over that process, not even one that has no session yet; only a real
-// start switches sessions.
-func ownsHookProcessState(client string, sessionID types.SessionID, continued bool) (bool, error) {
-	if !continued {
+// session and workspace. A live delivery describes the process it runs in. A
+// replayed compact can belong to another session, so it must not take over the
+// replaying process, not even one that has no session yet.
+func ownsHookProcessState(ctx context.Context, client string, sessionID types.SessionID, continued bool) (bool, error) {
+	if !continued || !isHookSpoolReplay(ctx) {
 		return true, nil
 	}
 	current, err := readHookSessionState(client)
