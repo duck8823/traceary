@@ -222,6 +222,8 @@ var preparedMigrationManifest = map[int64]migrationManifestEntry{
 	87: {Version: 87, Name: "000087_add_consolidation_prompt_delivery.sql", SHA256: "2efcdae07bffbfc67dd8a4f61dbd5f1b4f030282103690b530b026eeb65a6ed6", Class: MigrationDataDependentOffline, ConservationLawID: ConservationLawBaseConserving},
 	// 88 creates the empty quota_snapshots table (#2512); constant installation.
 	88: {Version: 88, Name: "000088_create_quota_snapshots.sql", SHA256: "dc9d31bd16d28f20fd7b30e822c9cd21fa8bb5933a8e0a14de42fd8eb90fb89a", Class: MigrationConstantInPlace, ConservationLawID: ConservationLawBaseConserving},
+	// 89 creates the empty usage_source_cursors table and its partial index (#2557); constant installation.
+	89: {Version: 89, Name: "000089_create_usage_source_cursors.sql", SHA256: "7d763fe0f14640f660e266c7f871cb5651abef6ac96436bed79fc0d0352bdd66", Class: MigrationConstantInPlace, ConservationLawID: ConservationLawBaseConserving},
 }
 
 func conservationLawFor(version int64) ConservationLawID {

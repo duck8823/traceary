@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -27,6 +28,9 @@ type ClaudeUsageCaptureResult struct {
 	Unavailable    int
 	// SourceMissing reports that the host transcript was not found.
 	SourceMissing bool
+	// PendingBytes and BlockedReason describe what the bounded read left behind.
+	PendingBytes  int64
+	BlockedReason string
 }
 
 // ClaudeUsageCaptureUsecase records transcript calls or a mutually exclusive
@@ -39,14 +43,19 @@ type ClaudeUsageCaptureUsecase interface {
 type claudeUsageCaptureUsecase struct {
 	source     application.ClaudeUsageSource
 	repository application.ClaudeUsageRepository
+	reader     usageSourceReader
 }
 
 // NewClaudeUsageCaptureUsecase creates the Claude adapter boundary.
 func NewClaudeUsageCaptureUsecase(
 	source application.ClaudeUsageSource,
 	repository application.ClaudeUsageRepository,
+	cursors application.UsageSourceCursorRepository,
 ) ClaudeUsageCaptureUsecase {
-	return &claudeUsageCaptureUsecase{source: source, repository: repository}
+	return &claudeUsageCaptureUsecase{
+		source: source, repository: repository,
+		reader: usageSourceReader{client: "claude", cursors: cursors},
+	}
 }
 
 func (u *claudeUsageCaptureUsecase) Capture(
@@ -56,11 +65,22 @@ func (u *claudeUsageCaptureUsecase) Capture(
 	if u.source == nil {
 		return ClaudeUsageCaptureResult{}, xerrors.Errorf("Claude usage source must be configured")
 	}
-	loaded, err := u.source.Load(ctx, application.ClaudeUsageLoadCriteria{SessionID: input.SessionID})
+	previous, err := u.reader.find(ctx, input.SessionID)
+	if err != nil {
+		return ClaudeUsageCaptureResult{}, err
+	}
+	loaded, err := u.source.Load(ctx, application.ClaudeUsageLoadCriteria{SessionID: input.SessionID, Cursor: previous.Cursor})
 	if err != nil {
 		return ClaudeUsageCaptureResult{}, xerrors.Errorf("failed to load Claude usage source: %w", err)
 	}
-	return u.captureLoaded(ctx, input, loaded)
+	result, err := u.captureLoaded(ctx, input, loaded, true)
+	if err != nil || loaded.SourceMissing {
+		return result, err
+	}
+	if err := u.reader.advance(ctx, input.SessionID, previous, loaded.Progress); err != nil {
+		return result, err
+	}
+	return result, nil
 }
 
 func (u *claudeUsageCaptureUsecase) CaptureHeadless(
@@ -68,13 +88,17 @@ func (u *claudeUsageCaptureUsecase) CaptureHeadless(
 	input ClaudeUsageCaptureInput,
 	loaded application.ClaudeUsageLoadResult,
 ) (ClaudeUsageCaptureResult, error) {
-	return u.captureLoaded(ctx, input, loaded)
+	return u.captureLoaded(ctx, input, loaded, false)
 }
 
+// captureLoaded records loaded samples. keepFirstSeen is for transcripts, which
+// can repeat a record with other values and can be read again from the start. The
+// source keeps the first within one read; the same holds across reads.
 func (u *claudeUsageCaptureUsecase) captureLoaded(
 	ctx context.Context,
 	input ClaudeUsageCaptureInput,
 	loaded application.ClaudeUsageLoadResult,
+	keepFirstSeen bool,
 ) (ClaudeUsageCaptureResult, error) {
 	if u.repository == nil {
 		return ClaudeUsageCaptureResult{}, xerrors.Errorf("Claude usage repository must be configured")
@@ -87,7 +111,10 @@ func (u *claudeUsageCaptureUsecase) captureLoaded(
 		return ClaudeUsageCaptureResult{}, xerrors.Errorf("invalid Claude usage capture mode")
 	}
 
-	result := ClaudeUsageCaptureResult{SourceMissing: loaded.SourceMissing}
+	result := ClaudeUsageCaptureResult{
+		SourceMissing: loaded.SourceMissing,
+		PendingBytes:  loaded.Progress.PendingBytes, BlockedReason: loaded.Progress.BlockedReason,
+	}
 	for _, sample := range loaded.Samples {
 		accounting, err := claudeUsageAccounting(loaded.Mode, sample)
 		if err != nil {
@@ -98,6 +125,9 @@ func (u *claudeUsageCaptureUsecase) captureLoaded(
 			return result, xerrors.Errorf("failed to map Claude usage sample %q: %w", sample.RecordID, err)
 		}
 		transition, err := u.repository.Record(ctx, observation)
+		if keepFirstSeen && errors.Is(err, model.ErrConflictingUsageObservation) {
+			transition, err = model.UsageObservationTransitionAlreadyApplied, nil
+		}
 		if err != nil {
 			return result, xerrors.Errorf("failed to reconcile Claude usage sample %q: %w", sample.RecordID, err)
 		}
@@ -106,7 +136,9 @@ func (u *claudeUsageCaptureUsecase) captureLoaded(
 			result.Unavailable++
 		}
 	}
-	if loaded.BoundaryObserved || strings.TrimSpace(input.DeliveryID) == "" {
+	// Usage that is still unread is not unavailable.
+	if loaded.BoundaryObserved || loaded.AwaitingRecord || loaded.Progress.Unfinished() ||
+		strings.TrimSpace(input.DeliveryID) == "" {
 		return result, nil
 	}
 	if err := u.recordUnavailableBoundary(ctx, input, loaded.Mode, &result); err != nil {
