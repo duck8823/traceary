@@ -30,7 +30,8 @@ func (r *usageCursorRepositoryFake) FindProgress(
 }
 
 func (r *usageCursorRepositoryFake) SaveProgress(
-	_ context.Context, client types.Client, sessionID types.SessionID, progress application.UsageSourceProgress, _ time.Time,
+	_ context.Context, client types.Client, sessionID types.SessionID,
+	_ application.UsageSourceCursor, progress application.UsageSourceProgress, _ time.Time,
 ) error {
 	if r.saved == nil {
 		r.saved = map[string]application.UsageSourceProgress{}

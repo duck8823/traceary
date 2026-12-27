@@ -50,8 +50,10 @@ const claudeTranscriptStateSchema = 1
 type claudeTranscriptState struct {
 	Schema           int  `json:"schema"`
 	BoundaryObserved bool `json:"boundary_observed"`
-	// CallsAreAdditive is set once calls were returned as the session's additive
-	// usage. A run summary read later would count the same tokens again.
+	// CallsAreAdditive is set by the first call with counters that precedes any
+	// run summary. A summary after it would count the same tokens again. Only the
+	// order inside the file decides, so splitting or repeating a read cannot
+	// change how a record is accounted.
 	CallsAreAdditive bool                           `json:"calls_are_additive"`
 	Terminal         *application.ClaudeUsageSample `json:"terminal"`
 }
@@ -116,6 +118,10 @@ func (p *claudeTranscriptParser) consumeAssistant(envelope claudeUsageEnvelope) 
 	if !relevant {
 		return nil
 	}
+	// Set before duplicates are dropped: a later read does not know them.
+	if sample.Available && p.state.Terminal == nil {
+		p.state.CallsAreAdditive = true
+	}
 	if existing, found := p.seenCalls[identity]; found {
 		if !sameClaudeUsageSample(existing, sample) {
 			// Keep first-seen; one drifting re-emit must not abort the batch.
@@ -163,13 +169,6 @@ func (p *claudeTranscriptParser) result() application.ClaudeUsageLoadResult {
 	}
 	result.Samples = append(result.Samples, p.calls...)
 	return result
-}
-
-// nextState is the state to save once result was recorded.
-func (p *claudeTranscriptParser) nextState() claudeTranscriptState {
-	next := p.state
-	next.CallsAreAdditive = next.CallsAreAdditive || (next.Terminal == nil && len(p.calls) > 0)
-	return next
 }
 
 func claudeAssistantUsageSample(

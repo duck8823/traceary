@@ -155,7 +155,7 @@ func (s *claudeUsageSource) loadFile(
 	}
 	result := parser.result()
 	result.AwaitingRecord = increment.unterminated
-	result.Progress, err = usageProgress(file, increment, parser.nextState())
+	result.Progress, err = usageProgress(file, increment, parser.state)
 	if err != nil {
 		return application.ClaudeUsageLoadResult{}, err
 	}

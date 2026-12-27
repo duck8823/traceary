@@ -80,13 +80,13 @@ func TestClaudeUsageSource_AcceptsCamelCaseUsageCounters(t *testing.T) {
 	}
 }
 
-func TestClaudeUsageSource_LegacyResultWinsWhileRetainingCallEvidence(t *testing.T) {
+func TestClaudeUsageSource_LegacyResultBeforeCallsWinsWhileRetainingCallEvidence(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	home := t.TempDir()
 	sessionID := "session-claude-legacy"
 	writeClaudeUsageFixture(t, home, sessionID, strings.Join([]string{
-		`{"type":"assistant","session_id":"session-claude-legacy","requestId":"req-1","timestamp":"2026-07-23T01:00:00Z","message":{"id":"msg-1","model":"claude-sonnet-4","usage":{"input_tokens":10,"output_tokens":2}}}`,
 		`{"type":"result","session_id":"session-claude-legacy","subtype":"success","timestamp":"2026-07-23T01:00:01Z","usage":{"input_tokens":20,"cache_creation_input_tokens":3,"cache_read_input_tokens":4,"output_tokens":5},"modelUsage":{"claude-sonnet-4":{"costUSD":0.01}},"result":"PRIVATE-RESULT"}`,
+		`{"type":"assistant","session_id":"session-claude-legacy","requestId":"req-1","timestamp":"2026-07-23T01:00:02Z","message":{"id":"msg-1","model":"claude-sonnet-4","usage":{"input_tokens":10,"output_tokens":2}}}`,
 	}, "\n")+"\n")
 	result, err := filesystem.NewClaudeUsageSourceForTest(
 		func() (string, error) { return home, nil }, 1024*1024, 1024*1024,

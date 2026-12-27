@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"golang.org/x/xerrors"
 
 	"github.com/duck8823/traceary/application"
@@ -204,25 +205,42 @@ func TestCodexUsageCaptureUsecase_RejectsInvalidSourceCounter(t *testing.T) {
 	}
 }
 
-func TestCodexUsageCaptureUsecase_RejectsChangedReplaySemantics(t *testing.T) {
+// A rollout can be read again from the start. The recorded turn stays as it is
+// and must not keep later turns, or the read position, from being saved.
+func TestCodexUsageCaptureUsecase_ChangedRolloutReplayKeepsFirstAndRecordsLaterTurns(t *testing.T) {
 	t.Parallel()
-	observedAt := time.Date(2026, 7, 23, 1, 2, 3, 0, time.UTC)
 	firstValue, changedValue := int64(10), int64(11)
-	repository := &codexUsageRepositoryFake{}
+	repository, cursors := &codexUsageRepositoryFake{}, &usageCursorRepositoryFake{}
 	input := usecase.CodexUsageCaptureInput{SessionID: types.SessionID("session-1")}
-	makeSource := func(value *int64) codexUsageSourceStub {
-		return codexUsageSourceStub{result: application.CodexUsageLoadResult{BoundaryObserved: true, Samples: []application.CodexUsageSample{{
-			RecordID: "rollout_jsonl:file:1", SourceName: "rollout_jsonl", SourceVersion: "1", ObservedAt: observedAt,
-			TerminalCode: types.UsageTerminalSuccess, Available: true,
-			Counters: application.CodexUsageCounters{InputTokens: value},
-		}}}}
+	sample := func(id string, value *int64) application.CodexUsageSample {
+		return application.CodexUsageSample{
+			RecordID: "rollout_jsonl:file:" + id, SourceName: "rollout_jsonl", SourceVersion: "1",
+			ObservedAt: time.Date(2026, 7, 23, 1, 2, 3, 0, time.UTC), TerminalCode: types.UsageTerminalSuccess,
+			Available: true, Counters: application.CodexUsageCounters{InputTokens: value},
+		}
 	}
-	if _, err := usecase.NewCodexUsageCaptureUsecase(makeSource(&firstValue), repository, &usageCursorRepositoryFake{}).Capture(context.Background(), input); err != nil {
-		t.Fatalf("Capture(first) error = %v", err)
+	capture := func(offset int64, samples ...application.CodexUsageSample) usecase.CodexUsageCaptureResult {
+		t.Helper()
+		result, err := usecase.NewCodexUsageCaptureUsecase(codexUsageSourceStub{result: application.CodexUsageLoadResult{
+			BoundaryObserved: true, Samples: samples,
+			Progress: application.UsageSourceProgress{Cursor: application.UsageSourceCursor{Offset: offset}},
+		}}, repository, cursors).Capture(context.Background(), input)
+		if err != nil {
+			t.Fatalf("Capture() error = %v", err)
+		}
+		return result
 	}
-	_, err := usecase.NewCodexUsageCaptureUsecase(makeSource(&changedValue), repository, &usageCursorRepositoryFake{}).Capture(context.Background(), input)
-	if err == nil || !errors.Is(err, model.ErrConflictingUsageObservation) {
-		t.Fatalf("Capture(changed replay) error = %v", err)
+	capture(10, sample("1", &firstValue))
+	result := capture(20, sample("1", &changedValue), sample("2", &changedValue))
+	if diff := cmp.Diff(usecase.CodexUsageCaptureResult{Applied: 1, AlreadyApplied: 1}, result); diff != "" {
+		t.Fatalf("result mismatch (-want +got):\n%s", diff)
+	}
+	saved, err := cursors.FindProgress(context.Background(), "codex", input.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if progress, _ := saved.Value(); progress.Cursor.Offset != 20 {
+		t.Fatalf("saved offset = %d, want 20", progress.Cursor.Offset)
 	}
 }
 

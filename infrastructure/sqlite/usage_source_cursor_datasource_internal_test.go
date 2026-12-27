@@ -56,9 +56,10 @@ func TestUsageSourceCursorDatasource_SaveAndFind(t *testing.T) {
 	other := application.UsageSourceProgress{Cursor: application.UsageSourceCursor{Offset: 99, Fingerprint: "c"}}
 	for _, save := range []struct {
 		client   types.Client
+		previous application.UsageSourceCursor
 		progress application.UsageSourceProgress
-	}{{"codex", first}, {"claude", other}, {"codex", second}} {
-		if err := sut.SaveProgress(ctx, save.client, "session", save.progress, now); err != nil {
+	}{{"codex", application.UsageSourceCursor{}, first}, {"claude", application.UsageSourceCursor{}, other}, {"codex", first.Cursor, second}} {
+		if err := sut.SaveProgress(ctx, save.client, "session", save.previous, save.progress, now); err != nil {
 			t.Fatalf("SaveProgress(%s) error = %v", save.client, err)
 		}
 	}
@@ -74,6 +75,45 @@ func TestUsageSourceCursorDatasource_SaveAndFind(t *testing.T) {
 		if diff := cmp.Diff(want, progress); diff != "" {
 			t.Errorf("FindProgress(%s) mismatch (-want +got):\n%s", client, diff)
 		}
+	}
+}
+
+func TestUsageSourceCursorDatasource_SaveProgressBetweenConcurrentReads(t *testing.T) {
+	t.Parallel()
+	at := func(offset int64, fingerprint string, pending int64) application.UsageSourceProgress {
+		return application.UsageSourceProgress{
+			Cursor: application.UsageSourceCursor{Offset: offset, Fingerprint: fingerprint}, PendingBytes: pending,
+		}
+	}
+	start, short, long, restarted := at(10, "start", 0), at(20, "short", 0), at(90, "long", 5), at(3, "new file", 0)
+	for _, tt := range []struct {
+		name  string
+		saves [][2]application.UsageSourceProgress
+		want  application.UsageSourceProgress
+	}{
+		{"shorter read saved last does not move back", [][2]application.UsageSourceProgress{{start, long}, {start, short}}, long},
+		{"longer read saved last wins", [][2]application.UsageSourceProgress{{start, short}, {start, long}}, long},
+		{"restart after the file was replaced moves back", [][2]application.UsageSourceProgress{{start, long}, {long, restarted}}, restarted},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			sut, _ := newUsageSourceCursorStore(t)
+			saves := append([][2]application.UsageSourceProgress{{{}, start}}, tt.saves...)
+			for _, save := range saves {
+				if err := sut.SaveProgress(ctx, "codex", "session", save[0].Cursor, save[1], time.Now()); err != nil {
+					t.Fatalf("SaveProgress() error = %v", err)
+				}
+			}
+			found, err := sut.FindProgress(ctx, "codex", "session")
+			if err != nil {
+				t.Fatalf("FindProgress() error = %v", err)
+			}
+			got, _ := found.Value()
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Fatalf("saved position mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 
@@ -95,7 +135,7 @@ func TestUsageSourceCursorDatasource_ListUnfinishedSince(t *testing.T) {
 		{"fraction", application.UsageSourceProgress{BlockedReason: "blocked"}, since.Add(time.Millisecond)},
 		{"latest", application.UsageSourceProgress{PendingBytes: 3}, since.Add(time.Hour)},
 	} {
-		if err := sut.SaveProgress(ctx, "claude", row.session, row.progress, row.at); err != nil {
+		if err := sut.SaveProgress(ctx, "claude", row.session, application.UsageSourceCursor{}, row.progress, row.at); err != nil {
 			t.Fatalf("SaveProgress(%s) error = %v", row.session, err)
 		}
 	}
@@ -148,7 +188,7 @@ func TestUsageSourceCursorDatasource_RejectsInvalidRows(t *testing.T) {
 		{"negative pending bytes", "codex", "s", application.UsageSourceProgress{PendingBytes: -1}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := sut.SaveProgress(context.Background(), tt.client, tt.session, tt.progress, time.Now()); err == nil {
+			if err := sut.SaveProgress(context.Background(), tt.client, tt.session, application.UsageSourceCursor{}, tt.progress, time.Now()); err == nil {
 				t.Fatal("SaveProgress() accepted an invalid row")
 			}
 		})

@@ -258,30 +258,83 @@ func TestUsageSource_KeepsRecordsBeforeAnUnreadableLine(t *testing.T) {
 	})
 }
 
-// Calls recorded by an earlier read are the session's additive usage, so a run
-// summary that appears later must not add the same tokens again.
-func TestClaudeUsageSource_IgnoresRunSummaryAfterCallsWereReturned(t *testing.T) {
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	home := t.TempDir()
-	call := `{"type":"assistant","sessionId":"increment-session","requestId":"r1","timestamp":"2026-07-23T01:00:00Z","message":{"id":"m1","usage":{"input_tokens":10,"output_tokens":1}}}` + "\n"
-	summary := `{"type":"result","session_id":"increment-session","timestamp":"2026-07-23T01:00:01Z","usage":{"input_tokens":10,"output_tokens":1}}` + "\n"
-	source := filesystem.NewClaudeUsageSourceForTest(func() (string, error) { return home, nil }, unlimitedUsageRead, usageLineLimit)
-	load := func(cursor application.UsageSourceCursor) application.ClaudeUsageLoadResult {
-		t.Helper()
-		result, err := source.Load(context.Background(), application.ClaudeUsageLoadCriteria{SessionID: types.SessionID(incrementSessionID), Cursor: cursor})
-		if err != nil {
-			t.Fatal(err)
+// Which records are additive depends on their order in the file only. Reading it
+// at once, line by line, or again after a lost position gives the same answer.
+func TestClaudeUsageSource_AccountsCallsAndRunSummaryByFileOrder(t *testing.T) {
+	const (
+		call       = `{"type":"assistant","sessionId":"increment-session","requestId":"r1","timestamp":"2026-07-23T01:00:00Z","message":{"id":"m1","usage":{"input_tokens":10,"output_tokens":1}}}`
+		later      = `{"type":"assistant","sessionId":"increment-session","requestId":"r2","timestamp":"2026-07-23T01:00:02Z","message":{"id":"m2","usage":{"input_tokens":20,"output_tokens":2}}}`
+		noCounters = `{"type":"assistant","sessionId":"increment-session","requestId":"r1","timestamp":"2026-07-23T01:00:00Z","message":{"id":"m1"}}`
+		summary    = `{"type":"result","session_id":"increment-session","timestamp":"2026-07-23T01:00:01Z","usage":{"input_tokens":10,"output_tokens":1}}`
+	)
+	callScope, runScope := types.UsageScopeCall, types.UsageScopeRun
+	for _, tt := range []struct {
+		name   string
+		lines  []string
+		mode   application.ClaudeUsageCaptureMode
+		scopes []types.UsageScope
+	}{
+		{"summary after a call is ignored", []string{call, summary, later}, application.ClaudeUsageModeTranscriptCalls, []types.UsageScope{callScope, callScope}},
+		{"summary before a call is additive", []string{summary, call}, application.ClaudeUsageModeOneShotStream, []types.UsageScope{runScope, callScope}},
+		{"summary after a call without counters is additive", []string{noCounters, summary}, application.ClaudeUsageModeOneShotStream, []types.UsageScope{runScope, callScope}},
+		{"call re-emitted with counters is additive", []string{noCounters, call, summary}, application.ClaudeUsageModeTranscriptCalls, []types.UsageScope{callScope}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("CLAUDE_CONFIG_DIR", "")
+			home := t.TempDir()
+			source := filesystem.NewClaudeUsageSourceForTest(func() (string, error) { return home, nil }, unlimitedUsageRead, usageLineLimit)
+			load := func(cursor application.UsageSourceCursor) application.ClaudeUsageLoadResult {
+				t.Helper()
+				result, err := source.Load(context.Background(), application.ClaudeUsageLoadCriteria{SessionID: incrementSessionID, Cursor: cursor})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+			var cursor application.UsageSourceCursor
+			var split application.ClaudeUsageLoadResult
+			seen := make(map[string]types.UsageScope)
+			for i := range tt.lines {
+				writeClaudeUsageFixture(t, home, incrementSessionID, strings.Join(tt.lines[:i+1], "\n")+"\n")
+				split = load(cursor)
+				cursor = split.Progress.Cursor
+				for _, sample := range split.Samples {
+					seen[sample.RecordID] = sample.Scope
+				}
+			}
+			whole := load(application.UsageSourceCursor{})
+			var scopes []types.UsageScope
+			wholeSeen := make(map[string]types.UsageScope)
+			for _, sample := range whole.Samples {
+				scopes = append(scopes, sample.Scope)
+				wholeSeen[sample.RecordID] = sample.Scope
+			}
+			if diff := cmp.Diff(tt.scopes, scopes); diff != "" {
+				t.Fatalf("samples mismatch (-want +got):\n%s", diff)
+			}
+			if whole.Mode != tt.mode || split.Mode != tt.mode {
+				t.Fatalf("mode: whole = %s, split = %s, want %s", whole.Mode, split.Mode, tt.mode)
+			}
+			if diff := cmp.Diff(wholeSeen, seen); diff != "" {
+				t.Fatalf("split reads differ from one read (-whole +split):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestCodexUsageSource_BlocksOnOversizedTurnIdentity(t *testing.T) {
+	forEachUsageIncrementHost(t, func(t *testing.T, host usageIncrementHost, home string, write func(string)) {
+		if host.name != "codex" {
+			t.Skip("Codex rollouts only")
 		}
-		return result
-	}
-	writeClaudeUsageFixture(t, home, incrementSessionID, call)
-	first := load(application.UsageSourceCursor{})
-	path := filepath.Join(home, ".claude", "projects", "project", incrementSessionID+".jsonl")
-	if err := os.WriteFile(path, []byte(call+summary), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	second := load(first.Progress.Cursor)
-	if second.Mode != application.ClaudeUsageModeTranscriptCalls || len(second.Samples) != 0 {
-		t.Fatalf("second read = %+v, want the summary ignored", second)
-	}
+		turnID := strings.Repeat("a", 129)
+		for _, line := range []string{
+			`{"timestamp":"2026-07-23T01:00:09Z","type":"turn_context","payload":{"turn_id":"` + turnID + `","model":"m"}}`,
+			`{"timestamp":"2026-07-23T01:00:09Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"` + turnID + `"}}`,
+		} {
+			write(strings.Join(host.lines, "\n") + "\n" + line + "\n")
+			read := host.load(t, home, unlimitedUsageRead, usageLineLimit, application.UsageSourceCursor{})
+			assertBlockedUsage(t, read.progress, nil, "turn identity exceeds 128 bytes", "aaa")
+		}
+	})
 }

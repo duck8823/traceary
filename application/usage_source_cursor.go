@@ -46,7 +46,10 @@ type UnfinishedUsageSource struct {
 type UsageSourceCursorRepository interface {
 	// FindProgress returns None when the session's source was never read.
 	FindProgress(ctx context.Context, client types.Client, sessionID types.SessionID) (types.Optional[UsageSourceProgress], error)
-	SaveProgress(ctx context.Context, client types.Client, sessionID types.SessionID, progress UsageSourceProgress, updatedAt time.Time) error
+	// SaveProgress stores reached for a read that started from previous. When
+	// another read of the same session saved in the meantime, the position that
+	// is further ahead is kept.
+	SaveProgress(ctx context.Context, client types.Client, sessionID types.SessionID, previous UsageSourceCursor, reached UsageSourceProgress, updatedAt time.Time) error
 }
 
 // UnfinishedUsageSourceQuery is the bounded diagnostic read over cursors.

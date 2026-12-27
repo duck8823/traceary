@@ -63,12 +63,13 @@ func (d *UsageSourceCursorDatasource) FindProgress(
 	return types.Some(progress), nil
 }
 
-// SaveProgress replaces the read position of one session's source.
+// SaveProgress moves the read position of one session's source.
 func (d *UsageSourceCursorDatasource) SaveProgress(
 	ctx context.Context,
 	client types.Client,
 	sessionID types.SessionID,
-	progress application.UsageSourceProgress,
+	previous application.UsageSourceCursor,
+	reached application.UsageSourceProgress,
 	updatedAt time.Time,
 ) error {
 	db, err := d.db.open(ctx)
@@ -78,8 +79,9 @@ func (d *UsageSourceCursorDatasource) SaveProgress(
 	defer d.db.release(db)
 	if _, err := db.ExecContext(ctx, upsertUsageSourceCursorQuery,
 		client.String(), sessionID.String(),
-		progress.Cursor.Offset, progress.Cursor.Fingerprint, progress.Cursor.ParserState,
-		progress.PendingBytes, progress.BlockedReason, formatMemoryValidityTimestamp(updatedAt),
+		reached.Cursor.Offset, reached.Cursor.Fingerprint, reached.Cursor.ParserState,
+		reached.PendingBytes, reached.BlockedReason, formatMemoryValidityTimestamp(updatedAt),
+		previous.Offset, previous.Fingerprint,
 	); err != nil {
 		return xerrors.Errorf("failed to save usage cursor: %w", err)
 	}

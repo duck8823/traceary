@@ -39,7 +39,7 @@ func (r usageSourceReader) advance(
 	if reached == previous {
 		return nil
 	}
-	if err := r.cursors.SaveProgress(ctx, r.client, sessionID, reached, time.Now().UTC()); err != nil {
+	if err := r.cursors.SaveProgress(ctx, r.client, sessionID, previous.Cursor, reached, time.Now().UTC()); err != nil {
 		return xerrors.Errorf("failed to save %s usage cursor: %w", r.client, err)
 	}
 	return nil

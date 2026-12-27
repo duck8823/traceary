@@ -68,10 +68,10 @@ This is not a lifecycle hook. It is the additive `usage_observations` path.
 
 Each `Stop` reads only what was appended since the previous one. The position is kept in the local `usage_source_cursors` table with counters and turn identities; transcript text and paths are not stored there.
 
-- One `Stop` reads at most 64 MiB and records at most 1,000 samples. The rest is read at the session's next `Stop`. A session that gets no further `Stop` does not catch up by itself.
-- If the file shrank, or the bytes at its start or just before the saved position changed, reading restarts from the beginning. Samples that were already recorded are not counted twice.
+- One `Stop` stops reading at the first line end after 64 MiB or 1,000 samples. The rest is read at the session's next `Stop`. A session that gets no further `Stop` does not catch up by itself.
+- If the file shrank, or the bytes at its start or just before the saved position changed, reading restarts from the beginning. Samples that were already recorded are not counted twice; the first recorded value stays.
 - A last line that is still being written is left for the next `Stop`.
-- A single line over 8 MiB, or a line this version cannot parse, blocks the transcript: the position stays in front of it and usage after it is not recorded.
+- A single line over 8 MiB, or a line this version cannot parse, blocks the transcript: the position stays in front of it and usage after it is not recorded. In a Codex rollout, a line that is not JSON at all is skipped instead.
 - `traceary doctor` lists sessions from the last 7 days that are pending or blocked, as the `usage-capture` check.
 - Hook spool entries that older versions dead-lettered because the transcript exceeded the former whole-file limit can be requeued.
 

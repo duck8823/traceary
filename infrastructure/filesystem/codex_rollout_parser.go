@@ -64,7 +64,12 @@ type codexRolloutSegment struct {
 	TerminalAt        time.Time              `json:"terminal_at"`
 }
 
-const codexRolloutStateSchema = 1
+const (
+	codexRolloutStateSchema = 1
+	// codexTurnIDMaxBytes keeps observation identities valid and bounds what the
+	// saved state can hold. Codex turn IDs are UUIDs.
+	codexTurnIDMaxBytes = 128
+)
 
 // codexRolloutState is everything a later read needs to continue the cumulative
 // counters. It is persisted, so it holds counters and turn identities only.
@@ -156,6 +161,9 @@ func (p *codexRolloutParser) consumeTurnContext(envelope codexUsageEnvelope) err
 		return xerrors.Errorf("invalid Codex turn context")
 	}
 	turnID, model := strings.TrimSpace(payload.TurnID), strings.TrimSpace(payload.Model)
+	if len(turnID) > codexTurnIDMaxBytes {
+		return xerrors.Errorf("Codex turn identity exceeds %d bytes", codexTurnIDMaxBytes)
+	}
 	if active := p.state.Active; active != nil {
 		if active.TurnID == turnID {
 			// Codex repeats the same turn context when a turn resumes after
@@ -214,6 +222,9 @@ func (p *codexRolloutParser) consumeTerminal(envelope codexUsageEnvelope, code t
 		return xerrors.Errorf("invalid Codex terminal boundary")
 	}
 	turnID, active := strings.TrimSpace(payload.TurnID), p.state.Active
+	if len(turnID) > codexTurnIDMaxBytes {
+		return xerrors.Errorf("Codex turn identity exceeds %d bytes", codexTurnIDMaxBytes)
+	}
 	if active == nil {
 		p.state.Ordinal++
 		unmatched := codexRolloutSegment{TurnID: turnID, Ordinal: p.state.Ordinal}

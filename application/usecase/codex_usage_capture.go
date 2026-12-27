@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -72,7 +73,7 @@ func (u *codexUsageCaptureUsecase) Capture(
 	if err != nil {
 		return CodexUsageCaptureResult{}, xerrors.Errorf("failed to load Codex usage source: %w", err)
 	}
-	result, err := u.captureLoaded(ctx, input, loaded)
+	result, err := u.captureLoaded(ctx, input, loaded, true)
 	if err != nil || loaded.SourceMissing {
 		return result, err
 	}
@@ -87,13 +88,17 @@ func (u *codexUsageCaptureUsecase) CaptureHeadless(
 	input CodexUsageCaptureInput,
 	loaded application.CodexUsageLoadResult,
 ) (CodexUsageCaptureResult, error) {
-	return u.captureLoaded(ctx, input, loaded)
+	return u.captureLoaded(ctx, input, loaded, false)
 }
 
+// captureLoaded records loaded samples. keepFirstSeen is for rollouts, which can
+// be read again from the start: a turn that was already recorded must not stop
+// the turns after it from being recorded.
 func (u *codexUsageCaptureUsecase) captureLoaded(
 	ctx context.Context,
 	input CodexUsageCaptureInput,
 	loaded application.CodexUsageLoadResult,
+	keepFirstSeen bool,
 ) (CodexUsageCaptureResult, error) {
 	if u.repository == nil {
 		return CodexUsageCaptureResult{}, xerrors.Errorf("Codex usage repository must be configured")
@@ -107,6 +112,9 @@ func (u *codexUsageCaptureUsecase) captureLoaded(
 	}
 	for _, sample := range loaded.Samples {
 		transition, err := u.recordSample(ctx, input.SessionID, sample)
+		if keepFirstSeen && errors.Is(err, model.ErrConflictingUsageObservation) {
+			transition, err = model.UsageObservationTransitionAlreadyApplied, nil
+		}
 		if err != nil {
 			return result, xerrors.Errorf("failed to reconcile Codex usage sample %q: %w", sample.RecordID, err)
 		}

@@ -8,3 +8,5 @@ ON CONFLICT (client, session_id) DO UPDATE SET
     pending_bytes = excluded.pending_bytes,
     blocked_reason = excluded.blocked_reason,
     updated_at = excluded.updated_at
+WHERE (usage_source_cursors.byte_offset = ? AND usage_source_cursors.fingerprint = ?)
+   OR excluded.byte_offset > usage_source_cursors.byte_offset
