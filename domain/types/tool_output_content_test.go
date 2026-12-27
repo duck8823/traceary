@@ -78,7 +78,27 @@ func TestOmitCopiedToolContent(t *testing.T) {
 			want:   `"image_url": data:image/png;base64,aGk=`,
 		},
 		{
-			name: "several JSON values are untouched", host: "claude", tool: "Bash",
+			name: "embedded MCP resource", host: "codex", tool: "mcp__browser__shot",
+			output: `{"content":[{"resource":{"blob":"aGk=","mimeType":"image/gif","uri":"file:///shot.gif"},"type":"resource"}]}`,
+			want:   `{"content":[{"resource":{"blob":` + omittedJSON("image", "aGk=") + `,"mimeType":"image/gif","uri":"file:///shot.gif"},"type":"resource"}]}`,
+		},
+		{
+			name: "text beside an image media type is not image data", host: "codex", tool: "mcp__browser__shot",
+			output: `{"data":"Screenshot saved to /tmp/shot.png","mimeType":"image/png"}`,
+			want:   `{"data":"Screenshot saved to /tmp/shot.png","mimeType":"image/png"}`,
+		},
+		{
+			name: "image JSON printed by a shell command is untouched", host: "codex", tool: "Bash",
+			output: `{"image_url":"` + octetURL + `"}`,
+			want:   `{"image_url":"` + octetURL + `"}`,
+		},
+		{
+			name: "manual audit without a host is untouched", host: "", tool: "",
+			output: `{"image_url":"` + octetURL + `"}`,
+			want:   `{"image_url":"` + octetURL + `"}`,
+		},
+		{
+			name: "several JSON values are untouched", host: "claude", tool: "mcp__any__tool",
 			output: `{"data":"aGk=","mimeType":"image/png"} {"a":1}`,
 			want:   `{"data":"aGk=","mimeType":"image/png"} {"a":1}`,
 		},
@@ -86,7 +106,7 @@ func TestOmitCopiedToolContent(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if diff := cmp.Diff(tt.want, types.OmitCopiedToolContent(tt.host, tt.tool, tt.output)); diff != "" {
+			if diff := cmp.Diff(tt.want, types.OmitCopiedToolContent(tt.host, tt.tool, tt.output, func(value string) string { return value })); diff != "" {
 				t.Fatalf("OmitCopiedToolContent() mismatch (-want +got):\n%s", diff)
 			}
 		})

@@ -34,14 +34,14 @@ audit が残すのはツールが何をしたかであり、画像やファイ�
 
 | 内容 | 判定方法 | Host |
 | --- | --- | --- |
-| 画像 | base64 の `data:` URL を持つ `image_url`、または `image/` で始まる `media_type` / `mimeType` と並ぶ `data` | すべて |
+| 画像 | base64 の `data:` URL を持つ `image_url`、または `image/` で始まる `media_type` / `mimeType` と並ぶ base64 の `data` / `blob` | すべて |
 | ファイル全文のコピー | `Edit` の `originalFile`、`Write` の `content` と `originalFile` | Claude |
 
 ```json
 {"bytes":123456,"omitted":"image","sha256":"…"}
 ```
 
-`omitted` は `image` か `file` です。`bytes` と `sha256` は redaction 後の応答に現れた文字列に対する値なので、画像は base64 のままのサイズになります。それ以外の内容は残ります（screenshot に添えられたテキスト、path、patch、編集した文字列）。画像ツールの path と `Write` に渡した本文は `input_text` に残ります。`output_truncated` が立つのは、残ったテキストがなお上限を超える場合だけです。
+`omitted` は `image` か `file` です。`bytes` と `sha256` は 置き換えた文字列の redaction 後の値に対するものなので、画像は base64 のままのサイズになります。それ以外の内容は残ります（screenshot に添えられたテキスト、path、patch、編集した文字列）。画像ツールの path と `Write` に渡した本文は `input_text` に残ります。`output_truncated` が立つのは、残ったテキストがなお上限を超える場合だけです。
 
 失敗した呼び出し、単一の JSON 値ではない応答、shell コマンドが出力した画像データは変更しません。
 

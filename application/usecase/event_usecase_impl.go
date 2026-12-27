@@ -178,22 +178,29 @@ func (u *eventUsecase) Audit(ctx context.Context, in apptypes.AuditInput, auditC
 
 	normalizedCommand := in.Command
 	normalizedInput := in.Input
-	normalizedOutput := in.Output
 	var inputRedacted bool
 	var outputRedacted bool
 	if !auditCfg.AllowSecrets() {
 		normalizedCommand, _ = redaction.ApplyWithRules(normalizedCommand, rules, "audit.command")
 		normalizedInput, inputRedacted = redaction.ApplyWithRules(normalizedInput, rules, "audit.input")
-		normalizedOutput, outputRedacted = redaction.ApplyWithRules(normalizedOutput, rules, "audit.output")
+	}
+	redactOutput := func(value string) string {
+		if auditCfg.AllowSecrets() {
+			return value
+		}
+		redacted, changed := redaction.ApplyWithRules(value, rules, "audit.output")
+		outputRedacted = outputRedacted || changed
+		return redacted
 	}
 
 	inputPayload := truncateAuditPayload(normalizedInput, maxInputBytes)
 	readOnly := types.ToolAccessOf(in.Host, in.ToolName) == types.ToolAccessReadOnly && !isFailedAudit(in)
-	storedOutput := normalizedOutput
+	capturedOutput := in.Output
 	if !readOnly && !isFailedAudit(in) {
-		storedOutput = types.OmitCopiedToolContent(in.Host, in.ToolName, normalizedOutput)
+		capturedOutput = types.OmitCopiedToolContent(in.Host, in.ToolName, capturedOutput, redactOutput)
 	}
-	outputPayload := truncateAuditPayload(storedOutput, maxOutputBytes)
+	normalizedOutput := redactOutput(capturedOutput)
+	outputPayload := truncateAuditPayload(normalizedOutput, maxOutputBytes)
 	var outputMetadata types.ReadOnlyOutputMetadata
 	if readOnly {
 		outputMetadata = types.ReadOnlyOutputMetadataOf(

@@ -34,14 +34,14 @@ An audit records what a tool did, not a second copy of an image or a file. In a 
 
 | Content | Recognised by | Hosts |
 | --- | --- | --- |
-| Image | `image_url` holding a base64 `data:` URL, or `data` beside a `media_type` / `mimeType` starting with `image/` | All |
+| Image | `image_url` holding a base64 `data:` URL, or base64 `data` / `blob` beside a `media_type` / `mimeType` starting with `image/` | All |
 | Whole-file copy | `originalFile` (`Edit`), `content` and `originalFile` (`Write`) | Claude |
 
 ```json
 {"bytes":123456,"omitted":"image","sha256":"…"}
 ```
 
-`omitted` is `image` or `file`. `bytes` and `sha256` describe the replaced string as it appeared in the redacted response, so an image is measured in its base64 form. Everything else in the response stays: text next to a screenshot, the path, the patch, and the edited strings. The path of an image tool stays in `input_text`, and so does the text passed to `Write`. `output_truncated` is set only when the remaining text still exceeds the cap.
+`omitted` is `image` or `file`. `bytes` and `sha256` describe the replaced string after redaction, so an image is measured in its base64 form. Everything else in the response stays: text next to a screenshot, the path, the patch, and the edited strings. The path of an image tool stays in `input_text`, and so does the text passed to `Write`. `output_truncated` is set only when the remaining text still exceeds the cap.
 
 Failed calls, responses that are not a single JSON value, and image data printed by a shell command are not changed.
 

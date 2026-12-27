@@ -632,8 +632,39 @@ func TestEventUsecase_Audit(t *testing.T) {
 			}
 			return commandAudit.Output()
 		}
-		if diff := cmp.Diff(audit("token-value-one"), audit("token-value-two-longer")); diff != "" {
+		output := audit("token-value-one")
+		if diff := cmp.Diff(output, audit("token-value-two-longer")); diff != "" {
 			t.Fatalf("the stored digest depends on the secret (-one +two):\n%s", diff)
+		}
+		if !strings.Contains(output, `"omitted":"file"`) || !strings.HasSuffix(output, `"filePath":".env"}`) {
+			t.Fatalf("Output() = %s, want a digest and intact JSON", output)
+		}
+	})
+
+	t.Run("file copy is dropped even when redaction breaks the response JSON", func(t *testing.T) {
+		t.Parallel()
+
+		_, commandAudit, err := usecase.NewEventUsecase(&commandAuditSaverStub{}, nil).Audit(context.Background(),
+			apptypes.AuditInput{
+				Command:   "Edit",
+				Input:     `{"file_path":"notes.md"}`,
+				Output:    `{"filePath":"notes.md","originalFile":"old full text","structuredPatch":[{"lines":["+Authorization: Bearer demo"]}]}`,
+				Client:    types.Client("hook"),
+				Agent:     types.Agent("claude"),
+				SessionID: types.SessionID("session-1"),
+				Host:      types.Client("claude"),
+				ToolName:  "Edit",
+			},
+			apptypes.NewAuditRedactionBuilder().Build(),
+		)
+		if err != nil {
+			t.Fatalf("Audit() error = %v", err)
+		}
+		if output := commandAudit.Output(); strings.Contains(output, "old full text") || strings.Contains(output, "demo") {
+			t.Fatalf("Output() keeps the file copy or the secret: %s", output)
+		}
+		if !commandAudit.OutputRedacted() {
+			t.Fatal("OutputRedacted() = false, want true")
 		}
 	})
 
