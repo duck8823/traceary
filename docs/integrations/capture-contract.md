@@ -41,7 +41,9 @@ An audit records what a tool did, not a second copy of an image or a file. In a 
 {"bytes":123456,"omitted":"image","sha256":"…"}
 ```
 
-`omitted` is `image` or `file`. `bytes` and `sha256` describe the replaced string after redaction, so an image is measured in its base64 form. Everything else in the response stays: text next to a screenshot, the path, the patch, and the edited strings. The path of an image tool stays in `input_text`, and so does the text passed to `Write`. `output_truncated` is set only when the remaining text still exceeds the cap.
+`omitted` is `image` or `file`. `bytes` and `sha256` describe the replaced string after redaction; an image is measured in its base64 form. Everything else in the response stays: text next to a screenshot, the path, the patch, and the edited strings. The path of an image tool stays in `input_text`, and so does the text passed to `Write`. `output_truncated` is set only when the remaining text still exceeds the cap.
+
+Redaction can leave a response invalid as JSON. The copies are then replaced before redaction: `sha256` is absent and `bytes` is the size before redaction. If the response also has unsorted keys, it is redacted but keeps the copy.
 
 Failed calls, responses that are not a single JSON value, and image data printed by a shell command are not changed.
 

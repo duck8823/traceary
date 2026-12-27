@@ -195,11 +195,12 @@ func (u *eventUsecase) Audit(ctx context.Context, in apptypes.AuditInput, auditC
 
 	inputPayload := truncateAuditPayload(normalizedInput, maxInputBytes)
 	readOnly := types.ToolAccessOf(in.Host, in.ToolName) == types.ToolAccessReadOnly && !isFailedAudit(in)
-	capturedOutput := in.Output
-	if !readOnly && !isFailedAudit(in) {
-		capturedOutput = types.OmitCopiedToolContent(in.Host, in.ToolName, capturedOutput, redactOutput)
+	var normalizedOutput string
+	if readOnly || isFailedAudit(in) {
+		normalizedOutput = redactOutput(in.Output)
+	} else {
+		normalizedOutput = types.OmitCopiedToolContent(in.Host, in.ToolName, in.Output, redactOutput)
 	}
-	normalizedOutput := redactOutput(capturedOutput)
 	outputPayload := truncateAuditPayload(normalizedOutput, maxOutputBytes)
 	var outputMetadata types.ReadOnlyOutputMetadata
 	if readOnly {
