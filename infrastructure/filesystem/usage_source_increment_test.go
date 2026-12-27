@@ -277,7 +277,7 @@ func TestClaudeUsageSource_AccountsCallsAndRunSummaryByFileOrder(t *testing.T) {
 		{"summary after a call is ignored", []string{call, summary, later}, application.ClaudeUsageModeTranscriptCalls, []types.UsageScope{callScope, callScope}},
 		{"summary before a call is additive", []string{summary, call}, application.ClaudeUsageModeOneShotStream, []types.UsageScope{runScope, callScope}},
 		{"summary after a call without counters is additive", []string{noCounters, summary}, application.ClaudeUsageModeOneShotStream, []types.UsageScope{runScope, callScope}},
-		{"call re-emitted with counters is additive", []string{noCounters, call, summary}, application.ClaudeUsageModeTranscriptCalls, []types.UsageScope{callScope}},
+		{"counters in a re-emitted call still rule out the summary", []string{noCounters, call, summary}, application.ClaudeUsageModeTranscriptCalls, []types.UsageScope{callScope}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("CLAUDE_CONFIG_DIR", "")

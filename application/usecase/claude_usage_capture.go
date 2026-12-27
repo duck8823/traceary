@@ -73,7 +73,7 @@ func (u *claudeUsageCaptureUsecase) Capture(
 	if err != nil {
 		return ClaudeUsageCaptureResult{}, xerrors.Errorf("failed to load Claude usage source: %w", err)
 	}
-	result, err := u.captureLoaded(ctx, input, loaded)
+	result, err := u.captureLoaded(ctx, input, loaded, true)
 	if err != nil || loaded.SourceMissing {
 		return result, err
 	}
@@ -88,13 +88,17 @@ func (u *claudeUsageCaptureUsecase) CaptureHeadless(
 	input ClaudeUsageCaptureInput,
 	loaded application.ClaudeUsageLoadResult,
 ) (ClaudeUsageCaptureResult, error) {
-	return u.captureLoaded(ctx, input, loaded)
+	return u.captureLoaded(ctx, input, loaded, false)
 }
 
+// captureLoaded records loaded samples. keepFirstSeen is for transcripts, which
+// can repeat a record with other values and can be read again from the start. The
+// source keeps the first within one read; the same holds across reads.
 func (u *claudeUsageCaptureUsecase) captureLoaded(
 	ctx context.Context,
 	input ClaudeUsageCaptureInput,
 	loaded application.ClaudeUsageLoadResult,
+	keepFirstSeen bool,
 ) (ClaudeUsageCaptureResult, error) {
 	if u.repository == nil {
 		return ClaudeUsageCaptureResult{}, xerrors.Errorf("Claude usage repository must be configured")
@@ -121,9 +125,7 @@ func (u *claudeUsageCaptureUsecase) captureLoaded(
 			return result, xerrors.Errorf("failed to map Claude usage sample %q: %w", sample.RecordID, err)
 		}
 		transition, err := u.repository.Record(ctx, observation)
-		if loaded.Mode == application.ClaudeUsageModeTranscriptCalls && errors.Is(err, model.ErrConflictingUsageObservation) {
-			// The source keeps the first of several drifting re-emits of a call. The
-			// same holds when an earlier read already recorded the first one.
+		if keepFirstSeen && errors.Is(err, model.ErrConflictingUsageObservation) {
 			transition, err = model.UsageObservationTransitionAlreadyApplied, nil
 		}
 		if err != nil {
