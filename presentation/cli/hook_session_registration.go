@@ -32,26 +32,103 @@ func isHookSubagentCompactSessionStart(payload []byte) bool {
 		strings.TrimSpace(hookPayloadString(payload, "agent_id", "")) != ""
 }
 
-// continueHookSubagentSession keeps the compacting subagent's child session
-// alive. The child was registered by SubagentStart, so there is nothing to
-// record, and the root's identity and active-subagent state must stay as they
-// are because the root and its other subagents are still running.
-func (c *RootCLI) continueHookSubagentSession(payload []byte, client string) error {
+// resolveHookCompactingSubagent returns the active child session of the
+// subagent named by agent_id. Claude registers a child from PreToolUse, which
+// only knows tool_use_id, so an agent_id without its own entry is matched to
+// the root's sole active child. Several candidates are ambiguous and yield no
+// session rather than a guess.
+func resolveHookCompactingSubagent(payload []byte, client string) (types.SessionID, error) {
 	rootSessionID, err := resolveHookParentSessionID(payload, client)
 	if err != nil {
-		return err
+		return "", err
 	}
 	toolUseID := "agent-" + strings.TrimSpace(hookPayloadString(payload, "agent_id", ""))
 	active, err := findHookActiveSubagentStateForTool(client, rootSessionID, toolUseID)
 	if err != nil {
+		return "", err
+	}
+	if active.ChildSessionID != "" {
+		return active.ChildSessionID, nil
+	}
+	descendants, err := readHookActiveSubagentDescendants(client, rootSessionID, 0)
+	if err != nil {
+		return "", err
+	}
+	if len(descendants) != 1 {
+		return "", nil
+	}
+	return descendants[0], nil
+}
+
+func readHookActiveSubagentDescendants(client string, parentSessionID types.SessionID, depth int) ([]types.SessionID, error) {
+	if depth >= 32 || parentSessionID == "" {
+		return nil, nil
+	}
+	children, err := readHookActiveSubagentChildren(client, parentSessionID)
+	if err != nil {
+		return nil, err
+	}
+	descendants := make([]types.SessionID, 0, len(children))
+	for _, child := range children {
+		nested, err := readHookActiveSubagentDescendants(client, child, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		descendants = append(append(descendants, child), nested...)
+	}
+	return descendants, nil
+}
+
+// resolveHookCompactSessionID returns the session whose context is compacted.
+// Claude names a compacting subagent in agent_id and omits it for the root, so
+// a surviving subagent must neither receive the root's digest nor stand in for
+// the root. An unidentifiable subagent yields no session.
+// Other hosts do not make that distinction and keep the shared attribution.
+func resolveHookCompactSessionID(payload []byte, client string) (types.SessionID, error) {
+	if client != "claude" {
+		return resolveHookSessionID(payload, client)
+	}
+	if strings.TrimSpace(hookPayloadString(payload, "agent_id", "")) == "" {
+		return resolveHookParentSessionID(payload, client)
+	}
+	return resolveHookCompactingSubagent(payload, client)
+}
+
+// continueHookSubagentSession keeps the compacting subagent's child session
+// alive. The child was registered by SubagentStart, so there is nothing to
+// record, and the root's identity and running subagents must stay as they are.
+func (c *RootCLI) continueHookSubagentSession(payload []byte, client string) error {
+	childSessionID, err := resolveHookCompactingSubagent(payload, client)
+	if err != nil {
 		return err
 	}
-	if active.ChildSessionID == "" {
-		slog.Debug("compacting subagent has no active child session", "client", client, "session_id", rootSessionID)
+	if childSessionID == "" {
+		slog.Debug("compacting subagent has no identifiable child session", "client", client)
 		return nil
 	}
-	c.maintainHookActivityLeases(active.ChildSessionID)
+	c.maintainHookActivityLeases(childSessionID)
 	return nil
+}
+
+// ownsHookProcessState reports whether a session start may set the per-process
+// session and workspace. A compact replayed by another session's process must
+// not take over that process; only a real start switches sessions.
+func ownsHookProcessState(client string, sessionID types.SessionID, continued bool) (bool, error) {
+	if !continued {
+		return true, nil
+	}
+	current, err := readHookSessionState(client)
+	if err != nil {
+		return false, err
+	}
+	return current == "" || current == sessionID, nil
+}
+
+func syncHookWorkspaceState(client string, workspace types.Workspace) error {
+	if workspace == "" {
+		return clearHookWorkspaceState(client)
+	}
+	return writeHookWorkspaceState(client, workspace)
 }
 
 // registerHookSession records the start boundary of a session that is not a

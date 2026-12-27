@@ -58,9 +58,6 @@ func (c *RootCLI) runHookSession(
 
 	switch action {
 	case "start":
-		if isHookSubagentCompactSessionStart(payload) {
-			return c.continueHookSubagentSession(payload, client)
-		}
 		resolvedDBPath, err := resolveDBPath(dbPath)
 		if err != nil {
 			return err
@@ -71,6 +68,9 @@ func (c *RootCLI) runHookSession(
 			if wrapperSessionID == "" || !filepath.IsAbs(inheritedStore) || filepath.Clean(inheritedStore) != resolvedDBPath {
 				return xerrors.Errorf("nested session start contradicts fixed wrapper SID/store binding: %w", model.ErrInvalidSessionState)
 			}
+		}
+		if isHookSubagentCompactSessionStart(payload) {
+			return c.continueHookSubagentSession(payload, client)
 		}
 		c.applyDatabasePath(resolvedDBPath)
 		if err := c.storeManagement.Initialize(ctx); err != nil {
@@ -112,8 +112,14 @@ func (c *RootCLI) runHookSession(
 				slog.Debug("failed to attach host-reported session model", "error", err, "session_id", sessionID.String())
 			}
 		}
-		if err := writeHookSessionState(client, sessionID); err != nil {
+		ownsProcessState, err := ownsHookProcessState(client, sessionID, continued)
+		if err != nil {
 			return err
+		}
+		if ownsProcessState {
+			if err := writeHookSessionState(client, sessionID); err != nil {
+				return err
+			}
 		}
 		if !continued {
 			if err := clearHookActiveSubagentState(client, sessionID, ""); err != nil {
@@ -130,12 +136,10 @@ func (c *RootCLI) runHookSession(
 		if err != nil {
 			return err
 		}
-		if canonicalWorkspace != "" {
-			if err := writeHookWorkspaceState(client, canonicalWorkspace); err != nil {
+		if ownsProcessState {
+			if err := syncHookWorkspaceState(client, canonicalWorkspace); err != nil {
 				return err
 			}
-		} else if err := clearHookWorkspaceState(client); err != nil {
-			return err
 		}
 		c.maintainHookActivityLeases(sessionID)
 		// SessionStart stdout is the wake-injection channel only — never print
