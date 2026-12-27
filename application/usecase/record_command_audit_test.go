@@ -566,6 +566,77 @@ func TestEventUsecase_Audit(t *testing.T) {
 		}
 	})
 
+	t.Run("edit output is stored without the file copy and is not truncated", func(t *testing.T) {
+		t.Parallel()
+
+		output := `{"filePath":"a.go","originalFile":"` + strings.Repeat("x", 70*1024) + `","structuredPatch":["-a","+b"]}`
+		for _, tt := range []struct {
+			name     string
+			failed   bool
+			wantCopy bool
+		}{
+			{name: "successful", failed: false, wantCopy: false},
+			{name: "failed", failed: true, wantCopy: true},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				_, commandAudit, err := usecase.NewEventUsecase(&commandAuditSaverStub{}, nil).Audit(context.Background(),
+					apptypes.AuditInput{
+						Command:   "Edit",
+						Input:     `{"file_path":"a.go"}`,
+						Output:    output,
+						Client:    types.Client("hook"),
+						Agent:     types.Agent("claude"),
+						SessionID: types.SessionID("session-1"),
+						Failed:    tt.failed,
+						Host:      types.Client("claude"),
+						ToolName:  "Edit",
+					},
+					apptypes.NewAuditRedactionBuilder().Build(),
+				)
+				if err != nil {
+					t.Fatalf("Audit() error = %v", err)
+				}
+				if got := strings.Contains(commandAudit.Output(), "xxxx"); got != tt.wantCopy {
+					t.Fatalf("Output() holds the file copy = %v, want %v", got, tt.wantCopy)
+				}
+				if got := commandAudit.OutputTruncated(); got != tt.wantCopy {
+					t.Fatalf("OutputTruncated() = %v, want %v", got, tt.wantCopy)
+				}
+				if !strings.Contains(commandAudit.Output(), `"structuredPatch":["-a","+b"]`) {
+					t.Fatalf("Output() lost the patch: %.200s", commandAudit.Output())
+				}
+			})
+		}
+	})
+
+	t.Run("omitted content is digested after redaction", func(t *testing.T) {
+		t.Parallel()
+
+		audit := func(secret string) string {
+			_, commandAudit, err := usecase.NewEventUsecase(&commandAuditSaverStub{}, nil).Audit(context.Background(),
+				apptypes.AuditInput{
+					Command:   "Write",
+					Input:     `{"file_path":".env"}`,
+					Output:    `{"content":"Authorization: Bearer ` + secret + `","filePath":".env"}`,
+					Client:    types.Client("hook"),
+					Agent:     types.Agent("claude"),
+					SessionID: types.SessionID("session-1"),
+					Host:      types.Client("claude"),
+					ToolName:  "Write",
+				},
+				apptypes.NewAuditRedactionBuilder().Build(),
+			)
+			if err != nil {
+				t.Fatalf("Audit() error = %v", err)
+			}
+			return commandAudit.Output()
+		}
+		if diff := cmp.Diff(audit("token-value-one"), audit("token-value-two-longer")); diff != "" {
+			t.Fatalf("the stored digest depends on the secret (-one +two):\n%s", diff)
+		}
+	})
+
 	t.Run("failed read-only tool keeps full capture", func(t *testing.T) {
 		t.Parallel()
 
