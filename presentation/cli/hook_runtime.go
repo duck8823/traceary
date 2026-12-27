@@ -657,9 +657,17 @@ func (c *RootCLI) runHookCompact(
 		return xerrors.Errorf("failed to initialize store: %w", err)
 	}
 
-	sessionID, err := resolveHookSessionID(payload, client)
+	sessionID, err := resolveHookCompactSessionID(payload, client)
 	if err != nil {
 		return err
+	}
+	if sessionID == "" && action != "session-start-compact" {
+		// The compacting subagent is unidentifiable. Keep the evidence under the
+		// attribution every other event of that subagent already gets.
+		sessionID, err = resolveHookSessionID(payload, client)
+		if err != nil {
+			return err
+		}
 	}
 
 	switch action {
@@ -733,7 +741,7 @@ func (c *RootCLI) runHookCompact(
 		}
 		return nil
 	case "session-start-compact":
-		if output == nil {
+		if output == nil || sessionID == "" {
 			return nil
 		}
 		return c.printCompactSummaryWithOptions(ctx, output, compactSummaryOptions{

@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"github.com/duck8823/traceary/application/usecase"
 	"io"
 	"log/slog"
 	"os"
@@ -70,6 +69,9 @@ func (c *RootCLI) runHookSession(
 				return xerrors.Errorf("nested session start contradicts fixed wrapper SID/store binding: %w", model.ErrInvalidSessionState)
 			}
 		}
+		if isHookSubagentCompactSessionStart(payload) {
+			return c.continueHookSubagentSession(payload, client)
+		}
 		c.applyDatabasePath(resolvedDBPath)
 		if err := c.storeManagement.Initialize(ctx); err != nil {
 			return xerrors.Errorf("failed to initialize store: %w", err)
@@ -88,65 +90,65 @@ func (c *RootCLI) runHookSession(
 			sessionID = wrapperSessionID
 			runtimeMode = types.RuntimeModeOneShot
 		}
-		parentSessionID := types.SessionID(strings.TrimSpace(os.Getenv("TRACEARY_PARENT_SESSION_ID")))
-		if parentSessionID == "" && runtimeMode != types.RuntimeModeOneShot {
-			inferredParentSessionID, inferErr := c.inferHookParentSessionID(ctx, payload, client, agent, workspace)
-			if inferErr != nil {
-				return inferErr
+		// A compact continues the recorded session: registering it again would
+		// compare today's cwd and agent with the identity fixed at startup.
+		continued := false
+		if runtimeMode == types.RuntimeModeInteractive && isHookCompactSessionStart(payload) {
+			continued, err = c.isRecordedHookSession(ctx, sessionID)
+			if err != nil {
+				return err
 			}
-			parentSessionID = inferredParentSessionID
 		}
-		var event *model.Event
-		if runtimeMode == types.RuntimeModeOneShot {
-			capture, ok := c.session.(usecase.OneShotCaptureUsecase)
-			if !ok {
-				return xerrors.Errorf("one-shot capture binding lookup is not configured")
+		if !continued {
+			sessionID, err = c.registerHookSession(ctx, payload, client, agent, sessionID, workspace, runtimeMode)
+			if err != nil {
+				return err
 			}
-			event, err = capture.CaptureOneShotStart(ctx, sessionID, parentSessionID)
-		} else {
-			event, err = c.session.Start(ctx, types.Client("hook"), agent, sessionID, workspace, parentSessionID)
-		}
-		if err != nil {
-			return xerrors.Errorf("failed to record hook session start: %w", err)
 		}
 		// Host-reported model is optional. Claude may omit it; Gemini/Antigravity
 		// never send it. Empty degrades to no model (never fabricated).
 		if modelName := strings.TrimSpace(hookPayloadString(payload, "model", "")); modelName != "" {
-			if _, err := c.session.SetModelIfEmpty(ctx, event.SessionID(), modelName); err != nil {
-				slog.Debug("failed to attach host-reported session model", "error", err, "session_id", event.SessionID().String())
+			if _, err := c.session.SetModelIfEmpty(ctx, sessionID, modelName); err != nil {
+				slog.Debug("failed to attach host-reported session model", "error", err, "session_id", sessionID.String())
 			}
 		}
-		if err := writeHookSessionState(client, event.SessionID()); err != nil {
+		ownsProcessState, err := ownsHookProcessState(ctx, client, sessionID, continued)
+		if err != nil {
 			return err
 		}
-		if err := clearHookActiveSubagentState(client, event.SessionID(), ""); err != nil {
-			return err
+		if ownsProcessState {
+			if err := writeHookSessionState(client, sessionID); err != nil {
+				return err
+			}
+		}
+		if !continued {
+			if err := clearHookActiveSubagentState(client, sessionID, ""); err != nil {
+				return err
+			}
 		}
 		if err := cleanupHookActiveSubagentStates(client); err != nil {
 			return err
 		}
-		if err := clearHookSessionEndMarker(client, event.SessionID()); err != nil {
+		if err := clearHookSessionEndMarker(client, sessionID); err != nil {
 			return err
 		}
-		canonicalWorkspace, err := c.canonicalHookSessionWorkspace(ctx, event.SessionID(), workspace)
+		canonicalWorkspace, err := c.canonicalHookSessionWorkspace(ctx, sessionID, workspace)
 		if err != nil {
 			return err
 		}
-		if canonicalWorkspace != "" {
-			if err := writeHookWorkspaceState(client, canonicalWorkspace); err != nil {
+		if ownsProcessState {
+			if err := syncHookWorkspaceState(client, canonicalWorkspace); err != nil {
 				return err
 			}
-		} else if err := clearHookWorkspaceState(client); err != nil {
-			return err
 		}
-		c.maintainHookActivityLeases(event.SessionID())
+		c.maintainHookActivityLeases(sessionID)
 		// SessionStart stdout is the wake-injection channel only — never print
 		// the bare session id (#1684). Prefer the canonical workspace when known.
 		injectWorkspace := workspace
 		if canonicalWorkspace != "" {
 			injectWorkspace = canonicalWorkspace
 		}
-		c.maybeInjectWakeSummaries(ctx, output, client, event.SessionID(), injectWorkspace, resolvedDBPath)
+		c.maybeInjectWakeSummaries(ctx, output, client, sessionID, injectWorkspace, resolvedDBPath)
 		return nil
 	case "end":
 		if explicitOneShotRuntimeSessionID() != "" {
