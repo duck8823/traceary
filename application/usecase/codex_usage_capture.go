@@ -25,6 +25,8 @@ type CodexUsageCaptureResult struct {
 	Applied        int
 	AlreadyApplied int
 	Unavailable    int
+	// SourceMissing reports that the host transcript was not found.
+	SourceMissing bool
 }
 
 // CodexUsageCaptureUsecase records mutually exclusive rollout or headless
@@ -80,7 +82,7 @@ func (u *codexUsageCaptureUsecase) captureLoaded(
 	if _, err := types.SessionIDFrom(input.SessionID.String()); err != nil {
 		return CodexUsageCaptureResult{}, xerrors.Errorf("invalid Codex usage session: %w", err)
 	}
-	result := CodexUsageCaptureResult{}
+	result := CodexUsageCaptureResult{SourceMissing: loaded.SourceMissing}
 	for _, sample := range loaded.Samples {
 		transition, err := u.recordSample(ctx, input.SessionID, sample)
 		if err != nil {

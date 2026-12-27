@@ -508,8 +508,8 @@ func TestCodexUsageSource_MissingSessionIsSupportedEmptyResult(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if len(result.Samples) != 0 {
-		t.Fatalf("Samples = %+v", result.Samples)
+	if len(result.Samples) != 0 || !result.SourceMissing {
+		t.Fatalf("result = %+v, want no samples and SourceMissing", result)
 	}
 }
 

@@ -288,7 +288,7 @@ func (c *RootCLI) runCodexUsageHookDurably(ctx context.Context, input io.Reader,
 	if err != nil {
 		return runHookBestEffort("usage", func() error { return err })
 	}
-	sessionID, err := resolveHookSessionID(payload, client)
+	sessionID, err := resolveHookUsageSessionID(payload, client)
 	if err != nil {
 		return runHookBestEffort("usage", func() error { return err })
 	}
@@ -316,7 +316,7 @@ func (c *RootCLI) runClaudeUsageHookDurably(ctx context.Context, input io.Reader
 	if err != nil {
 		return runHookBestEffort("usage", func() error { return err })
 	}
-	sessionID, err := resolveHookSessionID(payload, client)
+	sessionID, err := resolveHookUsageSessionID(payload, client)
 	if err != nil {
 		return runHookBestEffort("usage", func() error { return err })
 	}
@@ -354,7 +354,7 @@ func (c *RootCLI) runGeminiUsageHookDurably(ctx context.Context, input io.Reader
 	if err != nil {
 		return runHookBestEffort("usage", func() error { return err })
 	}
-	sessionID, err := resolveHookSessionID(payload, client)
+	sessionID, err := resolveHookUsageSessionID(payload, client)
 	if err != nil {
 		return runHookBestEffort("usage", func() error { return err })
 	}
@@ -436,7 +436,7 @@ func (c *RootCLI) runHookUsage(
 	}
 	ctx = apptypes.WithSourceHook(ctx, sourceHook)
 	deliveryID := resolveHookDeliveryNativeID(payload, client, sourceHook)
-	sessionID, err := resolveHookSessionID(payload, client)
+	sessionID, err := resolveQueuedHookUsageSessionID(payload, client)
 	if err != nil {
 		return err
 	}
@@ -453,19 +453,21 @@ func (c *RootCLI) runHookUsage(
 	}
 	switch client {
 	case "codex":
-		_, err = c.codexUsage.Capture(ctx, usecase.CodexUsageCaptureInput{
+		result, err := c.codexUsage.Capture(ctx, usecase.CodexUsageCaptureInput{
 			SessionID: sessionID, DeliveryID: deliveryID,
 		})
 		if err != nil {
 			return xerrors.Errorf("failed to capture Codex usage: %w", err)
 		}
+		warnMissingUsageSource(client, sessionID, result.SourceMissing)
 	case "claude":
-		_, err = c.claudeUsage.Capture(ctx, usecase.ClaudeUsageCaptureInput{
+		result, err := c.claudeUsage.Capture(ctx, usecase.ClaudeUsageCaptureInput{
 			SessionID: sessionID, DeliveryID: deliveryID,
 		})
 		if err != nil {
 			return xerrors.Errorf("failed to capture Claude usage: %w", err)
 		}
+		warnMissingUsageSource(client, sessionID, result.SourceMissing)
 	case "gemini":
 		var eventTime time.Time
 		if raw, ok := canonicalGeminiHookTimestamp(hookPayloadString(payload, "timestamp", "")); ok {
