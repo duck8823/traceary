@@ -67,6 +67,8 @@ host ごとのネイティブ連携パッケージを使いたい場合は、ま
 
 解決した session ID は process ごとの state file に保存されるため、client が毎回 `session_id` を送らない場合でも、後続の audit / prompt / compact hook で再利用できます。
 
+`source: "compact"` の `SessionStart` は、セッションの新規登録ではなく継続として扱います。root の compact では、作業ディレクトリが変わっていても、記録済みの agent・workspace・parent を維持します。payload に `agent_id` がある場合は subagent の compact なので、その子セッションの活動状態だけを更新し、root セッションと active-subagent state は変更しません。それ以外の `source` で記録済みの identity と矛盾する場合は、従来どおり失敗します。
+
 **起床注入 (#1684).** `SessionStart`（Claude / Codex / Gemini / Grok）では、同じ workspace の **完成済みセッション要約** を stdout に書き、ホストがモデル文脈へ注入できるようにします。パッケージ済み wrapper は既にその stdout を通し（`preserve_stdout=1`）、チャネルには plain text の想起要約だけが乗ります（生の event body や bare session id は出しません）。注入するものが無いときは **何も書きません**。注入は session あたり最大 1 回です（resume / compact の再発火は no-op）。Kimi は `SessionStart` が fire-and-forget のため、初回 `UserPromptSubmit` で注入します。Antigravity の起床注入は #1714 で別途扱います。予算は [設定](../environment/README.ja.md) の `wake_injection.budget_bytes` です。
 
 ### Audit hooks
