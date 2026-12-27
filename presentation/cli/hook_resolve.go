@@ -131,6 +131,20 @@ func resolveHookUsageSessionID(payload []byte, client string) (types.SessionID, 
 	return resolveHookParentSessionID(payload, client)
 }
 
+// resolveQueuedHookUsageSessionID returns the session a queued usage delivery
+// was bound to. The identity was fixed when the boundary was enqueued, so a
+// replay must not re-resolve it from the draining process's environment.
+// Records queued by earlier versions may name an active child; its usage
+// boundary belongs to the root that owns the transcript.
+func resolveQueuedHookUsageSessionID(payload []byte, client string) (types.SessionID, error) {
+	queued := strings.TrimSpace(hookPayloadString(payload, "session_id", ""))
+	if queued == "" {
+		return resolveHookUsageSessionID(payload, client)
+	}
+	root, _, _ := strings.Cut(queued, hookChildSessionSeparator)
+	return types.SessionID(root), nil
+}
+
 // warnMissingUsageSource separates "the host transcript was not found" from
 // "the transcript has no usage yet", which otherwise both succeed silently.
 func warnMissingUsageSource(client string, sessionID types.SessionID, missing bool) {
@@ -166,8 +180,11 @@ func explicitOneShotRuntimeSessionID() types.SessionID {
 	return sessionID
 }
 
+// hookChildSessionSeparator joins a root session ID and a subagent identity.
+const hookChildSessionSeparator = ":sub:"
+
 func synthesizeHookChildSessionID(parentSessionID types.SessionID, toolUseID string) types.SessionID {
-	return types.SessionID(parentSessionID.String() + ":sub:" + strings.TrimSpace(toolUseID))
+	return types.SessionID(parentSessionID.String() + hookChildSessionSeparator + strings.TrimSpace(toolUseID))
 }
 
 func resolveHookToolUseID(payload []byte) string {

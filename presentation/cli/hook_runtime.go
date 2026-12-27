@@ -436,7 +436,7 @@ func (c *RootCLI) runHookUsage(
 	}
 	ctx = apptypes.WithSourceHook(ctx, sourceHook)
 	deliveryID := resolveHookDeliveryNativeID(payload, client, sourceHook)
-	sessionID, err := resolveHookUsageSessionID(payload, client)
+	sessionID, err := resolveQueuedHookUsageSessionID(payload, client)
 	if err != nil {
 		return err
 	}

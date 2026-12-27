@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/duck8823/traceary/application/usecase"
+	"github.com/duck8823/traceary/domain/types"
 	"github.com/duck8823/traceary/infrastructure/filesystem"
 	sqliteinfra "github.com/duck8823/traceary/infrastructure/sqlite"
 	"github.com/duck8823/traceary/presentation/cli"
@@ -54,6 +56,9 @@ func TestRootCLI_HookUsageCommand_RecordsRootUsageWhileSubagentIsActive(t *testi
 			tt.write(t, t.TempDir())
 			run("session", tt.client, "start", `{"session_id":"`+usageRootSessionID+`"}`)
 			run("subagent-start", tt.client, "", `{"session_id":"`+usageRootSessionID+`","agent_id":"a1","agent_type":"reviewer"}`)
+			if got := readActiveUsageSubagents(t, tt.client); !strings.Contains(got, usageRootSessionID+":sub:agent-a1") {
+				t.Fatalf("precondition: subagent is not active; state = %q", got)
+			}
 			// Two deliveries also prove the root rows stay idempotent.
 			for range 2 {
 				run("usage", tt.client, "", `{"session_id":"`+usageRootSessionID+`"}`)
@@ -65,6 +70,65 @@ func TestRootCLI_HookUsageCommand_RecordsRootUsageWhileSubagentIsActive(t *testi
 			}
 		})
 	}
+}
+
+// TestRootCLI_HookUsageReplay_UsesTheQueuedSession drains a queued boundary
+// from a process that belongs to another session.
+func TestRootCLI_HookUsageReplay_UsesTheQueuedSession(t *testing.T) {
+	const wrapperSessionID = "11111111-6729-7bd1-bcfa-2e330f334de0"
+	tests := []struct {
+		name   string
+		queued string
+		env    map[string]string
+	}{
+		{name: "one-shot wrapper drains an interactive boundary", queued: usageRootSessionID, env: map[string]string{
+			"TRACEARY_RUNTIME_MODE": "one_shot", "TRACEARY_RUNTIME_SESSION_ID": wrapperSessionID,
+		}},
+		{name: "record queued for an active child by an earlier version", queued: usageRootSessionID + ":sub:agent-a1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			run, dbPath := newUsageHookRunner(t, "claude")
+			home := t.TempDir()
+			t.Setenv("CLAUDE_CONFIG_DIR", home)
+			writeUsageTranscript(t, filepath.Join(home, "projects", "project", usageRootSessionID+".jsonl"),
+				`{"type":"assistant","sessionId":"`+usageRootSessionID+`","requestId":"request-root","timestamp":"2026-07-23T01:00:00Z","message":{"id":"message-root","model":"claude-opus-4-1","usage":{"input_tokens":100,"output_tokens":6}}}`)
+			spool := filepath.Join(os.Getenv("TRACEARY_HOOK_STATE_DIR"), "spool")
+			if err := os.MkdirAll(spool, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			record, err := json.Marshal(map[string]any{
+				"schema_version": 1, "command": "usage", "client": "claude", "db_path": dbPath,
+				"payload": `{"session_id":"` + tt.queued + `"}`, "created_at": "2026-07-23T01:00:01Z",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			recordPath := filepath.Join(spool, "20260723T010001.000000000Z-1.json")
+			if err := os.WriteFile(recordPath, record, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for key, value := range tt.env {
+				t.Setenv(key, value)
+			}
+			run("usage", "claude", "", `{"session_id":"22222222-6729-7bd1-bcfa-2e330f334de0"}`)
+
+			want := []usageRow{{SessionID: usageRootSessionID, Input: 100, Output: 6}}
+			if diff := cmp.Diff(want, readUsageRows(t, dbPath)); diff != "" {
+				t.Fatalf("usage rows mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func readActiveUsageSubagents(t *testing.T, client string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(os.Getenv("TRACEARY_HOOK_STATE_DIR"), "active-subagents",
+		cli.HookSessionBoundStateFileName(client, types.SessionID(usageRootSessionID))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func TestRootCLI_HookUsageCommand_WarnsWhenTranscriptIsMissing(t *testing.T) {
