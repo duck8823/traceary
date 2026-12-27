@@ -141,8 +141,30 @@ func resolveQueuedHookUsageSessionID(payload []byte, client string) (types.Sessi
 	if queued == "" {
 		return resolveHookUsageSessionID(payload, client)
 	}
-	root, _, _ := strings.Cut(queued, hookChildSessionSeparator)
-	return types.SessionID(root), nil
+	return hookTranscriptOwner(types.SessionID(queued)), nil
+}
+
+// hookTranscriptOwner strips the subagent identities Traceary itself appended
+// to a root session ID. Host and wrapper session IDs are free-form, so a
+// separator that is not followed by a generated identity belongs to the ID.
+func hookTranscriptOwner(sessionID types.SessionID) types.SessionID {
+	owner := sessionID.String()
+	for {
+		idx := strings.LastIndex(owner, hookChildSessionSeparator)
+		if idx <= 0 || !isHookSubagentIdentity(owner[idx+len(hookChildSessionSeparator):]) {
+			return types.SessionID(owner)
+		}
+		owner = owner[:idx]
+	}
+}
+
+func isHookSubagentIdentity(value string) bool {
+	for _, prefix := range []string{"toolu_", "call_", "agent-", "event-"} {
+		if strings.HasPrefix(value, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // warnMissingUsageSource separates "the host transcript was not found" from

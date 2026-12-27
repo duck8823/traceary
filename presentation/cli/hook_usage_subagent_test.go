@@ -79,20 +79,23 @@ func TestRootCLI_HookUsageReplay_UsesTheQueuedSession(t *testing.T) {
 	tests := []struct {
 		name   string
 		queued string
+		want   string
 		env    map[string]string
 	}{
-		{name: "one-shot wrapper drains an interactive boundary", queued: usageRootSessionID, env: map[string]string{
+		{name: "one-shot wrapper drains an interactive boundary", queued: usageRootSessionID, want: usageRootSessionID, env: map[string]string{
 			"TRACEARY_RUNTIME_MODE": "one_shot", "TRACEARY_RUNTIME_SESSION_ID": wrapperSessionID,
 		}},
-		{name: "record queued for an active child by an earlier version", queued: usageRootSessionID + ":sub:agent-a1"},
+		{name: "record queued for an active child by an earlier version", queued: usageRootSessionID + ":sub:agent-a1", want: usageRootSessionID},
+		{name: "record queued for a nested child", queued: usageRootSessionID + ":sub:toolu_a:sub:agent-b", want: usageRootSessionID},
+		{name: "session ID that merely contains the separator", queued: "batch:sub:retry", want: "batch:sub:retry"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			run, dbPath := newUsageHookRunner(t, "claude")
 			home := t.TempDir()
 			t.Setenv("CLAUDE_CONFIG_DIR", home)
-			writeUsageTranscript(t, filepath.Join(home, "projects", "project", usageRootSessionID+".jsonl"),
-				`{"type":"assistant","sessionId":"`+usageRootSessionID+`","requestId":"request-root","timestamp":"2026-07-23T01:00:00Z","message":{"id":"message-root","model":"claude-opus-4-1","usage":{"input_tokens":100,"output_tokens":6}}}`)
+			writeUsageTranscript(t, filepath.Join(home, "projects", "project", tt.want+".jsonl"),
+				`{"type":"assistant","sessionId":"`+tt.want+`","requestId":"request-root","timestamp":"2026-07-23T01:00:00Z","message":{"id":"message-root","model":"claude-opus-4-1","usage":{"input_tokens":100,"output_tokens":6}}}`)
 			spool := filepath.Join(os.Getenv("TRACEARY_HOOK_STATE_DIR"), "spool")
 			if err := os.MkdirAll(spool, 0o700); err != nil {
 				t.Fatal(err)
@@ -113,7 +116,7 @@ func TestRootCLI_HookUsageReplay_UsesTheQueuedSession(t *testing.T) {
 			}
 			run("usage", "claude", "", `{"session_id":"22222222-6729-7bd1-bcfa-2e330f334de0"}`)
 
-			want := []usageRow{{SessionID: usageRootSessionID, Input: 100, Output: 6}}
+			want := []usageRow{{SessionID: tt.want, Input: 100, Output: 6}}
 			if diff := cmp.Diff(want, readUsageRows(t, dbPath)); diff != "" {
 				t.Fatalf("usage rows mismatch (-want +got):\n%s", diff)
 			}
