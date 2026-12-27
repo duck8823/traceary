@@ -35,8 +35,8 @@ func isHookSubagentCompactSessionStart(payload []byte) bool {
 // resolveHookCompactingSubagent returns the active child session of the
 // subagent named by agent_id. Claude registers a child from PreToolUse, which
 // only knows tool_use_id, so an agent_id without its own entry is matched to
-// the root's sole active child. Several candidates are ambiguous and yield no
-// session rather than a guess.
+// the root's sole active child: the child every other event of that subagent is
+// already attributed to. Several candidates are ambiguous and yield no session.
 func resolveHookCompactingSubagent(payload []byte, client string) (types.SessionID, error) {
 	rootSessionID, err := resolveHookParentSessionID(payload, client)
 	if err != nil {
@@ -112,7 +112,8 @@ func (c *RootCLI) continueHookSubagentSession(payload []byte, client string) err
 
 // ownsHookProcessState reports whether a session start may set the per-process
 // session and workspace. A compact replayed by another session's process must
-// not take over that process; only a real start switches sessions.
+// not take over that process, not even one that has no session yet; only a real
+// start switches sessions.
 func ownsHookProcessState(client string, sessionID types.SessionID, continued bool) (bool, error) {
 	if !continued {
 		return true, nil
@@ -121,7 +122,7 @@ func ownsHookProcessState(client string, sessionID types.SessionID, continued bo
 	if err != nil {
 		return false, err
 	}
-	return current == "" || current == sessionID, nil
+	return current == sessionID, nil
 }
 
 func syncHookWorkspaceState(client string, workspace types.Workspace) error {

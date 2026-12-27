@@ -168,3 +168,27 @@ func TestRootCLI_HookSessionStart_CompactKeepsAnotherSessionsProcessState(t *tes
 		t.Fatalf("prompt session mismatch (-want +got):\n%s", diff)
 	}
 }
+
+// A process whose own startup was missed has no session yet; a replayed compact
+// of another session must not become its identity.
+func TestRootCLI_HookSessionStart_CompactDoesNotClaimAnEmptyProcess(t *testing.T) {
+	h := newCompactHookHarness(t)
+	h.startRootWith()
+	otherProcess := t.TempDir()
+	t.Setenv("TRACEARY_HOOK_STATE_DIR", otherProcess)
+	h.run(compactPayload(""), "session", "claude", "start")
+
+	entries, err := filepath.Glob(filepath.Join(otherProcess, "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		body, err := os.ReadFile(entry)
+		if err != nil {
+			continue
+		}
+		if strings.TrimSpace(string(body)) == compactRoot {
+			t.Fatalf("replayed compact claimed the process state in %s", filepath.Base(entry))
+		}
+	}
+}
