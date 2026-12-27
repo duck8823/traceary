@@ -378,6 +378,8 @@ print(json.dumps({"id": 1, "result": {"data": [{
         "'traceary' 'hook' 'transcript' 'codex'",
         "'traceary' 'hook' 'session' 'codex' 'stop'",
         "'traceary' 'hook' 'audit' 'codex'",
+        "'traceary' 'hook' 'passive' 'codex' 'session_end'",
+        "'traceary' 'hook' 'passive' 'codex' 'interrupt'",
     ][: ` + fmt.Sprintf("%d", hookCount) + `]],
     "warnings": [],
     "errors": []

@@ -290,8 +290,8 @@ func codexPluginHookTrustCheck(result codexPluginHookTrustResult) doctorCheck {
 		return doctorCheck{
 			Name: name, Status: doctorStatusWarn, FixCommand: "codex",
 			Hint: Localize(
-				"update the Traceary Codex plugin, open `/hooks`, then review and trust every current hook before removing the manual fallback; if a surplus command persists after updating, run `codex plugins refresh --purge-trust traceary@traceary-marketplace` to drop the stale generation's trust entries",
-				"Traceary Codex plugin を更新し、`/hooks` を開いて現在の hook をすべて確認・trust してから手動 fallback を削除してください。更新後も余剰 command が残る場合は `codex plugins refresh --purge-trust traceary@traceary-marketplace` で前世代の trust entry を破棄してください",
+				"update the Traceary Codex plugin, open `/hooks`, then review and trust every current hook before removing the manual fallback",
+				"Traceary Codex plugin を更新し、`/hooks` を開いて現在の hook をすべて確認・trust してから手動 fallback を削除してください",
 			),
 			Message: localizef(
 				"Traceary plugin hook coverage is incomplete: Codex reports %d command(s), but the current package requires exactly %d; manual fallback hooks will be preserved: %s%s",
