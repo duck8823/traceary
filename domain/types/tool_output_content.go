@@ -33,7 +33,7 @@ var shellToolNames = map[string]struct{}{
 }
 
 // omittedToolContent replaces copied content inside a tool response. SHA256 is
-// absent when the content could not be redacted before it was replaced.
+// absent when it could depend on a secret.
 type omittedToolContent struct {
 	Bytes   int    `json:"bytes"`
 	Omitted string `json:"omitted"`
@@ -45,6 +45,9 @@ type omittedToolContent struct {
 // structure on every host; file copies by the fields of a known edit tool. A
 // response that is not JSON, or that holds neither, is only redacted, and so is
 // the output of a shell tool or of an audit without a host.
+//
+// JSON escapes can hide a secret from redaction, so decoded content that would
+// still be redacted gets no digest.
 //
 // Redaction can leave the response invalid as JSON. The copies are then removed
 // from the original response first, without a digest because it could depend on
@@ -61,7 +64,7 @@ func OmitCopiedToolContent(host Client, toolName string, output string, redact f
 		return redacted
 	}
 	if response, ok := decodeToolResponse(redacted); ok {
-		if !omitCopies(response, fields, true) {
+		if !omitCopies(response, fields, func(content string) bool { return redact(content) == content }) {
 			return redacted
 		}
 		if encoded, ok := encodeToolResponse(response, false); ok {
@@ -76,7 +79,7 @@ func OmitCopiedToolContent(host Client, toolName string, output string, redact f
 	if original, ok := encodeToolResponse(response, true); !ok || original != output {
 		return redacted
 	}
-	if !omitCopies(response, fields, false) {
+	if !omitCopies(response, fields, func(string) bool { return false }) {
 		return redacted
 	}
 	if encoded, ok := encodeToolResponse(response, true); ok {
@@ -106,11 +109,11 @@ func encodeToolResponse(response any, escapeHTML bool) (string, bool) {
 	return strings.TrimSuffix(encoded.String(), "\n"), true
 }
 
-func omitCopies(response any, fields []string, digest bool) bool {
-	omitted := omitImages(response, digest)
+func omitCopies(response any, fields []string, mayDigest func(string) bool) bool {
+	omitted := omitImages(response, mayDigest)
 	if object, ok := response.(map[string]any); ok {
 		for _, field := range fields {
-			omitted = omitString(object, field, omittedFileContent, digest) || omitted
+			omitted = omitString(object, field, omittedFileContent, mayDigest) || omitted
 		}
 	}
 	return omitted
@@ -121,29 +124,29 @@ func mayHoldImage(output string) bool {
 	return strings.Contains(output, `"image_url"`) || strings.Contains(output, `"image/`)
 }
 
-func omitImages(value any, digest bool) bool {
+func omitImages(value any, mayDigest func(string) bool) bool {
 	omitted := false
 	switch typed := value.(type) {
 	case []any:
 		for _, item := range typed {
-			omitted = omitImages(item, digest) || omitted
+			omitted = omitImages(item, mayDigest) || omitted
 		}
 	case map[string]any:
 		// Codex labels some images application/octet-stream, so the field name
 		// decides, not the media type.
 		if url, ok := typed["image_url"].(string); ok && isBase64DataURL(url) {
-			omitted = omitString(typed, "image_url", omittedImageContent, digest)
+			omitted = omitString(typed, "image_url", omittedImageContent, mayDigest)
 		}
 		if isImageMediaType(typed["media_type"]) || isImageMediaType(typed["mimeType"]) {
 			// MCP image blocks use data, embedded MCP resources use blob.
 			for _, field := range []string{"data", "blob"} {
 				if content, ok := typed[field].(string); ok && isBase64(content) {
-					omitted = omitString(typed, field, omittedImageContent, digest) || omitted
+					omitted = omitString(typed, field, omittedImageContent, mayDigest) || omitted
 				}
 			}
 		}
 		for _, item := range typed {
-			omitted = omitImages(item, digest) || omitted
+			omitted = omitImages(item, mayDigest) || omitted
 		}
 	}
 	return omitted
@@ -167,13 +170,13 @@ func isImageMediaType(value any) bool {
 	return ok && strings.HasPrefix(mediaType, "image/")
 }
 
-func omitString(object map[string]any, field string, kind string, digest bool) bool {
+func omitString(object map[string]any, field string, kind string, mayDigest func(string) bool) bool {
 	content, ok := object[field].(string)
 	if !ok || content == "" {
 		return false
 	}
 	replacement := omittedToolContent{Bytes: len(content), Omitted: kind}
-	if digest {
+	if mayDigest(content) {
 		sum := sha256.Sum256([]byte(content))
 		replacement.SHA256 = hex.EncodeToString(sum[:])
 	}

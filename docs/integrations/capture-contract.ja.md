@@ -43,6 +43,8 @@ audit が残すのはツールが何をしたかであり、画像やファイ�
 
 `omitted` は `image` か `file` です。`bytes` と `sha256` は置き換えた文字列の redaction 後の値に対するもので、画像は base64 のままのサイズになります。それ以外の内容は残ります（screenshot に添えられたテキスト、path、patch、編集した文字列）。画像ツールの path と `Write` に渡した本文は `input_text` に残ります。`output_truncated` が立つのは、残ったテキストがなお上限を超える場合だけです。
 
+JSON のエスケープで redaction をすり抜けた値がある場合も、`sha256` は付きません。
+
 redaction によって応答が JSON として壊れることがあります。その場合は redaction の前にコピーを置き換えるため、`sha256` は付かず、`bytes` は redaction 前のサイズになります。さらに応答の key が整列していない場合は、redaction だけを行い、コピーは残ります。
 
 失敗した呼び出し、単一の JSON 値ではない応答、shell コマンドが出力した画像データは変更しません。

@@ -638,6 +638,12 @@ func TestEventUsecase_Audit(t *testing.T) {
 				rules:  []redaction.RuleConfig{{Type: "context", Fields: []string{"originalFile"}, MinLength: 4, Targets: []string{"audit.output"}}},
 				want:   `{"originalFile":{"bytes":10,"omitted":"file","sha256":"` + sha256Hex("[REDACTED]") + `"}}`,
 			},
+			{
+				name:   "JSON escapes hide the secret from redaction",
+				output: `{"originalFile":"\u0031\u0032\u0033\u0034"}`,
+				rules:  []redaction.RuleConfig{{Type: "regex", Pattern: "1234", Targets: []string{"audit.output"}}},
+				want:   `{"originalFile":{"bytes":4,"omitted":"file"}}`,
+			},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
