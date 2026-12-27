@@ -30,7 +30,7 @@ v0.54.0 records usage for sessions of any size, keeps images and whole-file copi
 - **Muse transcript capability (#2426).** Muse transcript capture is reported as available rather than wired.
 
 ### Upgrade notes
-- The first write migrates the store from schema 87 to 89. Both migrations only add tables and indexes, and existing rows are not touched. In a test, v0.53.0 could still list and record into an upgraded store, but downgrading is not a supported path; take `traceary store backup create` first if you may need to go back.
+- The first command or hook that opens the store, including `list`, `search`, `report` and `doctor`, migrates it from schema 87 to 89. Both migrations only add tables and indexes, and existing rows are not touched. In a test, v0.53.0 could still list and record into an upgraded store, but downgrading is not a supported path; if you may need to go back, run `traceary store backup create` before any other command or hook of the new version.
 - Update the host plugins together with the binary, then restart the host sessions. See [post-upgrade plugin refresh](./docs/release/post-upgrade-plugins.md).
 
 ## [v0.53.0] - 2026-10-16

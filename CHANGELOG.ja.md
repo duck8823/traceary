@@ -30,7 +30,7 @@ v0.54.0 では、session の大きさにかかわらず usage を記録し、画
 - **Muse の transcript capability（#2426）。** Muse の transcript 取得を wired ではなく available と表示します。
 
 ### Upgrade notes
-- 最初の書き込みで、ストアの schema が 87 から 89 へ移行します。どちらの移行も table と index の追加だけで、既存の行には触れません。テストでは v0.53.0 で移行後のストアの一覧表示と記録ができましたが、downgrade はサポート対象ではありません。戻す可能性がある場合は、先に `traceary store backup create` を実行してください。
+- 新しいバージョンのコマンドまたは hook が最初にストアを開いた時点で、schema が 87 から 89 へ移行します。`list`、`search`、`report`、`doctor` などの読み取りも含みます。どちらの移行も table と index の追加だけで、既存の行には触れません。テストでは v0.53.0 で移行後のストアの一覧表示と記録ができましたが、downgrade はサポート対象ではありません。戻す可能性がある場合は、新しいバージョンの他のコマンドや hook より前に `traceary store backup create` を実行してください。
 - ホストの plugin を binary と一緒に更新し、ホストの session を再起動してください。[アップグレード後の plugin 更新](./docs/release/post-upgrade-plugins.ja.md) を参照してください。
 
 ## [v0.53.0] - 2026-10-16
