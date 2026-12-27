@@ -25,6 +25,8 @@ type ClaudeUsageCaptureResult struct {
 	Applied        int
 	AlreadyApplied int
 	Unavailable    int
+	// SourceMissing reports that the host transcript was not found.
+	SourceMissing bool
 }
 
 // ClaudeUsageCaptureUsecase records transcript calls or a mutually exclusive
@@ -85,7 +87,7 @@ func (u *claudeUsageCaptureUsecase) captureLoaded(
 		return ClaudeUsageCaptureResult{}, xerrors.Errorf("invalid Claude usage capture mode")
 	}
 
-	result := ClaudeUsageCaptureResult{}
+	result := ClaudeUsageCaptureResult{SourceMissing: loaded.SourceMissing}
 	for _, sample := range loaded.Samples {
 		accounting, err := claudeUsageAccounting(loaded.Mode, sample)
 		if err != nil {

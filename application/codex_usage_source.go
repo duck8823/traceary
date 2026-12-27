@@ -43,6 +43,9 @@ type CodexUsageSample struct {
 type CodexUsageLoadResult struct {
 	Samples          []CodexUsageSample
 	BoundaryObserved bool
+	// SourceMissing reports that no host transcript exists for the session, as
+	// opposed to a transcript that does not contain usage yet.
+	SourceMissing bool
 }
 
 // CodexUsageRepository atomically records normal observations and chooses one

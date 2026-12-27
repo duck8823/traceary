@@ -55,6 +55,9 @@ type ClaudeUsageLoadResult struct {
 	Samples               []ClaudeUsageSample
 	BoundaryObserved      bool
 	ConflictingDuplicates int
+	// SourceMissing reports that no host transcript exists for the session, as
+	// opposed to a transcript that does not contain usage yet.
+	SourceMissing bool
 }
 
 // ClaudeUsageRepository persists provider-neutral observations idempotently.

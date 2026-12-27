@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -120,6 +121,22 @@ func resolveHookSessionID(payload []byte, client string) (types.SessionID, error
 	}
 
 	return parentSessionID, nil
+}
+
+// resolveHookUsageSessionID returns the session whose host-owned transcript a
+// usage boundary describes. Stop belongs to the session named by the payload
+// even while a subagent is active: the synthesized child ID has no transcript
+// of its own, so routing to it would silently capture nothing.
+func resolveHookUsageSessionID(payload []byte, client string) (types.SessionID, error) {
+	return resolveHookParentSessionID(payload, client)
+}
+
+// warnMissingUsageSource separates "the host transcript was not found" from
+// "the transcript has no usage yet", which otherwise both succeed silently.
+func warnMissingUsageSource(client string, sessionID types.SessionID, missing bool) {
+	if missing {
+		slog.Warn("hook usage source not found; no usage was captured", "client", client, "session_id", sessionID)
+	}
 }
 
 func resolveHookSubagentStartParentSessionID(payload []byte, client string) (types.SessionID, error) {
