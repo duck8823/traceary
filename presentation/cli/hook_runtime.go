@@ -459,7 +459,7 @@ func (c *RootCLI) runHookUsage(
 		if err != nil {
 			return xerrors.Errorf("failed to capture Codex usage: %w", err)
 		}
-		warnMissingUsageSource(client, sessionID, result.SourceMissing)
+		warnUncapturedUsage(client, sessionID, result.SourceMissing, result.BlockedReason)
 	case "claude":
 		result, err := c.claudeUsage.Capture(ctx, usecase.ClaudeUsageCaptureInput{
 			SessionID: sessionID, DeliveryID: deliveryID,
@@ -467,7 +467,7 @@ func (c *RootCLI) runHookUsage(
 		if err != nil {
 			return xerrors.Errorf("failed to capture Claude usage: %w", err)
 		}
-		warnMissingUsageSource(client, sessionID, result.SourceMissing)
+		warnUncapturedUsage(client, sessionID, result.SourceMissing, result.BlockedReason)
 	case "gemini":
 		var eventTime time.Time
 		if raw, ok := canonicalGeminiHookTimestamp(hookPayloadString(payload, "timestamp", "")); ok {

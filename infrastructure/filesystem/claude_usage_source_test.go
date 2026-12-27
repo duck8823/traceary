@@ -265,46 +265,40 @@ func TestClaudeUsageSource_UsesExactSessionNameInsteadOfGlobPattern(t *testing.T
 	}
 }
 
-func TestClaudeUsageSource_RejectsAvailableUsageWithoutReportableTimestamp(t *testing.T) {
+func TestClaudeUsageSource_BlocksOnAvailableUsageWithoutReportableTimestamp(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	home := t.TempDir()
 	sessionID := "session-missing-timestamp"
 	writeClaudeUsageFixture(t, home, sessionID,
 		`{"type":"result","session_id":"session-missing-timestamp","subtype":"success","usage":{"input_tokens":1,"output_tokens":1}}`+"\n",
 	)
-	_, err := filesystem.NewClaudeUsageSourceForTest(
+	result, err := filesystem.NewClaudeUsageSourceForTest(
 		func() (string, error) { return home, nil }, 1024*1024, 1024*1024,
 	).Load(context.Background(), application.ClaudeUsageLoadCriteria{SessionID: types.SessionID(sessionID)})
-	if err == nil || !strings.Contains(err.Error(), "reportable timestamp") {
-		t.Fatalf("Load() error = %v", err)
-	}
+	assertBlockedUsage(t, result.Progress, err, "reportable timestamp", "")
 }
 
-func TestClaudeUsageSource_RejectsMalformedJSONWithoutLeakingBody(t *testing.T) {
+func TestClaudeUsageSource_BlocksOnMalformedJSONWithoutLeakingBody(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	home := t.TempDir()
 	sessionID := "session-malformed"
 	writeClaudeUsageFixture(t, home, sessionID, `{"type":"assistant","private":"PRIVATE-MALFORMED"`+"\n")
-	_, err := filesystem.NewClaudeUsageSourceForTest(
+	result, err := filesystem.NewClaudeUsageSourceForTest(
 		func() (string, error) { return home, nil }, 1024*1024, 1024*1024,
 	).Load(context.Background(), application.ClaudeUsageLoadCriteria{SessionID: types.SessionID(sessionID)})
-	if err == nil || strings.Contains(err.Error(), "PRIVATE-MALFORMED") {
-		t.Fatalf("Load() error = %v", err)
-	}
+	assertBlockedUsage(t, result.Progress, err, "invalid Claude usage JSON event", "PRIVATE-MALFORMED")
 }
 
 func TestClaudeUsageSource_RejectsUnsafeOrOversizedSourceWithoutLeakingBody(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	t.Run("oversized", func(t *testing.T) {
+	t.Run("oversized line", func(t *testing.T) {
 		home := t.TempDir()
 		sessionID := "session-oversized"
 		writeClaudeUsageFixture(t, home, sessionID, strings.Repeat("PRIVATE-SENTINEL", 8))
-		_, err := filesystem.NewClaudeUsageSourceForTest(
-			func() (string, error) { return home, nil }, 16, 1024,
+		result, err := filesystem.NewClaudeUsageSourceForTest(
+			func() (string, error) { return home, nil }, 1024, 16,
 		).Load(context.Background(), application.ClaudeUsageLoadCriteria{SessionID: types.SessionID(sessionID)})
-		if err == nil || strings.Contains(err.Error(), "PRIVATE-SENTINEL") {
-			t.Fatalf("Load() error = %v", err)
-		}
+		assertBlockedUsage(t, result.Progress, err, "line exceeds 16-byte limit", "PRIVATE-SENTINEL")
 	})
 	t.Run("symlink", func(t *testing.T) {
 		home := t.TempDir()

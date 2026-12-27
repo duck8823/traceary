@@ -191,8 +191,8 @@ func newUsageHookRunner(t *testing.T, client string) (func(hook, client, action,
 			cli.WithStoreManagement(usecase.NewStoreManagementUsecase(sqliteinfra.NewStoreManagementDatasource(db))),
 			cli.WithSession(usecase.NewSessionUsecase(events, sessions, sessions, events)),
 			cli.WithEvent(usecase.NewEventUsecase(events, events)),
-			cli.WithClaudeUsage(usecase.NewClaudeUsageCaptureUsecase(filesystem.NewClaudeUsageSource(), usageRepo)),
-			cli.WithCodexUsage(usecase.NewCodexUsageCaptureUsecase(filesystem.NewCodexUsageSource(), usageRepo)),
+			cli.WithClaudeUsage(usecase.NewClaudeUsageCaptureUsecase(filesystem.NewClaudeUsageSource(), usageRepo, sqliteinfra.NewUsageSourceCursorDatasource(db))),
+			cli.WithCodexUsage(usecase.NewCodexUsageCaptureUsecase(filesystem.NewCodexUsageSource(), usageRepo, sqliteinfra.NewUsageSourceCursorDatasource(db))),
 			cli.WithDatabasePathSetter(db.SetPath),
 		).Command()
 		var stderr bytes.Buffer

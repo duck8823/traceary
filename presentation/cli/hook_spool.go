@@ -158,7 +158,7 @@ func shouldDeadLetter(attempt int) bool {
 
 // hookSpoolDeadLetterRequeueable reports whether a dead-letter last_error is
 // safe to move back to pending. The set is conservative: store-timeout /
-// lock / ping classes, plus the two load errors that #2050 and #2051 made
+// lock / ping classes, plus the load errors that #2050, #2051 and #2557 made
 // replayable. Matching is case-insensitive and looks at last_error only.
 func hookSpoolDeadLetterRequeueable(lastError string) bool {
 	msg := strings.ToLower(strings.TrimSpace(lastError))
@@ -171,6 +171,8 @@ func hookSpoolDeadLetterRequeueable(lastError string) bool {
 		"failed to ping sqlite db",
 		"invalid kimi usage record metadata",
 		"conflicting duplicate claude assistant usage",
+		"claude usage source exceeds",
+		"codex usage source exceeds",
 	} {
 		if strings.Contains(msg, marker) {
 			return true

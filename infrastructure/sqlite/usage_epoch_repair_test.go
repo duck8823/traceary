@@ -208,12 +208,12 @@ func TestUsageCaptureUsecases_WriteNonEpochUnavailableObservations(t *testing.T)
 	}); err != nil {
 		t.Fatalf("antigravity capture error = %v", err)
 	}
-	if _, err := usecase.NewClaudeUsageCaptureUsecase(claudeUsageSourceEmpty{}, repo).Capture(ctx, usecase.ClaudeUsageCaptureInput{
+	if _, err := usecase.NewClaudeUsageCaptureUsecase(claudeUsageSourceEmpty{}, repo, sqlite.NewUsageSourceCursorDatasource(store)).Capture(ctx, usecase.ClaudeUsageCaptureInput{
 		SessionID: "session-1", DeliveryID: "event_id:stop-1",
 	}); err != nil {
 		t.Fatalf("claude capture error = %v", err)
 	}
-	if _, err := usecase.NewCodexUsageCaptureUsecase(codexUsageSourceEmpty{}, repo).Capture(ctx, usecase.CodexUsageCaptureInput{
+	if _, err := usecase.NewCodexUsageCaptureUsecase(codexUsageSourceEmpty{}, repo, sqlite.NewUsageSourceCursorDatasource(store)).Capture(ctx, usecase.CodexUsageCaptureInput{
 		SessionID: "session-1", DeliveryID: "event_id:stop-1",
 	}); err != nil {
 		t.Fatalf("codex capture error = %v", err)

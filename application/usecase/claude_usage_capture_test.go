@@ -40,7 +40,7 @@ func TestClaudeUsageCaptureUsecase_RecordsKnownZeroAndMissingFieldsOnce(t *testi
 		}},
 	}}
 	repository := &codexUsageRepositoryFake{}
-	sut := usecase.NewClaudeUsageCaptureUsecase(source, repository)
+	sut := usecase.NewClaudeUsageCaptureUsecase(source, repository, &usageCursorRepositoryFake{})
 	captureInput := usecase.ClaudeUsageCaptureInput{SessionID: "session-1", DeliveryID: "event_id:stop-1"}
 
 	first, err := sut.Capture(context.Background(), captureInput)
@@ -94,7 +94,7 @@ func TestClaudeUsageCaptureUsecase_LegacyTerminalSummaryExcludesCallEvidence(t *
 		},
 	}}
 	repository := &codexUsageRepositoryFake{}
-	_, err := usecase.NewClaudeUsageCaptureUsecase(source, repository).Capture(
+	_, err := usecase.NewClaudeUsageCaptureUsecase(source, repository, &usageCursorRepositoryFake{}).Capture(
 		context.Background(), usecase.ClaudeUsageCaptureInput{SessionID: "session-1"},
 	)
 	if err != nil {
@@ -124,7 +124,7 @@ func TestClaudeUsageCaptureUsecase_RecordsStableUnavailableBoundary(t *testing.T
 		claudeUsageSourceStub{result: application.ClaudeUsageLoadResult{
 			Mode: application.ClaudeUsageModeTranscriptCalls,
 		}},
-		repository,
+		repository, &usageCursorRepositoryFake{},
 	)
 	input := usecase.ClaudeUsageCaptureInput{
 		SessionID: "session-1", DeliveryID: "event_id:stop-missing",
@@ -153,7 +153,7 @@ func TestClaudeUsageCaptureUsecase_RecordsStableUnavailableBoundary(t *testing.T
 func TestClaudeUsageCaptureUsecase_RecordsOneShotUnavailableBoundaryAtRunScope(t *testing.T) {
 	t.Parallel()
 	repository := &codexUsageRepositoryFake{}
-	sut := usecase.NewClaudeUsageCaptureUsecase(claudeUsageSourceStub{}, repository)
+	sut := usecase.NewClaudeUsageCaptureUsecase(claudeUsageSourceStub{}, repository, &usageCursorRepositoryFake{})
 	result, err := sut.CaptureHeadless(
 		context.Background(),
 		usecase.ClaudeUsageCaptureInput{

@@ -64,6 +64,17 @@ This is not a lifecycle hook. It is the additive `usage_observations` path.
 | Grok | `headless_stream` only | 3 additive rows, none since 2026-07-23; 287 Grok sessions since Jul 24 | Grok `Stop` does not expose per-turn token counters. `stop_hook` rows are availability-only. Additive usage is limited to headless stream capture. |
 | Kimi | `main_wire` | Last row 2026-08-13 matches last Kimi session | Not a regression. Known-token `main_wire` rows are excluded to avoid double-count vs stop_hook. |
 
+#### How transcripts are read (Codex and Claude)
+
+Each `Stop` reads only what was appended since the previous one. The position is kept in the local `usage_source_cursors` table with counters and turn identities; transcript text and paths are not stored there.
+
+- One `Stop` reads at most 64 MiB and records at most 1,000 samples. The rest is read at the session's next `Stop`. A session that gets no further `Stop` does not catch up by itself.
+- If the file shrank, or the bytes at its start or just before the saved position changed, reading restarts from the beginning. Samples that were already recorded are not counted twice.
+- A last line that is still being written is left for the next `Stop`.
+- A single line over 8 MiB, or a line this version cannot parse, blocks the transcript: the position stays in front of it and usage after it is not recorded.
+- `traceary doctor` lists sessions from the last 7 days that are pending or blocked, as the `usage-capture` check.
+- Hook spool entries that older versions dead-lettered because the transcript exceeded the former whole-file limit can be requeued.
+
 ### Other host hooks Traceary does not wire today
 
 This list excludes hooks that already appear in the lifecycle matrix above.

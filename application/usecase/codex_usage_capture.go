@@ -27,6 +27,9 @@ type CodexUsageCaptureResult struct {
 	Unavailable    int
 	// SourceMissing reports that the host transcript was not found.
 	SourceMissing bool
+	// PendingBytes and BlockedReason describe what the bounded read left behind.
+	PendingBytes  int64
+	BlockedReason string
 }
 
 // CodexUsageCaptureUsecase records mutually exclusive rollout or headless
@@ -39,14 +42,19 @@ type CodexUsageCaptureUsecase interface {
 type codexUsageCaptureUsecase struct {
 	source     application.CodexUsageSource
 	repository application.CodexUsageRepository
+	reader     usageSourceReader
 }
 
 // NewCodexUsageCaptureUsecase creates the Codex adapter boundary.
 func NewCodexUsageCaptureUsecase(
 	source application.CodexUsageSource,
 	repository application.CodexUsageRepository,
+	cursors application.UsageSourceCursorRepository,
 ) CodexUsageCaptureUsecase {
-	return &codexUsageCaptureUsecase{source: source, repository: repository}
+	return &codexUsageCaptureUsecase{
+		source: source, repository: repository,
+		reader: usageSourceReader{client: "codex", cursors: cursors},
+	}
 }
 
 func (u *codexUsageCaptureUsecase) Capture(
@@ -56,11 +64,22 @@ func (u *codexUsageCaptureUsecase) Capture(
 	if u.source == nil {
 		return CodexUsageCaptureResult{}, xerrors.Errorf("Codex usage source must be configured")
 	}
-	loaded, err := u.source.Load(ctx, application.CodexUsageLoadCriteria{SessionID: input.SessionID})
+	previous, err := u.reader.find(ctx, input.SessionID)
+	if err != nil {
+		return CodexUsageCaptureResult{}, err
+	}
+	loaded, err := u.source.Load(ctx, application.CodexUsageLoadCriteria{SessionID: input.SessionID, Cursor: previous.Cursor})
 	if err != nil {
 		return CodexUsageCaptureResult{}, xerrors.Errorf("failed to load Codex usage source: %w", err)
 	}
-	return u.captureLoaded(ctx, input, loaded)
+	result, err := u.captureLoaded(ctx, input, loaded)
+	if err != nil || loaded.SourceMissing {
+		return result, err
+	}
+	if err := u.reader.advance(ctx, input.SessionID, previous, loaded.Progress); err != nil {
+		return result, err
+	}
+	return result, nil
 }
 
 func (u *codexUsageCaptureUsecase) CaptureHeadless(
@@ -82,7 +101,10 @@ func (u *codexUsageCaptureUsecase) captureLoaded(
 	if _, err := types.SessionIDFrom(input.SessionID.String()); err != nil {
 		return CodexUsageCaptureResult{}, xerrors.Errorf("invalid Codex usage session: %w", err)
 	}
-	result := CodexUsageCaptureResult{SourceMissing: loaded.SourceMissing}
+	result := CodexUsageCaptureResult{
+		SourceMissing: loaded.SourceMissing,
+		PendingBytes:  loaded.Progress.PendingBytes, BlockedReason: loaded.Progress.BlockedReason,
+	}
 	for _, sample := range loaded.Samples {
 		transition, err := u.recordSample(ctx, input.SessionID, sample)
 		if err != nil {
@@ -93,7 +115,9 @@ func (u *codexUsageCaptureUsecase) captureLoaded(
 			result.Unavailable++
 		}
 	}
-	if loaded.BoundaryObserved || strings.TrimSpace(input.DeliveryID) == "" {
+	// Usage that is still unread is not unavailable.
+	if loaded.BoundaryObserved || loaded.AwaitingRecord || loaded.Progress.Unfinished() ||
+		strings.TrimSpace(input.DeliveryID) == "" {
 		return result, nil
 	}
 	if err := u.recordUnavailableBoundary(ctx, input, &result); err != nil {

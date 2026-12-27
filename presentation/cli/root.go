@@ -35,6 +35,7 @@ type RootCLI struct {
 	consolidationPressure        usecase.ConsolidationPressureUsecase
 	consolidationRequest         usecase.ConsolidationRequestUsecase
 	consolidationConversion      queryservice.ConsolidationConversionQueryService
+	unfinishedUsageSources       application.UnfinishedUsageSourceQuery
 	sessionEventOrder            model.SessionEventOrderRepository
 	sessionWakeSummary           queryservice.SessionWakeSummaryQueryService
 	memory                       usecase.MemoryUsecase
@@ -151,6 +152,11 @@ func WithConsolidationRequest(u usecase.ConsolidationRequestUsecase) RootCLIOpti
 // WithConsolidationConversion injects the bounded doctor conversion read.
 func WithConsolidationConversion(q queryservice.ConsolidationConversionQueryService) RootCLIOption {
 	return func(c *RootCLI) { c.consolidationConversion = q }
+}
+
+// WithUnfinishedUsageSources injects the bounded doctor read over usage cursors.
+func WithUnfinishedUsageSources(q application.UnfinishedUsageSourceQuery) RootCLIOption {
+	return func(c *RootCLI) { c.unfinishedUsageSources = q }
 }
 
 // WithSessionEventOrder injects canonical event-order lookups for the Stop path.
