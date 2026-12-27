@@ -7,6 +7,32 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 
 ## [Unreleased]
 
+## [v0.54.0] - 2026-12-28
+
+v0.54.0 では、session の大きさにかかわらず usage を記録し、画像とファイル全文のコピーを監査から省き、ホストの利用枠を表示します。新しいホストのバージョンは、完全一致の一覧ではなく contract で受け入れます。あわせて、agent CLI の起動、出力の受信、停止、明示的な再開ができる **実験的** な opt-in のローカル daemon を追加します。daemon が自動で起動することはなく、なくても記録は従来どおり動きます。操作できる Desktop は v0.55.0（#2567）へ移しました。
+
+### Added
+- **ホストの利用枠（#2512、#2533）。** `traceary report quota` は、ホストの枠ごとに残り %、次のリセット、取得時刻を表示します。Claude Code と Antigravity の値は、opt-in の `traceary hook quota <claude|antigravity>` を通した statusline 入力から取得します。Codex の値は、ホスト自身の `codex app-server` を実行する `--refresh-codex` で取得します。ホスト間の合算はせず、値がない場合は missing と表示します。Traceary が認証情報を読むことはありません。
+- **実験的なローカル daemon と管理対象の実行（#2460〜#2467、#2472、#2478）。** `traceary daemon serve` は、所有者だけが使える Unix socket を foreground で開きます。`traceary runtime` は project、worktree、host profile を登録し、daemon が所有する PTY で agent CLI を起動します。再接続できる出力の受信、明示的な入力、サイズ変更、停止、同じ native 会話の明示的な再開ができます。公開 TCP port、wrapper、PATH shim はなく、自動の起動・停止・再開も行いません。daemon を止めると所有する agent も終了することがあるため、shutdown は確認を求めます。コマンドと形式は今後変わる可能性があります。実機のスリープ復帰と native の全項目の確認は未実施です。
+- **読み取り専用の macOS Desktop（ソースのみ、#2430、#2513）。** `make desktop/app` で、履歴、監査、memory 候補、利用枠をインストール済み CLI 経由で表示する SwiftUI アプリ（macOS 26 以降）をビルドできます。release archive と Homebrew formula には含まれません。
+
+### Changed
+- **画像とファイルのコピーを監査から省略（#2560）。** tool 応答内の base64 画像と、Claude の `Edit` / `Write` 応答に含まれるファイル全文のコピーを、サイズの記録に置き換えます。伏せ字にした値に依存し得ない場合は SHA-256 も残します。隣接するテキスト、tool の入力、shell の出力、失敗した呼び出しは従来どおり残します。既存の行は変わりません。
+- **ホストを完全一致のバージョンではなく contract で受け入れ（#2516、#2531、#2543）。** 同じ major で contract の最小バージョン以上のホストは、Traceary の release を待たずに受け入れます。未知の contract は引き続き拒否します。`doctor` に `<client>-host-contract` を追加し、Codex が検証済みバージョンから大きく離れると警告します。
+- **stale 用 flag は v0.55 まで維持（#2568）。** `context --allow-stale` / `--stale-after` は非推奨の no-op のままです。告知していた削除予定を v0.54 から v0.55 へ変更しました。
+- **依存関係と toolchain（#2502、#2504、#2517）。** release は、標準ライブラリのセキュリティ修正を含む Go 1.26.12 でビルドします。
+
+### Fixed
+- **大きな transcript で usage の記録が止まる問題（#2557）。** Claude の transcript と Codex の rollout を、`Stop` のたびに先頭から読むのではなく、保存した位置から読みます。以前のサイズ上限を超えた session も再び記録されます。未読分が多い場合は、数回の `Stop` に分けて追いつきます。`doctor` に、未読や停止中の source を示す `usage-capture` を追加しました。
+- **subagent の compact が開始の競合として拒否される問題（#2558）。** compact は再登録ではなく記録済み session の継続として扱うため、dead-letter に入らなくなりました。
+- **subagent の実行中に root の usage が記録されない問題（#2559）。** Claude と Codex の両方で、通常経路でも replay でも、ホストが示した session に usage を結び付けます。
+- **doctor の Codex hook coverage（#2555）。** package に含まれる passive hook を正しく受け入れ、存在しない Codex コマンドを案内しなくなりました。
+- **Muse の transcript capability（#2426）。** Muse の transcript 取得を wired ではなく available と表示します。
+
+### Upgrade notes
+- 新しいバージョンのコマンドまたは hook が最初にストアを開いた時点で、schema が 87 から 89 へ移行します。`list`、`search`、`report`、`doctor` などの読み取りも含みます。どちらの移行も table と index の追加だけで、既存の行には触れません。テストでは v0.53.0 で移行後のストアの一覧表示と記録ができましたが、downgrade はサポート対象ではありません。戻す可能性がある場合は、新しいバージョンの他のコマンドや hook より前に `traceary store backup create` を実行してください。
+- ホストの plugin を binary と一緒に更新し、ホストの session を再起動してください。[アップグレード後の plugin 更新](./docs/release/post-upgrade-plugins.ja.md) を参照してください。
+
 ## [v0.53.0] - 2026-10-16
 
 v0.53.0 は session を実行中・終了済みを管理する対象ではなく、ログをまとめる識別子として扱います。記録、再開、遅れて届くログ、handoff は session の終了や経過時間に依存しなくなり、supervisor が所有する one-shot 結果は保護されたままです。あわせて、hook の workspace を capture 時点で固定し、metadata-only の `list --follow` を本文なしに保ち、`doctor --json` に host capability と Codex capture の機械可読な詳細を追加します。
