@@ -469,9 +469,9 @@ func TestContextDeprecatedStaleFlags(t *testing.T) {
 						want := ""
 						if len(names) > 0 {
 							subject := strings.Join(names, " / ")
-							want = "DEPRECATED: " + subject + " is deprecated with no replacement. Removal target: v0.54.\n"
+							want = "DEPRECATED: " + subject + " is deprecated with no replacement. Removal target: v0.55.\n"
 							if lang == "ja" {
-								want = "DEPRECATED: " + subject + "は非推奨です。置き換え先はありません。削除予定: v0.54。\n"
+								want = "DEPRECATED: " + subject + "は非推奨です。置き換え先はありません。削除予定: v0.55。\n"
 							}
 						}
 						if stderr.String() != want {
@@ -547,9 +547,9 @@ func TestContextDeprecatedStaleFlagHelp(t *testing.T) {
 						break
 					}
 				}
-				expected := []string{"deprecated no-op", "no replacement", "removal target v0.54"}
+				expected := []string{"deprecated no-op", "no replacement", "removal target v0.55"}
 				if lang == "ja" {
-					expected = []string{"非推奨 no-op", "置き換え先なし", "削除予定 v0.54"}
+					expected = []string{"非推奨 no-op", "置き換え先なし", "削除予定 v0.55"}
 				}
 				for _, text := range expected {
 					if !strings.Contains(line, text) {
