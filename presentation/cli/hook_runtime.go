@@ -288,7 +288,7 @@ func (c *RootCLI) runCodexUsageHookDurably(ctx context.Context, input io.Reader,
 	if err != nil {
 		return runHookBestEffort("usage", func() error { return err })
 	}
-	sessionID, err := resolveHookSessionID(payload, client)
+	sessionID, err := resolveHookUsageSessionID(payload, client)
 	if err != nil {
 		return runHookBestEffort("usage", func() error { return err })
 	}
@@ -316,7 +316,7 @@ func (c *RootCLI) runClaudeUsageHookDurably(ctx context.Context, input io.Reader
 	if err != nil {
 		return runHookBestEffort("usage", func() error { return err })
 	}
-	sessionID, err := resolveHookSessionID(payload, client)
+	sessionID, err := resolveHookUsageSessionID(payload, client)
 	if err != nil {
 		return runHookBestEffort("usage", func() error { return err })
 	}
@@ -354,7 +354,7 @@ func (c *RootCLI) runGeminiUsageHookDurably(ctx context.Context, input io.Reader
 	if err != nil {
 		return runHookBestEffort("usage", func() error { return err })
 	}
-	sessionID, err := resolveHookSessionID(payload, client)
+	sessionID, err := resolveHookUsageSessionID(payload, client)
 	if err != nil {
 		return runHookBestEffort("usage", func() error { return err })
 	}
@@ -436,7 +436,7 @@ func (c *RootCLI) runHookUsage(
 	}
 	ctx = apptypes.WithSourceHook(ctx, sourceHook)
 	deliveryID := resolveHookDeliveryNativeID(payload, client, sourceHook)
-	sessionID, err := resolveHookSessionID(payload, client)
+	sessionID, err := resolveQueuedHookUsageSessionID(payload, client)
 	if err != nil {
 		return err
 	}
@@ -453,19 +453,21 @@ func (c *RootCLI) runHookUsage(
 	}
 	switch client {
 	case "codex":
-		_, err = c.codexUsage.Capture(ctx, usecase.CodexUsageCaptureInput{
+		result, err := c.codexUsage.Capture(ctx, usecase.CodexUsageCaptureInput{
 			SessionID: sessionID, DeliveryID: deliveryID,
 		})
 		if err != nil {
 			return xerrors.Errorf("failed to capture Codex usage: %w", err)
 		}
+		warnUncapturedUsage(client, sessionID, result.SourceMissing, result.BlockedReason)
 	case "claude":
-		_, err = c.claudeUsage.Capture(ctx, usecase.ClaudeUsageCaptureInput{
+		result, err := c.claudeUsage.Capture(ctx, usecase.ClaudeUsageCaptureInput{
 			SessionID: sessionID, DeliveryID: deliveryID,
 		})
 		if err != nil {
 			return xerrors.Errorf("failed to capture Claude usage: %w", err)
 		}
+		warnUncapturedUsage(client, sessionID, result.SourceMissing, result.BlockedReason)
 	case "gemini":
 		var eventTime time.Time
 		if raw, ok := canonicalGeminiHookTimestamp(hookPayloadString(payload, "timestamp", "")); ok {
@@ -655,9 +657,17 @@ func (c *RootCLI) runHookCompact(
 		return xerrors.Errorf("failed to initialize store: %w", err)
 	}
 
-	sessionID, err := resolveHookSessionID(payload, client)
+	sessionID, err := resolveHookCompactSessionID(payload, client)
 	if err != nil {
 		return err
+	}
+	if sessionID == "" && action != "session-start-compact" {
+		// The compacting subagent is unidentifiable. Keep the evidence under the
+		// attribution every other event of that subagent already gets.
+		sessionID, err = resolveHookSessionID(payload, client)
+		if err != nil {
+			return err
+		}
 	}
 
 	switch action {
@@ -731,7 +741,7 @@ func (c *RootCLI) runHookCompact(
 		}
 		return nil
 	case "session-start-compact":
-		if output == nil {
+		if output == nil || sessionID == "" {
 			return nil
 		}
 		return c.printCompactSummaryWithOptions(ctx, output, compactSummaryOptions{

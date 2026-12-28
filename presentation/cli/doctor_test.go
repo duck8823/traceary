@@ -231,6 +231,8 @@ func TestRootCLI_DoctorCommand(t *testing.T) {
 		legacy := `{
 			"hooks": {
 				"SessionStart": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'session' 'codex' 'start'"}]}],
+				"SessionEnd": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'passive' 'codex' 'session_end'", "timeout": 3}]}],
+				"Interrupt": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'passive' 'codex' 'interrupt'", "timeout": 3}]}],
 				"SubagentStart": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'subagent-start' 'codex'"}]}],
 				"SubagentStop": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'subagent-stop' 'codex'"}]}],
 				"PreCompact": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'compact' 'codex' 'pre-compact'"}]}],
@@ -285,6 +287,8 @@ func TestRootCLI_DoctorCommand(t *testing.T) {
 		userManaged := `{
 			"hooks": {
 				"SessionStart": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'session' 'codex' 'start'"}]}],
+				"SessionEnd": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'passive' 'codex' 'session_end'", "timeout": 3}]}],
+				"Interrupt": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'passive' 'codex' 'interrupt'", "timeout": 3}]}],
 				"SubagentStart": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'subagent-start' 'codex'"}]}],
 				"SubagentStop": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'subagent-stop' 'codex'"}]}],
 				"PreCompact": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'compact' 'codex' 'pre-compact'"}]}],
@@ -331,6 +335,8 @@ func TestRootCLI_DoctorCommand(t *testing.T) {
 		complete := `{
 			"hooks": {
 				"SessionStart": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'session' 'codex' 'start'"}]}],
+				"SessionEnd": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'passive' 'codex' 'session_end'", "timeout": 3}]}],
+				"Interrupt": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'passive' 'codex' 'interrupt'", "timeout": 3}]}],
 				"SubagentStart": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'subagent-start' 'codex'"}]}],
 				"SubagentStop": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'subagent-stop' 'codex'"}]}],
 				"PreCompact": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'compact' 'codex' 'pre-compact'"}]}],
@@ -366,6 +372,57 @@ func TestRootCLI_DoctorCommand(t *testing.T) {
 		}
 	})
 
+	t.Run("codex config without passive lifecycle events warns", func(t *testing.T) {
+		codexDir := filepath.Join(homeDir, ".codex")
+		if err := os.MkdirAll(codexDir, 0o755); err != nil {
+			t.Fatalf("MkdirAll() error = %v", err)
+		}
+		partial := `{
+			"hooks": {
+				"SessionStart": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'session' 'codex' 'start'"}]}],
+				"SubagentStart": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'subagent-start' 'codex'"}]}],
+				"SubagentStop": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'subagent-stop' 'codex'"}]}],
+				"PreCompact": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'compact' 'codex' 'pre-compact'"}]}],
+				"PostCompact": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'compact' 'codex' 'post-compact'"}]}],
+				"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "'traceary' 'hook' 'prompt' 'codex'"}]}],
+				"Stop": [{"hooks": [
+					{"type": "command", "command": "'traceary' 'hook' 'usage' 'codex'"},
+					{"type": "command", "command": "'traceary' 'hook' 'transcript' 'codex'"},
+					{"type": "command", "command": "'traceary' 'hook' 'session' 'codex' 'stop'"}
+				]}],
+				"PostToolUse": [{"matcher": "", "hooks": [{"type": "command", "command": "'traceary' 'hook' 'audit' 'codex'"}]}]
+			}
+		}`
+		if err := os.WriteFile(filepath.Join(codexDir, "hooks.json"), []byte(partial), 0o644); err != nil {
+			t.Fatalf("WriteFile(partial codex hooks) error = %v", err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(codexDir) })
+
+		initStub := &storeManagementUsecaseStub{}
+		rootCmd := newTestRootCLI(cli.WithStoreManagement(initStub)).Command()
+		stdout := &bytes.Buffer{}
+		rootCmd.SetOut(stdout)
+		rootCmd.SetErr(&bytes.Buffer{})
+		rootCmd.SetArgs([]string{"doctor", "--client", "codex", "--project-dir", projectDir, "--json"})
+
+		executeDoctorAllowWarnings(t, rootCmd)
+
+		report := decodeDoctorReport(t, stdout.Bytes())
+		found := false
+		for _, check := range report.Checks {
+			if check.Name != "codex-config" {
+				continue
+			}
+			found = true
+			if check.Status != "warn" || !strings.Contains(check.Message, "(SessionEnd, Interrupt)") {
+				t.Fatalf("codex-config = %q %q, want warn naming SessionEnd and Interrupt", check.Status, check.Message)
+			}
+		}
+		if !found {
+			t.Fatal("codex-config check is missing")
+		}
+	})
+
 	t.Run("codex config installed with non-canonical traceary-bin still passes", func(t *testing.T) {
 		// Regression guard for #667: an operator running a dev build
 		// via `--traceary-bin /tmp/traceary-qa` ends up with hook
@@ -382,6 +439,8 @@ func TestRootCLI_DoctorCommand(t *testing.T) {
 		complete := `{
 			"hooks": {
 				"SessionStart": [{"hooks": [{"name": "traceary-session-start", "type": "command", "command": "'/tmp/traceary-qa' 'hook' 'session' 'codex' 'start'"}]}],
+				"SessionEnd": [{"hooks": [{"name": "traceary-session-end", "type": "command", "command": "'/tmp/traceary-qa' 'hook' 'passive' 'codex' 'session_end'", "timeout": 3}]}],
+				"Interrupt": [{"hooks": [{"name": "traceary-interrupt", "type": "command", "command": "'/tmp/traceary-qa' 'hook' 'passive' 'codex' 'interrupt'", "timeout": 3}]}],
 				"SubagentStart": [{"hooks": [{"name": "traceary-subagent-start", "type": "command", "command": "'/tmp/traceary-qa' 'hook' 'subagent-start' 'codex'"}]}],
 				"SubagentStop": [{"hooks": [{"name": "traceary-subagent-stop", "type": "command", "command": "'/tmp/traceary-qa' 'hook' 'subagent-stop' 'codex'"}]}],
 				"PreCompact": [{"hooks": [{"name": "traceary-compact-pre-compact", "type": "command", "command": "'/tmp/traceary-qa' 'hook' 'compact' 'codex' 'pre-compact'"}]}],

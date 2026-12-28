@@ -2,11 +2,14 @@ package usecase_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/duck8823/traceary/application/redaction"
 	apptypes "github.com/duck8823/traceary/application/types"
 	"github.com/duck8823/traceary/application/usecase"
 	"github.com/duck8823/traceary/domain/model"
@@ -566,6 +569,105 @@ func TestEventUsecase_Audit(t *testing.T) {
 		}
 	})
 
+	t.Run("edit output is stored without the file copy and is not truncated", func(t *testing.T) {
+		t.Parallel()
+
+		output := `{"filePath":"a.go","originalFile":"` + strings.Repeat("x", 70*1024) + `","structuredPatch":["-a","+b"]}`
+		for _, tt := range []struct {
+			name     string
+			failed   bool
+			wantCopy bool
+		}{
+			{name: "successful", failed: false, wantCopy: false},
+			{name: "failed", failed: true, wantCopy: true},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				_, commandAudit, err := usecase.NewEventUsecase(&commandAuditSaverStub{}, nil).Audit(context.Background(),
+					apptypes.AuditInput{
+						Command:   "Edit",
+						Input:     `{"file_path":"a.go"}`,
+						Output:    output,
+						Client:    types.Client("hook"),
+						Agent:     types.Agent("claude"),
+						SessionID: types.SessionID("session-1"),
+						Failed:    tt.failed,
+						Host:      types.Client("claude"),
+						ToolName:  "Edit",
+					},
+					apptypes.NewAuditRedactionBuilder().Build(),
+				)
+				if err != nil {
+					t.Fatalf("Audit() error = %v", err)
+				}
+				if got := strings.Contains(commandAudit.Output(), "xxxx"); got != tt.wantCopy {
+					t.Fatalf("Output() holds the file copy = %v, want %v", got, tt.wantCopy)
+				}
+				if got := commandAudit.OutputTruncated(); got != tt.wantCopy {
+					t.Fatalf("OutputTruncated() = %v, want %v", got, tt.wantCopy)
+				}
+				if !strings.Contains(commandAudit.Output(), `"structuredPatch":["-a","+b"]`) {
+					t.Fatalf("Output() lost the patch: %.200s", commandAudit.Output())
+				}
+			})
+		}
+	})
+
+	t.Run("copies are dropped without exposing what redaction hid", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tt := range []struct {
+			name   string
+			output string
+			rules  []redaction.RuleConfig
+			want   string
+		}{
+			{
+				name:   "redaction breaks the response JSON",
+				output: `{"filePath":"notes.md","originalFile":"old full text","structuredPatch":[{"lines":["+Authorization: Bearer demo"]}]}`,
+				want:   `{"filePath":"notes.md","originalFile":{"bytes":13,"omitted":"file"},"structuredPatch":[{"lines":["+Authorization: [REDACTED]`,
+			},
+			{
+				name:   "removing the copy would reorder keys around the redacted range",
+				output: `{"note":"Authorization: Bearer demo","credential":"0123456789abcdef01234567","originalFile":"old full text"}`,
+				want:   `{"note":"Authorization: [REDACTED]`,
+			},
+			{
+				name:   "a rule redacts the copied field by name",
+				output: `{"originalFile":"1234"}`,
+				rules:  []redaction.RuleConfig{{Type: "context", Fields: []string{"originalFile"}, MinLength: 4, Targets: []string{"audit.output"}}},
+				want:   `{"originalFile":{"bytes":10,"omitted":"file","sha256":"` + sha256Hex("[REDACTED]") + `"}}`,
+			},
+			{
+				name:   "JSON escapes hide the secret from redaction",
+				output: `{"originalFile":"\u0031\u0032\u0033\u0034"}`,
+				rules:  []redaction.RuleConfig{{Type: "regex", Pattern: "1234", Targets: []string{"audit.output"}}},
+				want:   `{"originalFile":{"bytes":4,"omitted":"file"}}`,
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				_, commandAudit, err := usecase.NewEventUsecase(&commandAuditSaverStub{}, nil).Audit(context.Background(),
+					apptypes.AuditInput{
+						Command: "Edit", Input: `{}`, Output: tt.output,
+						Client: types.Client("hook"), Agent: types.Agent("claude"), SessionID: types.SessionID("session-1"),
+						Host: types.Client("claude"), ToolName: "Edit",
+					},
+					apptypes.NewAuditRedactionBuilder().StructuredRules(tt.rules).Build(),
+				)
+				if err != nil {
+					t.Fatalf("Audit() error = %v", err)
+				}
+				if diff := cmp.Diff(tt.want, commandAudit.Output()); diff != "" {
+					t.Fatalf("Output() mismatch (-want +got):\n%s", diff)
+				}
+				if !commandAudit.OutputRedacted() {
+					t.Fatal("OutputRedacted() = false, want true")
+				}
+			})
+		}
+	})
+
 	t.Run("failed read-only tool keeps full capture", func(t *testing.T) {
 		t.Parallel()
 
@@ -652,4 +754,9 @@ func TestCommandAuditDeliveryFields_DistinguishesOutputMetadata(t *testing.T) {
 	if cmp.Equal(leftFields, rightFields) {
 		t.Fatalf("delivery fields collided for two reads of equal byte count: %v", leftFields)
 	}
+}
+
+func sha256Hex(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(sum[:])
 }

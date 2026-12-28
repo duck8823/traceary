@@ -63,6 +63,8 @@ Traceary は、ローカル状態を 1 つの SQLite DB ファイルに保存し
 
 読み取り専用ツールの audit はアクセス事実だけを保存します。分類済みの成功した read/list/grep（Claude `Read`/`Grep`/`Glob`/`NotebookRead`/`WebFetch`、Grok `read_file`/`grep`/`list_dir`、Kimi `Read`/`Grep`/`Glob`/`ReadMediaFile`、Gemini `read_file`/`read_many_files`/`list_directory`/`glob`/`search_file_content`）の新規行は `output_text=''`、`output_truncated=0`、`output_original_bytes=0` で、サイズは `output_metadata.bytes` に入ります。sha256 は redaction 後の応答に対して取ります。失敗・denied の読み取りは（上限付きの）全文を残します。既存行は書き換えません。archive v1 セグメントは `output_metadata` を持ちません。詳細は [capture contract](../integrations/capture-contract.ja.md) を参照してください。
 
+画像を含む成功応答と、成功した Claude `Edit` / `Write` の応答は、テキストと patch を残し、画像やファイル全文のコピーだけを `output_text` 内で `{"bytes":…,"omitted":"image|file","sha256":"…"}` に置き換えて保存します。既存行は書き換えません。
+
 新規書き込みの `failed` は `failure_reason.IsFailure()` から立てます。exit code のない構造化 hook 失敗は `unknown` ではなく `host_error` です。`failed=1` かつ `failure_reason=unknown` は分類器以前の履歴（2026-07-22 より前の schema default）で、restore は残し、新規書き込みは作れません。意味は [failed-flag の意味](../research/failed-flag-meaning.ja.md) を見てください。
 
 Traceary は確認済みのコマンド構造だけを正規化します。直接実行は先頭 token の basename を使い、wrapper として展開するのは観測済みの `rtk <command>` / `rtk proxy <command>` だけです。shell 文字列を実行したり完全評価したりはしません。取得済みの終了コード `0` は常に成功であり、input/output に `failed` のような文字列が含まれていても report の失敗には数えません。report 集計は payload 本文を解析しません。この schema より前の履歴行は、取得していない根拠を推測せず、`command_name=unknown` と `failure_reason=unknown` を明示します。

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -122,6 +123,66 @@ func resolveHookSessionID(payload []byte, client string) (types.SessionID, error
 	return parentSessionID, nil
 }
 
+// resolveHookUsageSessionID returns the session whose host-owned transcript a
+// usage boundary describes. Stop belongs to the session named by the payload
+// even while a subagent is active: the synthesized child ID has no transcript
+// of its own, so routing to it would silently capture nothing.
+func resolveHookUsageSessionID(payload []byte, client string) (types.SessionID, error) {
+	return resolveHookParentSessionID(payload, client)
+}
+
+// resolveQueuedHookUsageSessionID returns the session a queued usage delivery
+// was bound to. The identity was fixed when the boundary was enqueued, so a
+// replay must not re-resolve it from the draining process's environment.
+// Records queued by earlier versions may name an active child; its usage
+// boundary belongs to the root that owns the transcript.
+func resolveQueuedHookUsageSessionID(payload []byte, client string) (types.SessionID, error) {
+	queued := strings.TrimSpace(hookPayloadString(payload, "session_id", ""))
+	if queued == "" {
+		return resolveHookUsageSessionID(payload, client)
+	}
+	if wrapped := explicitOneShotRuntimeSessionID(); wrapped.String() == queued {
+		return wrapped, nil
+	}
+	return hookTranscriptOwner(types.SessionID(queued)), nil
+}
+
+// hookTranscriptOwner strips the subagent identities Traceary itself appended
+// to a root session ID. Host and wrapper session IDs are free-form, so a
+// separator that is not followed by a generated identity belongs to the ID.
+func hookTranscriptOwner(sessionID types.SessionID) types.SessionID {
+	owner := sessionID.String()
+	for {
+		idx := strings.LastIndex(owner, hookChildSessionSeparator)
+		if idx <= 0 || !isHookSubagentIdentity(owner[idx+len(hookChildSessionSeparator):]) {
+			return types.SessionID(owner)
+		}
+		owner = owner[:idx]
+	}
+}
+
+func isHookSubagentIdentity(value string) bool {
+	for _, prefix := range []string{"toolu_", "call_", "agent-", "event-"} {
+		if strings.HasPrefix(value, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// warnUncapturedUsage separates "the host transcript was not found" and "a
+// record cannot be read" from "the transcript has no usage yet", which
+// otherwise all succeed silently.
+func warnUncapturedUsage(client string, sessionID types.SessionID, missing bool, blockedReason string) {
+	if missing {
+		slog.Warn("hook usage source not found; no usage was captured", "client", client, "session_id", sessionID)
+	}
+	if blockedReason != "" {
+		slog.Warn("hook usage source has an unreadable record; later usage is not captured",
+			"client", client, "session_id", sessionID, "reason", blockedReason)
+	}
+}
+
 func resolveHookSubagentStartParentSessionID(payload []byte, client string) (types.SessionID, error) {
 	return resolveHookParentSessionID(payload, client)
 }
@@ -149,8 +210,11 @@ func explicitOneShotRuntimeSessionID() types.SessionID {
 	return sessionID
 }
 
+// hookChildSessionSeparator joins a root session ID and a subagent identity.
+const hookChildSessionSeparator = ":sub:"
+
 func synthesizeHookChildSessionID(parentSessionID types.SessionID, toolUseID string) types.SessionID {
-	return types.SessionID(parentSessionID.String() + ":sub:" + strings.TrimSpace(toolUseID))
+	return types.SessionID(parentSessionID.String() + hookChildSessionSeparator + strings.TrimSpace(toolUseID))
 }
 
 func resolveHookToolUseID(payload []byte) string {

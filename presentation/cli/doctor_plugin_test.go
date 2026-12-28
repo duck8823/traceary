@@ -395,6 +395,12 @@ func writeCodexDuplicateAuditHook(t *testing.T, home string) {
     "SessionStart": [
       {"hooks": [{"name": "traceary-session-start", "type": "command", "command": "'traceary' 'hook' 'session' 'codex' 'start'"}]}
     ],
+    "SessionEnd": [
+      {"hooks": [{"name": "traceary-session-end", "type": "command", "command": "'traceary' 'hook' 'passive' 'codex' 'session_end'", "timeout": 3}]}
+    ],
+    "Interrupt": [
+      {"hooks": [{"name": "traceary-interrupt", "type": "command", "command": "'traceary' 'hook' 'passive' 'codex' 'interrupt'", "timeout": 3}]}
+    ],
     "UserPromptSubmit": [
       {"hooks": [{"name": "traceary-prompt", "type": "command", "command": "'traceary' 'hook' 'prompt' 'codex'"}]}
     ],

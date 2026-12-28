@@ -507,6 +507,12 @@ func parseTracearyDirectManagedCommand(commandValue string) (directManagedComman
 		}
 		directCommand.managedKey = managedKeyOf("traceary-subagent-start.sh", tokens[3])
 		return directCommand, true
+	case "passive":
+		if len(tokens) != 5 {
+			return directManagedCommand{}, false
+		}
+		directCommand.managedKey = managedKeyOf("traceary-passive.sh", tokens[3], tokens[4])
+		return directCommand, true
 	default:
 		return directManagedCommand{}, false
 	}

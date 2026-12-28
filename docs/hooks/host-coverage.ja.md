@@ -64,6 +64,17 @@
 | Grok | `headless_stream` のみ | additive 3 行、2026-07-23 以降なし。7/24 以降の Grok session は 287 | Grok `Stop` は per-turn トークンを出さない。`stop_hook` 行は availability-only。additive は headless stream に限る。 |
 | Kimi | `main_wire` | 最終行 2026-08-13 は最終 Kimi session と一致 | 回帰ではない。known token の `main_wire` は stop_hook との二重計上を避けるため excluded。 |
 
+#### transcript の読み方（Codex と Claude）
+
+`Stop` ごとに、前回の `Stop` 以降に追記された分だけを読みます。位置は counter と turn の識別子とともにローカルの `usage_source_cursors` table に保存します。transcript の本文と path は保存しません。
+
+- 1 回の `Stop` は、64 MiB または 1,000 sample に達した後の最初の行末で読み取りを止めます。残りはそのセッションの次の `Stop` で読みます。以後 `Stop` が来ないセッションは自動では追いつきません。
+- ファイルが縮んだ場合や、先頭または保存位置の直前の内容が変わった場合は、最初から読み直します。記録済みの sample は二重に数えず、最初に記録した値を残します。
+- 書きかけの最終行は次の `Stop` に回します。
+- 8 MiB を超える行や、この版で解釈できない行があると、その transcript は blocked になります。位置はその行の手前に留まり、それ以降の usage は記録されません。ただし Codex の rollout では、JSON でない行は読み飛ばします。
+- `traceary doctor` の `usage-capture` は、過去 7 日のうち未読または blocked のセッションを表示します。
+- 以前の版でファイル全体の上限を超えて dead-letter になった hook spool は、再投入の対象です。
+
 ### Traceary 未配線のホスト hook
 
 上のライフサイクルマトリクスに既出の hook はここでは省略している。

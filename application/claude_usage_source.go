@@ -22,6 +22,8 @@ const (
 // ClaudeUsageLoadCriteria selects one host-owned Claude transcript.
 type ClaudeUsageLoadCriteria struct {
 	SessionID types.SessionID
+	// Cursor continues an earlier read. The zero value reads from the start.
+	Cursor UsageSourceCursor
 }
 
 // ClaudeUsageCounters preserves provider field presence. Nil is unavailable;
@@ -55,6 +57,13 @@ type ClaudeUsageLoadResult struct {
 	Samples               []ClaudeUsageSample
 	BoundaryObserved      bool
 	ConflictingDuplicates int
+	// SourceMissing reports that no host transcript exists for the session, as
+	// opposed to a transcript that does not contain usage yet.
+	SourceMissing bool
+	// Progress is the position to resume from after Samples are recorded.
+	Progress UsageSourceProgress
+	// AwaitingRecord reports a trailing record the host has not finished writing.
+	AwaitingRecord bool
 }
 
 // ClaudeUsageRepository persists provider-neutral observations idempotently.

@@ -2,11 +2,13 @@ package usecase_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/duck8823/traceary/application"
 	"github.com/duck8823/traceary/application/usecase"
+	"github.com/duck8823/traceary/domain/model"
 	"github.com/duck8823/traceary/domain/types"
 )
 
@@ -40,7 +42,7 @@ func TestClaudeUsageCaptureUsecase_RecordsKnownZeroAndMissingFieldsOnce(t *testi
 		}},
 	}}
 	repository := &codexUsageRepositoryFake{}
-	sut := usecase.NewClaudeUsageCaptureUsecase(source, repository)
+	sut := usecase.NewClaudeUsageCaptureUsecase(source, repository, &usageCursorRepositoryFake{})
 	captureInput := usecase.ClaudeUsageCaptureInput{SessionID: "session-1", DeliveryID: "event_id:stop-1"}
 
 	first, err := sut.Capture(context.Background(), captureInput)
@@ -94,7 +96,7 @@ func TestClaudeUsageCaptureUsecase_LegacyTerminalSummaryExcludesCallEvidence(t *
 		},
 	}}
 	repository := &codexUsageRepositoryFake{}
-	_, err := usecase.NewClaudeUsageCaptureUsecase(source, repository).Capture(
+	_, err := usecase.NewClaudeUsageCaptureUsecase(source, repository, &usageCursorRepositoryFake{}).Capture(
 		context.Background(), usecase.ClaudeUsageCaptureInput{SessionID: "session-1"},
 	)
 	if err != nil {
@@ -124,7 +126,7 @@ func TestClaudeUsageCaptureUsecase_RecordsStableUnavailableBoundary(t *testing.T
 		claudeUsageSourceStub{result: application.ClaudeUsageLoadResult{
 			Mode: application.ClaudeUsageModeTranscriptCalls,
 		}},
-		repository,
+		repository, &usageCursorRepositoryFake{},
 	)
 	input := usecase.ClaudeUsageCaptureInput{
 		SessionID: "session-1", DeliveryID: "event_id:stop-missing",
@@ -153,7 +155,7 @@ func TestClaudeUsageCaptureUsecase_RecordsStableUnavailableBoundary(t *testing.T
 func TestClaudeUsageCaptureUsecase_RecordsOneShotUnavailableBoundaryAtRunScope(t *testing.T) {
 	t.Parallel()
 	repository := &codexUsageRepositoryFake{}
-	sut := usecase.NewClaudeUsageCaptureUsecase(claudeUsageSourceStub{}, repository)
+	sut := usecase.NewClaudeUsageCaptureUsecase(claudeUsageSourceStub{}, repository, &usageCursorRepositoryFake{})
 	result, err := sut.CaptureHeadless(
 		context.Background(),
 		usecase.ClaudeUsageCaptureInput{
@@ -174,4 +176,58 @@ func TestClaudeUsageCaptureUsecase_RecordsOneShotUnavailableBoundaryAtRunScope(t
 			t.Fatalf("one-shot fallback = %+v", observation)
 		}
 	}
+}
+
+// A transcript can repeat a call with other counters, and a later read does not
+// know the first one. The recorded call stays and later calls are still recorded.
+func TestClaudeUsageCaptureUsecase_ChangedReplay(t *testing.T) {
+	t.Parallel()
+	first, changed := int64(10), int64(11)
+	loaded := func(mode application.ClaudeUsageCaptureMode, scope types.UsageScope, values map[string]*int64, ids ...string) application.ClaudeUsageLoadResult {
+		result := application.ClaudeUsageLoadResult{Mode: mode, BoundaryObserved: true}
+		for _, id := range ids {
+			result.Samples = append(result.Samples, application.ClaudeUsageSample{
+				RecordID: string(mode) + ":" + id, SourceName: string(mode), SourceVersion: "schema-v1",
+				Scope: scope, ObservedAt: time.Date(2026, 7, 23, 2, 3, 4, 0, time.UTC),
+				TerminalCode: types.UsageTerminalSuccess, Available: true,
+				Counters: application.ClaudeUsageCounters{InputTokens: values[id], OutputTokens: values[id]},
+			})
+		}
+		return result
+	}
+	input := usecase.ClaudeUsageCaptureInput{SessionID: "session-1", DeliveryID: "event_id:stop-1"}
+	for _, mode := range []application.ClaudeUsageCaptureMode{
+		application.ClaudeUsageModeTranscriptCalls, application.ClaudeUsageModeOneShotStream,
+	} {
+		t.Run("transcript keeps the first value in mode "+string(mode), func(t *testing.T) {
+			t.Parallel()
+			repository, cursors := &codexUsageRepositoryFake{}, &usageCursorRepositoryFake{}
+			capture := func(result application.ClaudeUsageLoadResult) usecase.ClaudeUsageCaptureResult {
+				t.Helper()
+				got, err := usecase.NewClaudeUsageCaptureUsecase(claudeUsageSourceStub{result: result}, repository, cursors).
+					Capture(context.Background(), input)
+				if err != nil {
+					t.Fatalf("Capture() error = %v", err)
+				}
+				return got
+			}
+			capture(loaded(mode, types.UsageScopeCall, map[string]*int64{"r1": &first}, "r1"))
+			got := capture(loaded(mode, types.UsageScopeCall, map[string]*int64{"r1": &changed, "r2": &changed}, "r1", "r2"))
+			if got.Applied != 1 || got.AlreadyApplied != 1 {
+				t.Fatalf("result = %+v, want one applied and one already applied", got)
+			}
+		})
+	}
+	t.Run("headless run still rejects a changed summary", func(t *testing.T) {
+		t.Parallel()
+		sut := usecase.NewClaudeUsageCaptureUsecase(claudeUsageSourceStub{}, &codexUsageRepositoryFake{}, &usageCursorRepositoryFake{})
+		mode := application.ClaudeUsageModeOneShotStream
+		if _, err := sut.CaptureHeadless(context.Background(), input, loaded(mode, types.UsageScopeRun, map[string]*int64{"run": &first}, "run")); err != nil {
+			t.Fatalf("CaptureHeadless() error = %v", err)
+		}
+		_, err := sut.CaptureHeadless(context.Background(), input, loaded(mode, types.UsageScopeRun, map[string]*int64{"run": &changed}, "run"))
+		if !errors.Is(err, model.ErrConflictingUsageObservation) {
+			t.Fatalf("CaptureHeadless(changed) error = %v, want a conflict", err)
+		}
+	})
 }

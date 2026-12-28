@@ -212,11 +212,12 @@ func run() error {
 	bundleDatasource := sqlite.NewBundleDatasource(db, eventDatasource)
 	bundleUsecase := usecase.NewBundleUsecase(eventDatasource, bundleDatasource, nil)
 	usageObservationDatasource := sqlite.NewUsageObservationDatasource(db)
+	usageSourceCursorDatasource := sqlite.NewUsageSourceCursorDatasource(db)
 	codexUsageUsecase := usecase.NewCodexUsageCaptureUsecase(
-		filesystem.NewCodexUsageSource(), usageObservationDatasource,
+		filesystem.NewCodexUsageSource(), usageObservationDatasource, usageSourceCursorDatasource,
 	)
 	claudeUsageUsecase := usecase.NewClaudeUsageCaptureUsecase(
-		filesystem.NewClaudeUsageSource(), usageObservationDatasource,
+		filesystem.NewClaudeUsageSource(), usageObservationDatasource, usageSourceCursorDatasource,
 	)
 	geminiUsageUsecase := usecase.NewGeminiUsageCaptureUsecase(usageObservationDatasource)
 	grokUsageUsecase := usecase.NewGrokUsageCaptureUsecase(usageObservationDatasource)
@@ -269,6 +270,7 @@ func run() error {
 		cli.WithConsolidationPressure(consolidationPressureUsecase),
 		cli.WithConsolidationRequest(consolidationRequestUsecase),
 		cli.WithConsolidationConversion(consolidationRequestDatasource),
+		cli.WithUnfinishedUsageSources(usageSourceCursorDatasource),
 		cli.WithSessionEventOrder(eventDatasource),
 		cli.WithSessionWakeSummary(sessionWakeSummaryDatasource),
 		cli.WithMemory(memoryUsecase),

@@ -29,6 +29,7 @@ var doctorInspectCallCheckNames = map[string][]string{
 	"inspectHookMemoryExtractDiagnostics":  {"hook-memory-extract"},
 	"inspectMemoryInboxSaturation":         {"memory-inbox-saturation"},
 	"inspectConsolidationConversion":       {"consolidation-conversion"},
+	"inspectUsageCapture":                  {"usage-capture"},
 	"inspectHookGrokTranscriptDiagnostics": {"hook-grok-transcript"},
 }
 
@@ -66,6 +67,7 @@ func (c *RootCLI) appendBoundedDoctorDeferredChecks(ctx context.Context, report 
 	inspectCtx, cancel := context.WithTimeout(ctx, largeStoreO1InspectTimeout)
 	defer cancel()
 	report.Checks = append(report.Checks, c.inspectConsolidationConversion(inspectCtx))
+	report.Checks = append(report.Checks, c.inspectUsageCapture(inspectCtx))
 	present := map[string]struct{}{}
 	for _, check := range report.Checks {
 		present[check.Name] = struct{}{}
