@@ -9,11 +9,11 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 
 ## [v0.54.0] - 2026-12-28
 
-v0.54.0 では、session の大きさにかかわらず usage を記録し、画像とファイル全文のコピーを監査から省き、ホストの利用枠を表示します。新しいホストのバージョンは、完全一致の一覧ではなく contract で受け入れます。あわせて、agent CLI の起動、出力の受信、停止、明示的な再開ができる **実験的** な opt-in のローカル daemon を追加します。daemon が自動で起動することはなく、なくても記録は従来どおり動きます。操作できる Desktop は v0.55.0（#2567）へ移しました。
+v0.54.0 では、session の大きさにかかわらず usage を記録し、画像とファイル全文のコピーを監査から省き、ホストの利用枠を表示します。新しいホストのバージョンは、完全一致の一覧ではなく contract で受け入れます。あわせて、agent CLI の起動、出力の受信、停止と、Claude Code の会話の明示的な再開ができる **実験的** な opt-in のローカル daemon を追加します。daemon が自動で起動することはなく、なくても記録は従来どおり動きます。操作できる Desktop は v0.55.0（#2567）へ移しました。
 
 ### Added
 - **ホストの利用枠（#2512、#2533）。** `traceary report quota` は、ホストの枠ごとに残り %、次のリセット、取得時刻を表示します。Claude Code と Antigravity の値は、opt-in の `traceary hook quota <claude|antigravity>` を通した statusline 入力から取得します。Codex の値は、ホスト自身の `codex app-server` を実行する `--refresh-codex` で取得します。ホスト間の合算はせず、値がない場合は missing と表示します。Traceary が認証情報を読むことはありません。
-- **実験的なローカル daemon と管理対象の実行（#2460〜#2467、#2472、#2478）。** `traceary daemon serve` は、所有者だけが使える Unix socket を foreground で開きます。`traceary runtime` は project、worktree、host profile を登録し、daemon が所有する PTY で agent CLI を起動します。再接続できる出力の受信、明示的な入力、サイズ変更、停止、同じ native 会話の明示的な再開ができます。公開 TCP port、wrapper、PATH shim はなく、自動の起動・停止・再開も行いません。daemon を止めると所有する agent も終了することがあるため、shutdown は確認を求めます。コマンドと形式は今後変わる可能性があります。実機のスリープ復帰と native の全項目の確認は未実施です。
+- **実験的なローカル daemon と管理対象の実行（#2460〜#2467、#2472、#2478）。** `traceary daemon serve` は、所有者だけが使える Unix socket を foreground で開きます。`traceary runtime` は project、worktree、host profile を登録し、daemon が所有する PTY で agent CLI を起動します。再接続できる出力の受信、明示的な入力、サイズ変更、停止ができます。同じ native 会話の明示的な再開に対応するのは Claude Code だけです。公開 TCP port、wrapper、PATH shim はなく、自動の起動・停止・再開も行いません。daemon を止めると所有する agent も終了することがあるため、shutdown は確認を求めます。コマンドと形式は今後変わる可能性があります。実機のスリープ復帰と native の全項目の確認は未実施です。
 - **読み取り専用の macOS Desktop（ソースのみ、#2430、#2513）。** `make desktop/app` で、履歴、監査、memory 候補、利用枠をインストール済み CLI 経由で表示する SwiftUI アプリ（macOS 26 以降）をビルドできます。release archive と Homebrew formula には含まれません。
 
 ### Changed
