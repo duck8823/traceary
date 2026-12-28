@@ -7,6 +7,32 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ## [Unreleased]
 
+## [v0.54.0] - 2026-12-28
+
+v0.54.0 records usage for sessions of any size, keeps images and whole-file copies out of audits, shows host quota windows, and accepts new host versions by contract instead of an exact version list. It also introduces an **experimental**, opt-in local daemon that can launch, stream and stop agent CLIs, and explicitly resume Claude Code conversations. Nothing starts the daemon for you, and recording works the same without it. The interactive Desktop moved to v0.55.0 (#2567).
+
+### Added
+- **Host quota windows (#2512, #2533).** `traceary report quota` shows remaining %, next reset and capture time per host window. Claude Code and Antigravity values come from the statusline input through the opt-in `traceary hook quota <claude|antigravity>`; Codex values come from `--refresh-codex`, which runs the host's own `codex app-server`. Hosts are never summed, missing values are shown as missing, and Traceary never reads credentials.
+- **Experimental local daemon and managed runs (#2460–#2467, #2472, #2478).** `traceary daemon serve` opens an owner-only Unix socket in the foreground. `traceary runtime` registers projects, worktrees and host profiles, then launches an agent CLI in a daemon-owned PTY, streams its output with reconnect, sends explicit input, resizes, stops, and, for Claude Code only, explicitly resumes the same native conversation. There is no public TCP port, no wrapper or PATH shim, and no automatic start, stop or resume. Stopping the daemon can end the agents it owns, so shutdown asks for confirmation. Commands and formats may still change; physical sleep/wake and full native qualification are not done.
+- **Read-only macOS Desktop, source only (#2430, #2513).** `make desktop/app` builds a SwiftUI app (macOS 26 or later) that shows history, audits, memory candidates and quota through the installed CLI. It is not part of the release archives or the Homebrew formula.
+
+### Changed
+- **Images and file copies are left out of audits (#2560).** Base64 images in tool responses, and the full file copies in Claude `Edit` / `Write` responses, are replaced by their size, plus a SHA-256 when it cannot depend on a redacted value. Text next to them, tool input, shell output and failed calls are kept as before. Existing rows are unchanged.
+- **Hosts are accepted by contract, not exact version (#2516, #2531, #2543).** A host in the same major version, at or above the contract's minimum version, is accepted without a Traceary release; an unknown contract still fails closed. `doctor` adds a `<client>-host-contract` check and warns when Codex drifts far past the verified versions.
+- **Stale-context flags stay until v0.55 (#2568).** `context --allow-stale` / `--stale-after` remain deprecated no-ops. The announced removal target moved from v0.54 to v0.55.
+- **Dependencies and toolchain (#2502, #2504, #2517).** Releases are built with Go 1.26.12, which includes standard-library security fixes.
+
+### Fixed
+- **Usage capture stopped on large transcripts (#2557).** Claude transcripts and Codex rollouts are read from the last saved position instead of from the start at every `Stop`, so a session above the former size limit is recorded again. A large backlog catches up over several `Stop` hooks. `doctor` adds a `usage-capture` check for pending or blocked sources.
+- **Subagent compaction rejected as a conflicting start (#2558).** A compact continues the recorded session instead of registering it again, so it no longer ends in the dead-letter queue.
+- **Root usage missing while a subagent is active (#2559).** Usage is bound to the session named by the host, for Claude and Codex, on the live path and on replay.
+- **Codex hook coverage in doctor (#2555).** Doctor accepts the packaged passive hooks and no longer suggests a Codex command that does not exist.
+- **Muse transcript capability (#2426).** Muse transcript capture is reported as available rather than wired.
+
+### Upgrade notes
+- The first command or hook that opens the store, including `list`, `search`, `report` and `doctor`, migrates it from schema 87 to 89. Both migrations only add tables and indexes, and existing rows are not touched. In a test, v0.53.0 could still list and record into an upgraded store, but downgrading is not a supported path; if you may need to go back, run `traceary store backup create` before any other command or hook of the new version.
+- Update the host plugins together with the binary, then restart the host sessions. See [post-upgrade plugin refresh](./docs/release/post-upgrade-plugins.md).
+
 ## [v0.53.0] - 2026-10-16
 
 v0.53.0 treats sessions as log grouping identities instead of managed running/ended objects: recording, resume, late logs, and handoff no longer depend on session end or age, and supervisor-owned one-shot results stay protected. It also pins the hook workspace at capture time, keeps metadata-only `list --follow` body-free, and adds machine-readable `doctor --json` details for host capabilities and Codex capture.

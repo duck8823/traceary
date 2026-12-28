@@ -225,6 +225,16 @@
       "auto_fix_available": false
     },
     {
+      "name": "usage-capture",
+      "status": "skip",
+      "severity": "PASS",
+      "section": "Hooks",
+      "message": "usage cursor query is not configured",
+      "hint": "",
+      "fix_command": "",
+      "auto_fix_available": false
+    },
+    {
       "name": "hook-grok-transcript",
       "status": "pass",
       "severity": "PASS",
@@ -621,6 +631,16 @@
           "auto_fix_available": false
         },
         {
+          "name": "usage-capture",
+          "status": "skip",
+          "severity": "PASS",
+          "section": "Hooks",
+          "message": "usage cursor query is not configured",
+          "hint": "",
+          "fix_command": "",
+          "auto_fix_available": false
+        },
+        {
           "name": "hook-grok-transcript",
           "status": "pass",
           "severity": "PASS",
@@ -761,7 +781,7 @@
     }
   ],
   "summary": {
-    "pass": 27,
+    "pass": 28,
     "warn": 1,
     "fail": 0
   },

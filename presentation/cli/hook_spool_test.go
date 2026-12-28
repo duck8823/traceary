@@ -1660,13 +1660,15 @@ func TestInspectHookSpoolDiagnostics_ReportsPendingAndTerminalCounts(t *testing.
 func TestHookSpoolDeadLetterRequeueable(t *testing.T) {
 	t.Parallel()
 	cases := map[string]bool{
-		"failed to ping SQLite DB: context deadline exceeded":                true,
-		"Kimi usage session index scan cancelled: context deadline exceeded": true,
-		"failed to insert hook delivery ledger row: database is locked":      true,
-		"invalid Kimi usage record metadata":                                 true,
-		"conflicting duplicate Claude assistant usage":                       true,
-		"invalid Claude usage JSON event":                                    false,
-		"":                                                                   false,
+		"failed to ping SQLite DB: context deadline exceeded":                                  true,
+		"Kimi usage session index scan cancelled: context deadline exceeded":                   true,
+		"failed to insert hook delivery ledger row: database is locked":                        true,
+		"invalid Kimi usage record metadata":                                                   true,
+		"conflicting duplicate Claude assistant usage":                                         true,
+		"failed to load Claude usage source: Claude usage source exceeds 104857600-byte limit": true,
+		"failed to load Codex usage source: Codex usage source exceeds 104857600-byte limit":   true,
+		"invalid Claude usage JSON event":                                                      false,
+		"":                                                                                     false,
 	}
 	for lastError, want := range cases {
 		if got := hookSpoolDeadLetterRequeueable(lastError); got != want {

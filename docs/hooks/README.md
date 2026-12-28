@@ -67,6 +67,8 @@ Traceary no longer installs portable hook-script copies under `~/.config/tracear
 
 The resolved session ID is persisted in a per-process state file so later audit, prompt, and compact hooks can reuse it when the client does not send `session_id` on every event.
 
+A `SessionStart` with `source: "compact"` continues a session instead of registering it. A root compact keeps the recorded agent, workspace, and parent even when the working directory has changed. When the payload carries `agent_id`, a subagent was compacted: only its child session is kept alive, and the root session and its running subagents are left untouched. If that child cannot be identified because several subagents are running, the compact resume output stays empty rather than showing another agent's summary. Any other `source` still fails when it conflicts with the recorded identity.
+
 **Wake injection (#1684).** On `SessionStart` (Claude / Codex / Gemini / Grok), Traceary may write **finished session summaries** for the same workspace to stdout so the host injects them into model context. Packaged wrappers already pass that stdout through (`preserve_stdout=1`). The channel carries only plain-text recalled summaries (never raw event bodies, never a bare session id). When there is nothing to inject, the hook writes **nothing at all**. Injection is at most once per session (resume / compact re-fires are no-ops). Kimi injects on the first `UserPromptSubmit` instead because its `SessionStart` is fire-and-forget. Antigravity wake injection is tracked separately as #1714. Budget: `wake_injection.budget_bytes` in [configuration](../environment/README.md).
 
 ### Audit hooks

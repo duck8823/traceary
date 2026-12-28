@@ -811,7 +811,7 @@ func formatHookDuplicateSummary(duplicates []application.HookDuplicate) string {
 // codexManagedEvents is the canonical list of hook events Traceary installs
 // into Codex CLI. Doctor uses this to flag a partial install that predates
 // the v0.7 UserPromptSubmit rollout.
-var codexManagedEvents = []string{"SessionStart", "SubagentStart", "SubagentStop", "PreCompact", "PostCompact", "UserPromptSubmit", "Stop", "PostToolUse"}
+var codexManagedEvents = []string{"SessionStart", "SessionEnd", "Interrupt", "SubagentStart", "SubagentStop", "PreCompact", "PostCompact", "UserPromptSubmit", "Stop", "PostToolUse"}
 
 // codexManagedEventKeys maps each expected Codex event to the stable managed
 // key the Traceary hook runtime installs for it. The key is reused as the
@@ -821,6 +821,8 @@ var codexManagedEvents = []string{"SessionStart", "SubagentStart", "SubagentStop
 // "codex".
 var codexManagedEventKeys = map[string][]string{
 	"SessionStart":     {"traceary-session.sh:codex:start"},
+	"SessionEnd":       {"traceary-passive.sh:codex:session_end"},
+	"Interrupt":        {"traceary-passive.sh:codex:interrupt"},
 	"SubagentStart":    {"traceary-subagent-start.sh:codex"},
 	"SubagentStop":     {"traceary-subagent-stop.sh:codex"},
 	"PreCompact":       {"traceary-compact.sh:codex:pre-compact"},

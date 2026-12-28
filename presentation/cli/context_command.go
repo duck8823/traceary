@@ -56,7 +56,7 @@ func (c *RootCLI) newContextCommand() *cobra.Command {
 			}
 			if len(deprecatedFlags) > 0 {
 				subject := strings.Join(deprecatedFlags, " / ")
-				writeDeprecationNotice(cmd, subject, subject, noReplacement, "v0.54")
+				writeDeprecationNotice(cmd, subject, subject, noReplacement, "v0.55")
 			}
 			if compactOnly {
 				return c.runCompactSummaryCommand(cmd.Context(), cmd.OutOrStdout(), compactSummaryCommandInput{
@@ -117,9 +117,9 @@ func (c *RootCLI) newContextCommand() *cobra.Command {
 		&staleAfter,
 		"stale-after",
 		defaultActiveSessionStaleAfter,
-		Localize("deprecated no-op with --handoff/--compact-only; no replacement; removal target v0.54; duration syntax is still validated", "--handoff/--compact-only 時の非推奨 no-op。置き換え先なし。削除予定 v0.54。duration 構文は引き続き検証する"),
+		Localize("deprecated no-op with --handoff/--compact-only; no replacement; removal target v0.55; duration syntax is still validated", "--handoff/--compact-only 時の非推奨 no-op。置き換え先なし。削除予定 v0.55。duration 構文は引き続き検証する"),
 	)
-	contextCmd.Flags().BoolVar(&allowStale, "allow-stale", false, Localize("deprecated no-op with --handoff/--compact-only; no replacement; removal target v0.54; explicit use warns on stderr", "--handoff/--compact-only 時の非推奨 no-op。置き換え先なし。削除予定 v0.54。明示指定時は stderr に警告する"))
+	contextCmd.Flags().BoolVar(&allowStale, "allow-stale", false, Localize("deprecated no-op with --handoff/--compact-only; no replacement; removal target v0.55; explicit use warns on stderr", "--handoff/--compact-only 時の非推奨 no-op。置き換え先なし。削除予定 v0.55。明示指定時は stderr に警告する"))
 	contextCmd.MarkFlagsMutuallyExclusive("handoff", "compact-only")
 	contextCmd.MarkFlagsMutuallyExclusive("json", "handoff")
 	contextCmd.MarkFlagsMutuallyExclusive("json", "compact-only")

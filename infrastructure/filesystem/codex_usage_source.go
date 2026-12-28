@@ -1,48 +1,37 @@
 package filesystem
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"golang.org/x/xerrors"
 
 	"github.com/duck8823/traceary/application"
-	"github.com/duck8823/traceary/domain/types"
 )
 
 const (
-	defaultCodexUsageMaxFileBytes int64 = 256 * 1024 * 1024
-	defaultCodexUsageMaxLineBytes       = 8 * 1024 * 1024
+	defaultCodexUsageMaxLineBytes = 8 * 1024 * 1024
 )
 
 type codexUsageSource struct {
-	userHomeDir  func() (string, error)
-	maxFileBytes int64
-	maxLineBytes int
+	userHomeDir func() (string, error)
+	limits      usageIncrementLimits
 }
 
 // NewCodexUsageSource creates the bounded local Codex rollout reader.
 func NewCodexUsageSource() application.CodexUsageSource {
-	return &codexUsageSource{
-		userHomeDir:  osUserHomeDir,
-		maxFileBytes: defaultCodexUsageMaxFileBytes,
-		maxLineBytes: defaultCodexUsageMaxLineBytes,
-	}
+	return newCodexUsageSourceWithHomeDir(osUserHomeDir)
 }
 
 func newCodexUsageSourceWithHomeDir(userHomeDir func() (string, error)) *codexUsageSource {
 	return &codexUsageSource{
-		userHomeDir:  userHomeDir,
-		maxFileBytes: defaultCodexUsageMaxFileBytes,
-		maxLineBytes: defaultCodexUsageMaxLineBytes,
+		userHomeDir: userHomeDir,
+		limits: usageIncrementLimits{
+			bytes: defaultUsageIncrementBytes, lineBytes: defaultCodexUsageMaxLineBytes, samples: defaultUsageIncrementSamples,
+		},
 	}
 }
 
@@ -61,21 +50,9 @@ func (s *codexUsageSource) Load(
 	if err != nil {
 		return application.CodexUsageLoadResult{}, err
 	}
-	paths, err := filepath.Glob(filepath.Join(root, "*", "*", "*", "*"+escapeFilepathGlobLiteral(sessionID)+".jsonl"))
+	matched, err := findCodexRollouts(root, sessionID)
 	if err != nil {
-		return application.CodexUsageLoadResult{}, xerrors.Errorf("failed to match Codex usage source")
-	}
-	sort.Strings(paths)
-	// A bare suffix match can select another session's rollout whose file name
-	// merely ends with the requested session ID. Require a name boundary so
-	// exclusivity is derived only from the intended rollout evidence.
-	nameSuffix := sessionID + ".jsonl"
-	matched := make([]string, 0, len(paths))
-	for _, path := range paths {
-		base := filepath.Base(path)
-		if base == nameSuffix || strings.HasSuffix(base, "-"+nameSuffix) {
-			matched = append(matched, path)
-		}
+		return application.CodexUsageLoadResult{}, err
 	}
 	// Multiple matching rollouts are ambiguous evidence: per-file turn ordinals
 	// would collide under one suppression identity. Fail closed instead of
@@ -83,36 +60,50 @@ func (s *codexUsageSource) Load(
 	if len(matched) > 1 {
 		return application.CodexUsageLoadResult{}, xerrors.Errorf("ambiguous Codex usage source: %d rollouts match the session", len(matched))
 	}
-	result := application.CodexUsageLoadResult{}
-	for _, path := range matched {
-		loaded, err := s.loadFile(ctx, root, path, sessionID)
-		if err != nil {
-			return application.CodexUsageLoadResult{}, err
-		}
-		result.Samples = append(result.Samples, loaded.Samples...)
-		result.BoundaryObserved = loaded.BoundaryObserved
+	if len(matched) == 0 {
+		return application.CodexUsageLoadResult{SourceMissing: true}, nil
 	}
-	return result, nil
+	return s.loadFile(ctx, root, matched[0], sessionID, criteria.Cursor)
 }
 
-// escapeFilepathGlobLiteral encodes filepath glob operators as character
-// classes. Unlike backslash escaping, character classes work on Windows too.
-func escapeFilepathGlobLiteral(value string) string {
-	var escaped strings.Builder
-	escaped.Grow(len(value))
-	for _, character := range value {
-		switch character {
-		case '*', '?':
-			escaped.WriteRune('[')
-			escaped.WriteRune(character)
-			escaped.WriteRune(']')
-		case '[':
-			escaped.WriteString("[[]")
-		default:
-			escaped.WriteRune(character)
+// findCodexRollouts lists the year/month/day rollouts of one session. A bare
+// suffix match can select another session's rollout whose file name merely ends
+// with the requested session ID, so a name boundary is required. A directory
+// that cannot be read is reported only when nothing matched: the rollout may be
+// inside it, and "missing" would silently acknowledge the delivery.
+func findCodexRollouts(root, sessionID string) ([]string, error) {
+	nameSuffix := sessionID + ".jsonl"
+	var matched []string
+	var unreadable bool
+	directories := []string{root}
+	for depth := 0; depth <= 3; depth++ {
+		var next []string
+		for _, directory := range directories {
+			entries, err := os.ReadDir(directory)
+			if err != nil {
+				unreadable = unreadable || !os.IsNotExist(err)
+				continue
+			}
+			for _, entry := range entries {
+				path := filepath.Join(directory, entry.Name())
+				if depth == 3 {
+					if entry.Name() == nameSuffix || strings.HasSuffix(entry.Name(), "-"+nameSuffix) {
+						matched = append(matched, path)
+					}
+					continue
+				}
+				// Follow symlinks here so that loading rejects them explicitly.
+				if info, err := os.Stat(path); err == nil && info.IsDir() {
+					next = append(next, path)
+				}
+			}
 		}
+		directories = next
 	}
-	return escaped.String()
+	if len(matched) == 0 && unreadable {
+		return nil, xerrors.Errorf("failed to list Codex usage sources")
+	}
+	return matched, nil
 }
 
 func (s *codexUsageSource) resolveSessionsRoot() (string, error) {
@@ -140,6 +131,7 @@ func (s *codexUsageSource) loadFile(
 	root string,
 	path string,
 	sessionID string,
+	cursor application.UsageSourceCursor,
 ) (application.CodexUsageLoadResult, error) {
 	relative, err := filepath.Rel(root, path)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
@@ -148,9 +140,6 @@ func (s *codexUsageSource) loadFile(
 	info, err := validateCodexUsagePath(root, relative)
 	if err != nil {
 		return application.CodexUsageLoadResult{}, err
-	}
-	if info.Size() > s.maxFileBytes {
-		return application.CodexUsageLoadResult{}, xerrors.Errorf("Codex usage source exceeds %d-byte limit", s.maxFileBytes)
 	}
 	file, err := os.Open(path) // #nosec G304 -- every path component was checked below the resolved sessions root
 	if err != nil {
@@ -161,21 +150,29 @@ func (s *codexUsageSource) loadFile(
 	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
 		return application.CodexUsageLoadResult{}, xerrors.Errorf("Codex usage source changed during open")
 	}
-	if opened.Size() > s.maxFileBytes {
-		return application.CodexUsageLoadResult{}, xerrors.Errorf("Codex usage source exceeds %d-byte limit", s.maxFileBytes)
-	}
-	limited := &io.LimitedReader{R: file, N: s.maxFileBytes + 1}
-	fileName := filepath.Base(path)
-	result, err := parseCodexRolloutUsageJSONL(
-		ctx, limited, sessionID, codexUsageFileTime(fileName, opened.ModTime()), s.maxLineBytes,
-	)
+	offset, err := resumeUsageOffset(file, opened.Size(), cursor)
 	if err != nil {
 		return application.CodexUsageLoadResult{}, err
 	}
-	if limited.N == 0 {
-		return application.CodexUsageLoadResult{}, xerrors.Errorf("Codex usage source exceeds %d-byte limit", s.maxFileBytes)
+	fallbackTime := codexUsageFileTime(filepath.Base(path), opened.ModTime())
+	parser := newCodexRolloutParser(sessionID, fallbackTime)
+	if offset > 0 && !parser.restore(cursor.ParserState) {
+		offset = 0
 	}
-	return result, nil
+	increment, err := readUsageIncrement(ctx, file, opened.Size(), offset, s.limits, parser)
+	if err != nil {
+		return application.CodexUsageLoadResult{}, xerrors.Errorf("failed to read Codex usage source: %w", err)
+	}
+	progress, err := usageProgress(file, increment, parser.state)
+	if err != nil {
+		return application.CodexUsageLoadResult{}, err
+	}
+	return application.CodexUsageLoadResult{
+		Samples:          parser.samples,
+		BoundaryObserved: parser.state.BoundaryObserved,
+		Progress:         progress,
+		AwaitingRecord:   increment.unterminated,
+	}, nil
 }
 
 func validateCodexUsagePath(root, relative string) (os.FileInfo, error) {
@@ -204,268 +201,6 @@ func validateCodexUsagePath(root, relative string) (os.FileInfo, error) {
 		}
 	}
 	return nil, xerrors.Errorf("invalid Codex usage source path")
-}
-
-type codexUsageEnvelope struct {
-	Timestamp string          `json:"timestamp"`
-	Type      string          `json:"type"`
-	Payload   json.RawMessage `json:"payload"`
-}
-
-type codexSessionMetaPayload struct {
-	ID         string `json:"id"`
-	CLIVersion string `json:"cli_version"`
-}
-
-type codexTurnContextPayload struct {
-	TurnID string `json:"turn_id"`
-	Model  string `json:"model"`
-}
-
-type codexEventDiscriminator struct {
-	Type string `json:"type"`
-}
-
-type codexTerminalPayload struct {
-	TurnID string `json:"turn_id"`
-}
-
-type codexTokenCountPayload struct {
-	Type string `json:"type"`
-	Info struct {
-		TotalTokenUsage *codexRawUsageCounters `json:"total_token_usage"`
-	} `json:"info"`
-}
-
-type codexRawUsageCounters struct {
-	InputTokens           *int64 `json:"input_tokens"`
-	CachedInputTokens     *int64 `json:"cached_input_tokens"`
-	CacheWriteInputTokens *int64 `json:"cache_write_input_tokens"`
-	OutputTokens          *int64 `json:"output_tokens"`
-	ReasoningOutputTokens *int64 `json:"reasoning_output_tokens"`
-	TotalTokens           *int64 `json:"total_tokens"`
-}
-
-type codexRolloutSegment struct {
-	turnID            string
-	ordinal           int
-	model             string
-	baseline          codexRawUsageCounters
-	baselineValid     bool
-	counterRegression bool
-	terminal          *codexRawUsageCounters
-	terminalAt        time.Time
-}
-
-func parseCodexRolloutUsageJSONL(
-	ctx context.Context,
-	reader io.Reader,
-	sessionID string,
-	fallbackTime time.Time,
-	maxLineBytes int,
-) (application.CodexUsageLoadResult, error) {
-	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 64*1024), maxLineBytes)
-	version := "schema-v1"
-	var previousTerminal *codexRawUsageCounters
-	var lastSnapshot *codexRawUsageCounters
-	continuityValid := true
-	ordinal := 0
-	var active *codexRolloutSegment
-	result := application.CodexUsageLoadResult{}
-	lineNumber := 0
-	for scanner.Scan() {
-		lineNumber++
-		select {
-		case <-ctx.Done():
-			return application.CodexUsageLoadResult{}, xerrors.Errorf("Codex usage read cancelled: %w", ctx.Err())
-		default:
-		}
-		var envelope codexUsageEnvelope
-		if err := json.Unmarshal(scanner.Bytes(), &envelope); err != nil {
-			continue
-		}
-		switch envelope.Type {
-		case "session_meta":
-			var payload codexSessionMetaPayload
-			if err := json.Unmarshal(envelope.Payload, &payload); err != nil {
-				return application.CodexUsageLoadResult{}, xerrors.Errorf("invalid Codex session metadata at line %d", lineNumber)
-			}
-			// A declared session identity that conflicts with the requested
-			// session means this rollout is not the intended evidence. Fail
-			// closed without echoing the foreign identity.
-			if id := strings.TrimSpace(payload.ID); id != "" && id != sessionID {
-				return application.CodexUsageLoadResult{}, xerrors.Errorf("Codex session metadata at line %d does not match the requested session", lineNumber)
-			}
-			if strings.TrimSpace(payload.CLIVersion) != "" {
-				version = strings.TrimSpace(payload.CLIVersion)
-			}
-		case "turn_context":
-			var payload codexTurnContextPayload
-			if err := json.Unmarshal(envelope.Payload, &payload); err != nil || strings.TrimSpace(payload.TurnID) == "" {
-				return application.CodexUsageLoadResult{}, xerrors.Errorf("invalid Codex turn context at line %d", lineNumber)
-			}
-			turnID := strings.TrimSpace(payload.TurnID)
-			if active != nil && active.turnID == turnID {
-				// Codex repeats the same turn context when a turn resumes after
-				// compaction. It is the same cumulative segment, not a retry call.
-				if model := strings.TrimSpace(payload.Model); model != "" {
-					active.model = model
-				}
-				continue
-			}
-			ambiguousPrevious := active != nil
-			if ambiguousPrevious {
-				result.Samples = append(result.Samples, unavailableCodexRolloutSample(sessionID, version, *active, types.UsageTerminalUnknown, fallbackTime))
-				previousTerminal = nil
-				continuityValid = false
-			}
-			ordinal++
-			baseline, valid := zeroCodexUsageCounters(), continuityValid && lastSnapshot == nil
-			if previousTerminal != nil {
-				baseline, valid = copyCodexUsageCounters(previousTerminal), continuityValid && validCodexUsageCounters(previousTerminal)
-			}
-			active = &codexRolloutSegment{
-				turnID: turnID, ordinal: ordinal, model: strings.TrimSpace(payload.Model),
-				baseline: baseline, baselineValid: valid,
-			}
-			result.BoundaryObserved = false
-		case "event_msg":
-			var discriminator codexEventDiscriminator
-			if err := json.Unmarshal(envelope.Payload, &discriminator); err != nil {
-				return application.CodexUsageLoadResult{}, xerrors.Errorf("invalid Codex event discriminator at line %d", lineNumber)
-			}
-			switch discriminator.Type {
-			case "token_count":
-				var payload codexTokenCountPayload
-				if err := json.Unmarshal(envelope.Payload, &payload); err != nil || !validCodexUsageCounters(payload.Info.TotalTokenUsage) {
-					return application.CodexUsageLoadResult{}, xerrors.Errorf("invalid Codex token_count usage at line %d", lineNumber)
-				}
-				snapshot := copyCodexUsageCounters(payload.Info.TotalTokenUsage)
-				regressed := lastSnapshot != nil && codexUsageCountersRegress(snapshot, *lastSnapshot)
-				lastSnapshot = &snapshot
-				if active == nil {
-					previousTerminal = &snapshot
-					continuityValid = !regressed
-					continue
-				}
-				observedAt, err := codexUsageTimestamp(envelope.Timestamp, fallbackTime)
-				if err != nil {
-					return application.CodexUsageLoadResult{}, xerrors.Errorf("invalid Codex token_count timestamp at line %d: %w", lineNumber, err)
-				}
-				active.terminal = &snapshot
-				active.terminalAt = observedAt
-				active.counterRegression = active.counterRegression || regressed
-			case "task_complete", "turn_aborted":
-				var payload codexTerminalPayload
-				if err := json.Unmarshal(envelope.Payload, &payload); err != nil || strings.TrimSpace(payload.TurnID) == "" {
-					return application.CodexUsageLoadResult{}, xerrors.Errorf("invalid Codex terminal boundary at line %d", lineNumber)
-				}
-				terminalCode := types.UsageTerminalSuccess
-				if discriminator.Type == "turn_aborted" {
-					terminalCode = types.UsageTerminalAbortedStream
-				}
-				if active == nil {
-					ordinal++
-					unmatched := codexRolloutSegment{turnID: strings.TrimSpace(payload.TurnID), ordinal: ordinal}
-					result.Samples = append(result.Samples, unavailableCodexRolloutSample(sessionID, version, unmatched, terminalCode, observedAtOrFallback(envelope.Timestamp, fallbackTime)))
-					previousTerminal = nil
-					continuityValid = false
-					result.BoundaryObserved = true
-					continue
-				}
-				if active.turnID != strings.TrimSpace(payload.TurnID) {
-					result.Samples = append(result.Samples, unavailableCodexRolloutSample(sessionID, version, *active, types.UsageTerminalUnknown, observedAtOrFallback(envelope.Timestamp, fallbackTime)))
-					active = nil
-					previousTerminal = nil
-					continuityValid = false
-					result.BoundaryObserved = false
-					continue
-				}
-				observedAt, err := codexUsageTimestamp(envelope.Timestamp, active.terminalAt)
-				if err != nil {
-					return application.CodexUsageLoadResult{}, xerrors.Errorf("invalid Codex terminal timestamp at line %d: %w", lineNumber, err)
-				}
-				sample := finalizeCodexRolloutSample(sessionID, version, *active, terminalCode, observedAt)
-				result.Samples = append(result.Samples, sample)
-				if active.terminal != nil {
-					snapshot := copyCodexUsageCounters(active.terminal)
-					previousTerminal = &snapshot
-					continuityValid = true
-				} else {
-					previousTerminal = nil
-					continuityValid = false
-				}
-				active = nil
-				result.BoundaryObserved = true
-			}
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return application.CodexUsageLoadResult{}, xerrors.Errorf("failed to scan Codex usage source")
-	}
-	if active != nil {
-		result.BoundaryObserved = false
-	}
-	return result, nil
-}
-
-func observedAtOrFallback(value string, fallback time.Time) time.Time {
-	observedAt, err := codexUsageTimestamp(value, fallback)
-	if err != nil {
-		return fallback.UTC()
-	}
-	return observedAt
-}
-
-func finalizeCodexRolloutSample(
-	sessionID, version string,
-	segment codexRolloutSegment,
-	terminalCode types.UsageTerminalCode,
-	observedAt time.Time,
-) application.CodexUsageSample {
-	if !segment.baselineValid || segment.counterRegression || segment.terminal == nil {
-		return unavailableCodexRolloutSample(sessionID, version, segment, terminalCode, observedAt)
-	}
-	delta, ok := subtractCodexUsageCounters(*segment.terminal, segment.baseline)
-	if !ok {
-		return unavailableCodexRolloutSample(sessionID, version, segment, terminalCode, observedAt)
-	}
-	return application.CodexUsageSample{
-		RecordID:      "rollout:" + sessionID + ":" + segment.turnID,
-		SuppressionID: "headless_stream:" + sessionID + ":" + strconv.Itoa(segment.ordinal),
-		SourceName:    "rollout_jsonl",
-		SourceVersion: version,
-		Model:         segment.model,
-		ObservedAt:    observedAt.UTC(),
-		TerminalCode:  terminalCode,
-		Available:     true,
-		Counters:      applicationCodexUsageCounters(delta),
-	}
-}
-
-func unavailableCodexRolloutSample(
-	sessionID, version string,
-	segment codexRolloutSegment,
-	terminalCode types.UsageTerminalCode,
-	observedAt time.Time,
-) application.CodexUsageSample {
-	if observedAt.IsZero() {
-		observedAt = segment.terminalAt
-	}
-	if observedAt.IsZero() {
-		observedAt = time.Unix(0, 0).UTC()
-	}
-	return application.CodexUsageSample{
-		RecordID:      "rollout:" + sessionID + ":" + segment.turnID,
-		SuppressionID: "headless_stream:" + sessionID + ":" + strconv.Itoa(segment.ordinal),
-		SourceName:    "rollout_jsonl",
-		SourceVersion: version,
-		Model:         segment.model,
-		ObservedAt:    observedAt.UTC(),
-		TerminalCode:  terminalCode,
-		Available:     false,
-	}
 }
 
 // validCodexUsageCounters accepts a provider cumulative snapshot when it has

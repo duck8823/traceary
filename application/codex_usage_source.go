@@ -12,6 +12,8 @@ import (
 // CodexUsageLoadCriteria selects one host-owned Codex session transcript.
 type CodexUsageLoadCriteria struct {
 	SessionID types.SessionID
+	// Cursor continues an earlier read. The zero value reads from the start.
+	Cursor UsageSourceCursor
 }
 
 // CodexUsageCounters preserves field presence from the verified Codex source.
@@ -43,6 +45,13 @@ type CodexUsageSample struct {
 type CodexUsageLoadResult struct {
 	Samples          []CodexUsageSample
 	BoundaryObserved bool
+	// SourceMissing reports that no host transcript exists for the session, as
+	// opposed to a transcript that does not contain usage yet.
+	SourceMissing bool
+	// Progress is the position to resume from after Samples are recorded.
+	Progress UsageSourceProgress
+	// AwaitingRecord reports a trailing record the host has not finished writing.
+	AwaitingRecord bool
 }
 
 // CodexUsageRepository atomically records normal observations and chooses one
