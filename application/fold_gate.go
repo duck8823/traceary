@@ -26,7 +26,7 @@ func WakeSummaryInjects(summary string, budgetBytes int64) bool {
 }
 
 func wakeSummaryRoom(budgetBytes int64) int64 {
-	return budgetBytes - int64(len(WakeInjectionHeader)+1) - 1
+	return max(budgetBytes, 0) - int64(len(WakeInjectionHeader)+1) - 1
 }
 
 // DefaultFoldThresholdBytes matches presentation.DefaultConsolidationThresholdBytes.

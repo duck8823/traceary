@@ -77,6 +77,30 @@ func TestWakeSummaryExcerpt(t *testing.T) {
 			maxBytes:  100,
 			want:      strings.Repeat("b", 100-len("…")) + "…",
 		},
+		{
+			name: "an unknown heading of the same level ends the section",
+			summary: "## Motivation\nWhy.\n## Background\n" + filler +
+				"\n### **Pending Tasks:**\nNone.",
+			sessionID: "sess-1",
+			maxBytes:  400,
+			want:      "Motivation: Why.\nPending Tasks: None." + excerptFooter,
+		},
+		{
+			name:      "bold numbered titles",
+			summary:   "**1. Primary Request and Intent:**\nShip it.\n**2. Key Technical Concepts:**\n" + filler,
+			sessionID: "sess-1",
+			maxBytes:  400,
+			want:      "Primary Request and Intent: Ship it." + excerptFooter,
+		},
+		{
+			name:      "Japanese titles",
+			summary:   "目的: 取り込みを出す。\n変更点: 解析を追加。\n検証: " + filler + "\n残り: 移行メモ。",
+			sessionID: "sess-1",
+			maxBytes:  400,
+			want:      "目的: 取り込みを出す。\n変更点: 解析を追加。\n残り: 移行メモ。" + excerptFooter,
+		},
+		{name: "text that fits without its wrapper is whole", summary: "<summary>fits</summary>", sessionID: "sess-1", maxBytes: 10, want: "fits"},
+		{name: "wrapper without text", summary: "<summary>   </summary>", sessionID: "sess-1", maxBytes: 10, want: ""},
 		{name: "blank summary", summary: " \n", sessionID: "sess-1", maxBytes: 300, want: ""},
 		{name: "no room", summary: strings.Repeat("b", 900), sessionID: "sess-1", maxBytes: 3, want: ""},
 	}

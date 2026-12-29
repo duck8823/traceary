@@ -23,7 +23,7 @@ ORDER BY
       WHERE e.session_id = s.session_id
       ORDER BY e.created_at_norm DESC, e.id DESC
       LIMIT 1),
-    ts_norm(COALESCE(s.ended_at, s.started_at))
+    ts_norm(COALESCE(NULLIF(s.ended_at, ''), s.started_at))
   ) DESC,
   s.session_id DESC
 LIMIT ?

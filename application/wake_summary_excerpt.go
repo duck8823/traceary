@@ -40,15 +40,23 @@ var wakeSectionRoles = map[string]wakeSectionRole{
 	"motivation":  wakeSectionPurpose,
 	"目的":          wakeSectionPurpose,
 	"今回の目的":       wakeSectionPurpose,
+	"変更":          wakeSectionChange,
+	"変更点":         wakeSectionChange,
+	"変更内容":        wakeSectionChange,
+	"残り":          wakeSectionRemaining,
+	"残作業":         wakeSectionRemaining,
+	"残タスク":        wakeSectionRemaining,
+	"検証":          wakeSectionOther,
 	"the change":  wakeSectionChange,
 	"how it went": wakeSectionRemaining,
 }
 
 var (
-	// wakeSectionTitle matches "## 1. Title:", "1. Title:", "**Title**:" and
-	// "Title: text". Group 1 is the title, group 2 the text after the colon.
-	wakeSectionTitle = regexp.MustCompile(`^(?:#{1,4}\s+)?(?:\d{1,2}\.\s+)?(?:\*\*)?([^:：*]+?)(?:\*\*)?\s*(?:[:：](?:\*\*)?\s*(.*))?$`)
-	wakeWrapperTag   = regexp.MustCompile(`(?m)^\s*</?summary>\s*`)
+	// wakeSectionTitle matches "## 1. Title:", "**1. Title:**", "**Title**:"
+	// and "Title: text". Group 1 is the heading mark, group 2 the title, group
+	// 3 the text after the colon.
+	wakeSectionTitle = regexp.MustCompile(`^ {0,3}(?:(#{1,6})\s+)?(?:\*\*)?(?:\d{1,2}\.\s+)?(?:\*\*)?([^:：*]+?)(?:\*\*)?\s*(?:[:：](?:\*\*)?\s*(.*))?$`)
+	wakeHeadingMark  = regexp.MustCompile(`^ {0,3}(#{1,6})\s`)
 	// wakeShellSafeID limits the printed command to IDs that need no quoting.
 	wakeShellSafeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]*$`)
 )
@@ -56,6 +64,7 @@ var (
 type wakeSection struct {
 	title string
 	role  wakeSectionRole
+	level int // Markdown heading level, 0 when the title is not a heading
 	body  string
 }
 
@@ -65,9 +74,14 @@ type wakeSection struct {
 // the command that shows the full text. It never cuts a character in half and
 // returns "" when nothing useful fits.
 func WakeSummaryExcerpt(summary, sessionID string, maxBytes int64) string {
-	summary = strings.TrimSpace(wakeWrapperTag.ReplaceAllString(strings.ToValidUTF8(summary, ""), ""))
-	if summary == "" || maxBytes <= 0 {
+	summary = strings.TrimSpace(strings.ToValidUTF8(summary, ""))
+	summary = strings.TrimSuffix(strings.TrimPrefix(summary, "<summary>"), "</summary>")
+	summary = strings.Trim(summary, "\r\n")
+	if strings.TrimSpace(summary) == "" || maxBytes <= 0 {
 		return ""
+	}
+	if int64(len(summary)) <= maxBytes {
+		return summary
 	}
 	footer := wakeExcerptFooter(sessionID)
 	room := int(min(maxBytes, int64(len(summary)+len(footer))))
@@ -107,13 +121,18 @@ func wakeEssentialSections(summary string) []wakeSection {
 	}
 	for line := range strings.Lines(summary) {
 		line = strings.TrimRight(line, "\r\n")
-		title, rest, role, ok := parseWakeSectionTitle(line)
+		section, ok := parseWakeSectionTitle(line)
 		if !ok {
-			lines = append(lines, line)
-			continue
+			// An unknown heading ends the section unless it is a subheading.
+			level := wakeHeadingLevel(line)
+			if level == 0 || len(sections) == 0 || sections[len(sections)-1].level < level {
+				lines = append(lines, line)
+				continue
+			}
+			section = wakeSection{level: level}
 		}
 		flush()
-		sections = append(sections, wakeSection{title: title, role: role, body: rest})
+		sections = append(sections, section)
 	}
 	flush()
 
@@ -129,14 +148,22 @@ func wakeEssentialSections(summary string) []wakeSection {
 	return essentials
 }
 
-func parseWakeSectionTitle(line string) (title, rest string, role wakeSectionRole, ok bool) {
+func parseWakeSectionTitle(line string) (wakeSection, bool) {
 	match := wakeSectionTitle.FindStringSubmatch(line)
 	if match == nil {
-		return "", "", wakeSectionOther, false
+		return wakeSection{}, false
 	}
-	title = strings.TrimSpace(match[1])
-	role, ok = wakeSectionRoles[strings.ToLower(title)]
-	return title, strings.TrimSpace(match[2]), role, ok
+	title := strings.TrimSpace(match[2])
+	role, ok := wakeSectionRoles[strings.ToLower(title)]
+	return wakeSection{title: title, role: role, level: len(match[1]), body: strings.TrimSpace(match[3])}, ok
+}
+
+func wakeHeadingLevel(line string) int {
+	match := wakeHeadingMark.FindStringSubmatch(line)
+	if match == nil {
+		return 0
+	}
+	return len(match[1])
 }
 
 // joinWakeSections shares room between the sections. A section that needs less

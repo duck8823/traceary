@@ -20,8 +20,8 @@ const wakeInjectionRowLimit = 64
 
 // formatWakeInjectionText selects summaries newest-first under budgetBytes and
 // formats the stdout payload. The newest summary is always represented: when it
-// does not fit whole, its essentials are injected instead (#2582). Older
-// summaries are only added whole, until the next would exceed the budget.
+// does not fit whole, its essentials are injected alone (#2582). When it fits,
+// older summaries are added whole until the next would exceed the budget.
 // Returns "" when nothing fits — callers write nothing at all, not an empty line.
 //
 // budgetBytes counts the bytes that would actually be written, including the
