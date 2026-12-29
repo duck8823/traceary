@@ -44,7 +44,11 @@ func TestRequeueHookSpoolDeadLetters_ReplaysInTheOrderReceived(t *testing.T) {
 		i++
 	}
 
-	requeued, _, _, err := requeueHookSpoolDeadLettersLimited(context.Background(), now, false, 0)
+	letters, err := scanHookSpoolDeadLetters(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, requeued, err := requeueHookSpoolDeadLetters(letters, now, time.Now().Add(time.Hour))
 	if err != nil || requeued != len(received) {
 		t.Fatalf("requeued = %d, err = %v, want %d", requeued, err, len(received))
 	}
