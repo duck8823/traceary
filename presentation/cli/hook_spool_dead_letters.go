@@ -52,10 +52,10 @@ func hookSpoolDeadLetterRequeueable(lastError string) bool {
 	if msg == "" {
 		return false
 	}
+	if isHookSpoolStoreBusy(msg) {
+		return true
+	}
 	for _, marker := range []string{
-		"context deadline exceeded",
-		"database is locked",
-		"failed to ping sqlite db",
 		"unapplied data-dependent migrations",
 		"invalid kimi usage record metadata",
 		"conflicting duplicate claude assistant usage",
@@ -168,7 +168,8 @@ func hookSpoolRequeueTime(record hookSpoolRecord, now time.Time) time.Time {
 
 // requeueHookSpoolDeadLetters moves letters back to the pending queue and
 // returns how many moved. Each gets one attempt: a record that fails again goes
-// straight back to dead/ instead of holding up the backlog.
+// back to dead/, or waits when the store was busy, instead of holding up the
+// backlog.
 func requeueHookSpoolDeadLetters(letters []hookSpoolDeadLetter, now time.Time) (int, error) {
 	requeued := 0
 	for _, letter := range letters {
@@ -260,11 +261,11 @@ func (c *RootCLI) drainHookSpoolBacklog(
 	now time.Time,
 	pending int,
 	recoverable []hookSpoolDeadLetter,
-	deadline time.Time,
+	policy hookSpoolDrainPolicy,
 ) (requeued, unreached int, result hookSpoolDrainResult) {
-	result = c.drainHookSpoolRecordsUntil(ctx, pending, deadline)
+	result = c.drainHookSpoolRecordsUntil(ctx, pending, policy)
 	for len(recoverable) > 0 && result.Err == nil && result.Halted == nil &&
-		ctx.Err() == nil && hookSpoolDeadRequeueNow().Before(deadline) {
+		ctx.Err() == nil && !policy.expired() {
 		batch := recoverable[:min(len(recoverable), hookSpoolDeadRequeueLimit)]
 		moved, err := requeueHookSpoolDeadLetters(batch, now)
 		requeued += moved
@@ -273,7 +274,7 @@ func (c *RootCLI) drainHookSpoolBacklog(
 			break
 		}
 		recoverable = recoverable[len(batch):]
-		result.add(c.drainHookSpoolRecordsDetailed(ctx, len(batch), deadline))
+		result.add(c.drainHookSpoolRecordsDetailed(ctx, len(batch), policy))
 	}
 	return requeued, len(recoverable), result
 }
@@ -288,9 +289,9 @@ func (c *RootCLI) drainHookSpoolBacklog(
 // always reports remaining= and dead_recoverable= so a wall hit never hides
 // leftover records.
 func (c *RootCLI) fixHookSpoolRequeueThenDrain(ctx context.Context, now time.Time, dryRun bool) (doctorFixResult, error) {
-	deadline := time.Time{}
+	policy := hookSpoolDrainPolicy{doctorStartedAt: time.Now()}
 	if !dryRun {
-		deadline = hookSpoolDeadRequeueNow().Add(hookSpoolDeadRequeueDoctorWall)
+		policy.deadline = hookSpoolDeadRequeueNow().Add(hookSpoolDeadRequeueDoctorWall)
 	}
 	pending, err := countHookSpoolPendingPaths(now)
 	if err != nil {
@@ -321,7 +322,7 @@ func (c *RootCLI) fixHookSpoolRequeueThenDrain(ctx context.Context, now time.Tim
 			prunedTmp,
 		)}, nil
 	}
-	requeued, unreached, result := c.drainHookSpoolBacklog(ctx, now, pending, recoverable, deadline)
+	requeued, unreached, result := c.drainHookSpoolBacklog(ctx, now, pending, recoverable, policy)
 	stats, err := inspectHookSpoolFilesystemStats(now)
 	if err != nil {
 		return doctorFixResult{}, err

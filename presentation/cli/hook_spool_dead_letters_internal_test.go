@@ -191,7 +191,7 @@ func TestFixHookSpool_FailedRecoveryReturnsBehindUntriedDeadLetters(t *testing.T
 	dir := deadLetterDir(t)
 	now := time.Now().UTC()
 	writeDeadLetterFile(t, dir, "first.json", promptDeadLetter("first", migrationLastError), now)
-	events := &spoolEventUsecaseStub{logErr: xerrors.New("database is locked")}
+	events := &spoolEventUsecaseStub{logErr: xerrors.New("invalid Kimi usage record metadata")}
 	root := NewRootCLI(WithStoreManagement(&spoolStoreManagementStub{}), WithEvent(events))
 
 	result, err := root.fixHookSpoolRequeueThenDrain(context.Background(), now, false)

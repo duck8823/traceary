@@ -1024,7 +1024,7 @@ func TestDrainHookSpoolRecordsUntil_LoopsPastRoundLimit(t *testing.T) {
 			t.Fatalf("persist %d: %v", i, err)
 		}
 	}
-	result := root.drainHookSpoolRecordsUntil(context.Background(), total, hookSpoolDeadRequeueNow().Add(hookSpoolDeadRequeueDoctorWall))
+	result := root.drainHookSpoolRecordsUntil(context.Background(), total, hookSpoolDrainPolicy{deadline: hookSpoolDeadRequeueNow().Add(hookSpoolDeadRequeueDoctorWall)})
 	if result.Err != nil {
 		t.Fatalf("until: %v", result.Err)
 	}

@@ -146,6 +146,8 @@ type hookSpoolRecord struct {
 	AttemptCount int `json:"attempt_count,omitempty"`
 	// RequeueCount is how often doctor --fix moved the record out of dead/.
 	RequeueCount int `json:"requeue_count,omitempty"`
+	// WaitCount is how many delayed attempts a busy store has cost the record.
+	WaitCount int `json:"wait_count,omitempty"`
 	// LastError is the most recent replay/requeue failure message. Doctor must
 	// never print payload bodies; this field is for operator inspection only.
 	LastError string `json:"last_error,omitempty"`
@@ -318,10 +320,11 @@ func (r *hookSpoolDrainResult) add(next hookSpoolDrainResult) {
 // drainHookSpoolRecords replays up to limit pending spool records in filename
 // queue order. A record is removed only after replay returns nil. A failed
 // record increments attempt_count and is either moved to the retry tail or,
-// after hookSpoolRetryLimit attempts, retained under spool/dead/. Returns
-// counts of successful replays and retained failures.
+// after hookSpoolRetryLimit attempts, made to wait when the store was busy or
+// retained under spool/dead/ otherwise. Returns counts of successful replays and
+// retained failures.
 func (c *RootCLI) drainHookSpoolRecords(ctx context.Context, limit int) (replayed, failed int) {
-	result := c.drainHookSpoolRecordsDetailed(ctx, limit, time.Time{})
+	result := c.drainHookSpoolRecordsDetailed(ctx, limit, hookSpoolDrainPolicy{})
 	// Preserve the legacy aggregate used by opportunistic debug logging while
 	// the structured result keeps replay failures and unreadable records
 	// disjoint.
@@ -333,7 +336,7 @@ func (c *RootCLI) drainHookSpoolRecords(ctx context.Context, limit int) (replaye
 // doctor --fix deadline is reached. The deadline is taken by the caller
 // (fixHookSpoolRequeueThenDrain) so requeue and drain share one wall; a zero
 // deadline disables the wall check.
-func (c *RootCLI) drainHookSpoolRecordsUntil(ctx context.Context, pending int, deadline time.Time) hookSpoolDrainResult {
+func (c *RootCLI) drainHookSpoolRecordsUntil(ctx context.Context, pending int, policy hookSpoolDrainPolicy) hookSpoolDrainResult {
 	aggregated := hookSpoolDrainResult{}
 	remaining := pending
 	for remaining > 0 {
@@ -341,7 +344,7 @@ func (c *RootCLI) drainHookSpoolRecordsUntil(ctx context.Context, pending int, d
 			aggregated.Err = xerrors.Errorf("hook spool drain cancelled: %w", err)
 			return aggregated
 		}
-		if !deadline.IsZero() && !hookSpoolDeadRequeueNow().Before(deadline) {
+		if policy.expired() {
 			aggregated.Remaining = remaining
 			return aggregated
 		}
@@ -349,7 +352,7 @@ func (c *RootCLI) drainHookSpoolRecordsUntil(ctx context.Context, pending int, d
 		if round > hookSpoolDoctorDrainRoundLimit {
 			round = hookSpoolDoctorDrainRoundLimit
 		}
-		result := c.drainHookSpoolRecordsDetailed(ctx, round, deadline)
+		result := c.drainHookSpoolRecordsDetailed(ctx, round, policy)
 		if result.Err != nil {
 			aggregated.add(result)
 			return aggregated
@@ -367,7 +370,7 @@ func (c *RootCLI) drainHookSpoolRecordsUntil(ctx context.Context, pending int, d
 	return aggregated
 }
 
-func (c *RootCLI) drainHookSpoolRecordsDetailed(ctx context.Context, limit int, deadline time.Time) hookSpoolDrainResult {
+func (c *RootCLI) drainHookSpoolRecordsDetailed(ctx context.Context, limit int, policy hookSpoolDrainPolicy) hookSpoolDrainResult {
 	now := time.Now().UTC()
 	if err := recoverStaleCurrentHookSpoolRecords(now); err != nil {
 		return hookSpoolDrainResult{Err: err}
@@ -396,8 +399,11 @@ func (c *RootCLI) drainHookSpoolRecordsDetailed(ctx context.Context, limit int, 
 		// shared deadline is reached. An in-flight replay is never cancelled
 		// mid-SQLite write (one-record slack); unclaimed records stay pending
 		// and are counted in Remaining below.
-		if !deadline.IsZero() && !hookSpoolDeadRequeueNow().Before(deadline) {
+		if policy.expired() {
 			break
+		}
+		if !policy.selects(path, now) {
+			continue
 		}
 		// Exclusive claim via same-directory rename (CAS). Concurrent drainers
 		// that lose the race see IsNotExist and skip — no shared mutex.
@@ -445,6 +451,9 @@ func (c *RootCLI) drainHookSpoolRecordsDetailed(ctx context.Context, limit int, 
 			//     last_error; Load now keeps first-seen and continues
 			if requeueErr := requeueHookSpoolRecord(claimedPath, err.Error()); requeueErr != nil {
 				slog.Debug("failed hook spool requeue failed", "path", claimedPath, "error", requeueErr)
+			}
+			if policy.stopsAfter(err) {
+				break
 			}
 			continue
 		}
@@ -966,12 +975,13 @@ func writeHookSpoolRecordAtomic(path string, record hookSpoolRecord) error {
 }
 
 // requeueHookSpoolRecord increments attempt_count after a failed replay or
-// unreadable load, then either renames the record to the retry tail or moves
-// it to spool/dead/ when shouldDeadLetter reports true. lastError is stored
+// unreadable load, then renames the record to the retry tail. When
+// shouldDeadLetter reports true, a record that failed on a busy store waits for
+// a delayed attempt and any other moves to spool/dead/. lastError is stored
 // for operator inspection and must never be treated as a payload body by doctor.
 //
 // Transition safety: update the JSON in place (tmp + rename over the original),
-// then rename that single file to zz-retry-* or spool/dead/*. Never write a
+// then rename that single file to zz-retry-*, zz-wait-* or spool/dead/*. Never write a
 // second replayable path and delete the original — a crash between those steps
 // would leave two copies of the same event.
 //
@@ -1002,13 +1012,26 @@ func requeueHookSpoolRecord(path string, lastError string) error {
 		record.LastError = trimmed
 	}
 	record.Path = ""
+	exhausted := shouldDeadLetter(record.AttemptCount)
+	wait, waits := time.Duration(0), false
+	if exhausted {
+		if wait, waits = hookSpoolNextWait(record); waits {
+			// Leave one attempt, so that a release that does not know waiting
+			// records replays this one instead of discarding it.
+			record.AttemptCount = hookSpoolRetryLimit - 1
+			record.WaitCount++
+		}
+	}
 
 	// 1) Atomically update the single original path in place.
 	if err := writeHookSpoolRecordAtomic(path, record); err != nil {
 		return err
 	}
-	// 2) Rename that one file to the retry tail or dead-letter directory.
-	if shouldDeadLetter(record.AttemptCount) {
+	// 2) Rename that one file to its place in the queue or to dead/.
+	if waits {
+		return renameHookSpoolRecordToWait(path, time.Now().Add(wait))
+	}
+	if exhausted {
 		return renameHookSpoolRecordToDead(path)
 	}
 	return renameHookSpoolRecordToRetryTail(path)
@@ -1384,8 +1407,8 @@ func (c *RootCLI) inspectHookSpoolDiagnosticsFromScan(
 		Status:  status,
 		Message: message,
 		Hint: Localize(
-			"records are drained automatically on later hook invocations (bounded batch). After 3 failed attempts a record is retained under spool/dead/. Run `traceary doctor --fix` to drain pending records, requeue recoverable dead letters, and prune orphan *.tmp leftovers and dead letters without a recordable event once they are older than 14 days. Other dead letters are kept, and nothing is deleted without --fix.",
-			"record は後続 hook 呼び出し時に bounded batch で自動 drain されます。3 回失敗すると spool/dead/ に保持されます。`traceary doctor --fix` で未処理を drain し、復旧できる dead-letter を再キューし、14 日より古い orphan *.tmp と、記録できる event を持たない dead-letter を prune します。それ以外の dead-letter は残し、--fix なしでは何も削除しません。",
+			"records are drained automatically on later hook invocations (bounded batch). After 3 failed attempts a record is retained under spool/dead/; if the store was busy, it is first retried for about a week with growing delays. Run `traceary doctor --fix` to drain pending and waiting records now, requeue recoverable dead letters, and prune orphan *.tmp leftovers and dead letters without a recordable event once they are older than 14 days. Other dead letters are kept, and nothing is deleted without --fix.",
+			"record は後続 hook 呼び出し時に bounded batch で自動 drain されます。3 回失敗すると spool/dead/ に保持されます。store の混雑が原因の場合は、その前に間隔を延ばしながら約 1 週間再試行します。`traceary doctor --fix` で未処理と待機中の record をすぐに drain し、復旧できる dead-letter を再キューし、14 日より古い orphan *.tmp と、記録できる event を持たない dead-letter を prune します。それ以外の dead-letter は残し、--fix なしでは何も削除しません。",
 		),
 	}
 	if status == doctorStatusWarn {
