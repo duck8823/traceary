@@ -77,6 +77,9 @@ func (c *RootCLI) maybeInjectConsolidationAtPrompt(
 	}
 	_ = c.recordConsolidationRequest(ctx, req, types.ConsolidationDeliveryAdditionalContext)
 	text := formatConsolidationContext(req)
+	if client == "codex" {
+		text = withCodexShowRequestStep(text, req.SessionID)
+	}
 	if err := write(output, text); err != nil {
 		slog.Debug("consolidation prompt injection failed",
 			"session_id", req.SessionID.String(), "client", client, "error", err)
@@ -130,6 +133,15 @@ func formatConsolidationContext(req consolidationRequest) string {
 	)
 }
 
+// withCodexShowRequestStep puts --show-request before the refine command.
+// Codex's approval reviewer does not see hook text, only what tools print, so
+// without that output it cannot tell that the hook named this session and event
+// (#2616).
+func withCodexShowRequestStep(request string, sessionID types.SessionID) string {
+	return strings.Replace(request, "\nRun: ", fmt.Sprintf(
+		"\nFirst run, inside the sandbox: traceary session refine %s --show-request\nThen run: ", sessionID), 1)
+}
+
 // maybeDeliverPendingCodexConsolidation writes only a bounded action request.
 // Prompt payload content and prior summaries intentionally never enter this route.
 func (c *RootCLI) maybeDeliverPendingCodexConsolidation(ctx context.Context, output io.Writer, payload []byte, client string) {
@@ -151,7 +163,7 @@ func (c *RootCLI) maybeDeliverPendingCodexConsolidation(ctx context.Context, out
 	}
 	request := claim.Request()
 	req := consolidationRequest{SessionID: request.SessionID(), Client: client, AtEventID: types.Some(request.AtEventID()), MinCommands: request.ThresholdValue(), Result: usecase.ConsolidationPressureResult{Commands: request.PressureValue(), Due: true}}
-	if err := writeConsolidationCodexJSON(output, formatConsolidationContext(req)); err != nil {
+	if err := writeConsolidationCodexJSON(output, withCodexShowRequestStep(formatConsolidationContext(req), req.SessionID)); err != nil {
 		if releaseErr := c.consolidationRequest.ReleaseCodexPrompt(ctx, claim.RequestID(), claim.Token()); releaseErr != nil {
 			slog.Debug("Codex prompt consolidation release failed", "session_id", sessionID.String(), "error", releaseErr)
 		}

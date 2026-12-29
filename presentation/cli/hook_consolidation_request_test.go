@@ -331,7 +331,7 @@ func TestCodexPromptOnlyRefinementCoverageAndCadence(t *testing.T) {
 	if err := newPrompt(&out).Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(out.String(), "traceary session refine"); got != 1 {
+	if got := strings.Count(out.String(), "--covers-to"); got != 1 {
 		t.Fatalf("fresh prompt deliveries=%d, want 1; output=%q", got, out.String())
 	}
 	out.Reset()

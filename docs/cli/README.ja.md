@@ -744,6 +744,7 @@ Traceary は要約テキストを合成しません。渡された内容を保�
 主な flag:
 
 - `--ask` — 覚えておくかユーザーに聞きたい事実（複数指定可、最大 3 件、各 200 文字）。聞いてよいものだけを出力し、要約の末尾に `Asked to remember:` の行として記録するため、同じことは二度聞きません。refinement が変わらない場合、すでに決着した事実、答える人がいない実行（subagent、`claude -p`、`codex exec`）では出力しません
+- `--show-request` — 何も保存せず、hook がこのセッションに出した未対応の依頼（`covers-to` のイベント、記録日時、実行するコマンド）を表示します。併用できる flag は `--json` と `--db-path` だけです。store lease を取らず読み取り専用で開き、書き込み権限も要らないため、Codex の `workspace-write` のようにストアのディレクトリへ書き込めない sandbox 内でも動きます。Codex の承認レビューからは hook の文面が見えませんが、この出力は見えます。クラッシュ後に WAL ファイルだけが残り共有メモリファイルがない場合は、SQLite がそのファイルを作り直す必要があるため、ディレクトリへ書き込めない環境ではエラーになります。`--db-path` を指定した場合は、表示するコマンドにも同じストアを指定します
 - `--keywords` — カンマ区切りのキーワード（自由形式）
 - `--produced-by` — 要約の作成者（既定: `cli`）
 - `--json` — 機械可読な outcome（`created` / `superseded` / `unchanged`）と generation / coverage。聞く事実があれば `ask`

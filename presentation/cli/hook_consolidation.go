@@ -138,8 +138,12 @@ func (c *RootCLI) requestConsolidationIfDue(
 	}
 	// Ledger insert failures still fail open (ask delivered).
 	_ = c.recordConsolidationRequest(ctx, req, types.ConsolidationDeliveryStopExit2)
+	message := formatConsolidationReason(req.SessionID, req.Result, req.AtEventID)
+	if client == "codex" {
+		message = withCodexShowRequestStep(message, req.SessionID)
+	}
 	return consolidationExitError{
-		message:  formatConsolidationReason(req.SessionID, req.Result, req.AtEventID),
+		message:  message,
 		exitCode: consolidationExitCode,
 	}
 }

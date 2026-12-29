@@ -18,24 +18,34 @@ import (
 
 func (c *RootCLI) newSessionRefineCommand() *cobra.Command {
 	var (
-		dbPath     string
-		summary    string
-		coversTo   string
-		keywords   string
-		producedBy string
-		askFacts   []string
-		asJSON     bool
+		dbPath      string
+		showRequest bool
+		summary     string
+		coversTo    string
+		keywords    string
+		producedBy  string
+		askFacts    []string
+		asJSON      bool
 	)
 
 	refineCmd := &cobra.Command{
 		Use:   "refine <session-id>",
 		Short: Localize("Store a session refinement summary", "セッション要約（refinement）を保存する"),
 		Long: Localize(
-			"Store an agent-authored session refinement (L2 summary).\n\nTraceary never composes the summary text: it stores what you hand it and owns generation / coverage bookkeeping only. Replaying the same covers-to range is a no-op.\n\nWith --ask it prints the facts you may ask the user to remember and records them as \"Asked to remember:\" lines at the end of the summary, so they are not asked again. It prints none when nobody can answer.\n\ncovers-from is always derived (session earliest event on first write; kept on supersede).",
-			"エージェントが書いたセッション要約（L2 refinement）を保存します。\n\nTraceary は要約テキストを合成しません。渡された内容を保存し、generation / coverage の管理だけを所有します。同じ covers-to 範囲の再実行は no-op です。\n\n--ask を付けると、覚えておくかユーザーに聞いてよい事実を出力し、要約の末尾に「Asked to remember:」の行として記録します。同じことは二度聞きません。答える人がいない実行では何も出力しません。\n\ncovers-from は常に導出されます（初回はセッション最古イベント、supersede 時は既存の earlier を保持）。",
+			"Store an agent-authored session refinement (L2 summary).\n\nTraceary never composes the summary text: it stores what you hand it and owns generation / coverage bookkeeping only. Replaying the same covers-to range is a no-op.\n\nWith --ask it prints the facts you may ask the user to remember and records them as \"Asked to remember:\" lines at the end of the summary, so they are not asked again. It prints none when nobody can answer.\n\nWith --show-request it only prints the request the Traceary hook left open for the session, and stores nothing. This read needs no write access to the store.\n\ncovers-from is always derived (session earliest event on first write; kept on supersede).",
+			"エージェントが書いたセッション要約（L2 refinement）を保存します。\n\nTraceary は要約テキストを合成しません。渡された内容を保存し、generation / coverage の管理だけを所有します。同じ covers-to 範囲の再実行は no-op です。\n\n--ask を付けると、覚えておくかユーザーに聞いてよい事実を出力し、要約の末尾に「Asked to remember:」の行として記録します。同じことは二度聞きません。答える人がいない実行では何も出力しません。\n\n--show-request を付けると、Traceary の hook がそのセッションに出した未対応の依頼を表示するだけで、何も保存しません。ストアへの書き込み権限は要りません。\n\ncovers-from は常に導出されます（初回はセッション最古イベント、supersede 時は既存の earlier を保持）。",
 		),
 		Args: cobra.ExactArgs(1),
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			if !showRequest {
+				return nil
+			}
+			return prepareShowRefinementRequest(cmd)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if showRequest {
+				return c.runShowRefinementRequest(cmd.Context(), cmd.OutOrStdout(), dbPath, args[0], asJSON)
+			}
 			return c.runSessionRefine(cmd, cmd.OutOrStdout(), sessionRefineCommandInput{
 				dbPath:     dbPath,
 				sessionID:  strings.TrimSpace(args[0]),
@@ -58,6 +68,9 @@ func (c *RootCLI) newSessionRefineCommand() *cobra.Command {
 		"fact to ask the user to remember (repeatable, at most 3); prints the ones to ask",
 		"覚えておくかユーザーに聞きたい事実（複数指定可、最大 3 件）。聞いてよいものだけを出力する"))
 	refineCmd.Flags().BoolVar(&asJSON, "json", false, Localize("print JSON output", "JSON 形式で出力する"))
+	refineCmd.Flags().BoolVar(&showRequest, "show-request", false, Localize(
+		"only print the refinement request the hook left open for this session (read-only)",
+		"hook がこのセッションに出した未対応の refinement 依頼を表示するだけ（読み取り専用）"))
 	_ = refineCmd.MarkFlagRequired("summary")
 	_ = refineCmd.MarkFlagRequired("covers-to")
 

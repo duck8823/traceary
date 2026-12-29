@@ -57,6 +57,7 @@ type RootCLI struct {
 	capacityInspector            application.CapacityInspector
 	pageMetadataInspector        application.PageMetadataInspector
 	endedSessionInspector        application.EndedSessionInspector
+	outstandingRequestInspector  application.OutstandingRefinementRequestInspector
 	operatorCostInspector        application.OperatorCostInspector
 	attestationAnchorInspector   application.AttestationAnchorInspector
 	storeCompactionFactory       func(string) application.StoreCompactionUsecase
@@ -272,6 +273,12 @@ func WithPageMetadataInspector(inspector application.PageMetadataInspector) Root
 // reader large-store doctor uses to resolve hook cancellation markers.
 func WithEndedSessionInspector(inspector application.EndedSessionInspector) RootCLIOption {
 	return func(c *RootCLI) { c.endedSessionInspector = inspector }
+}
+
+// WithOutstandingRefinementRequestInspector injects the lease-free reader
+// behind `session refine --show-request`.
+func WithOutstandingRefinementRequestInspector(inspector application.OutstandingRefinementRequestInspector) RootCLIOption {
+	return func(c *RootCLI) { c.outstandingRequestInspector = inspector }
 }
 
 // WithOperatorCostInspector injects this-store measured cost for doctor.
