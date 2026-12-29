@@ -31,7 +31,7 @@ After every released binary upgrade:
    A large store is **not** a reason to `--skip` a host — `--skip` is reserved
    for hosts that are intentionally not installed on this machine.
 
-5. Prove live capture with the sibling gate. **Plugin-version PASS is not capture** — the v0.47.0 dogfood passed `grok-plugin` while live Grok capture was zero. This gate re-runs the plugin-version identity gate first, then runs a headless one-shot probe per unskipped host into a fresh throwaway `TRACEARY_DB_PATH` and requires at least one `session_started` and one `prompt` in `traceary --db-path … list --json` output (plus `command_executed` for hosts named via `--require-command HOST`). It never requires or synthesizes `session_ended`, and it reads only JSON kind counts, never event bodies:
+5. Prove live capture with the sibling gate. **Plugin-version PASS is not capture** — the v0.47.0 dogfood passed `grok-plugin` while live Grok capture was zero. This gate re-runs the plugin-version identity gate first, then runs a headless one-shot probe per unskipped host into a fresh throwaway `TRACEARY_DB_PATH` and requires at least one `session_started` and one `prompt` in `traceary --db-path … list --json` output (plus `command_executed` for hosts named via `--require-command HOST`; Codex, Grok and Kimi then run a second probe with a trivial command, and other hosts are rejected). It never requires or synthesizes `session_ended`, and it reads only JSON kind counts, never event bodies:
 
    ```sh
    ./scripts/verify-post-upgrade-live-capture.sh \

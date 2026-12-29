@@ -46,8 +46,10 @@ Options:
                              --json` array; only `kind` (and optionally
                              `agent`) is read, never message or event bodies.
   --require-command HOST     Additionally require command_executed for HOST
-                             (repeatable). Live mode runs a second probe that
-                             executes a trivial shell command.
+                             (repeatable; codex, grok, kimi). Live mode runs a
+                             second probe that executes a trivial shell command.
+                             Other hosts cannot run one headlessly and are
+                             rejected.
   -h, --help                 Show this help.
 
 Identity is verified first by running verify-post-upgrade-plugin-refresh.sh
@@ -183,6 +185,15 @@ for required_host in "${REQUIRE_COMMAND_HOSTS[@]+"${REQUIRE_COMMAND_HOSTS[@]}"}"
       echo "error: --require-command ${required_host} is not supported; the headless probe stays in plan/sandbox mode and cannot reliably execute a shell command" >&2
       exit 64
       ;;
+    gemini)
+      echo "error: --require-command ${required_host} is not supported; this gate does not probe Gemini" >&2
+      exit 64
+      ;;
+    muse)
+      # A command would stall on an approval nobody can give (#2350).
+      echo "error: --require-command ${required_host} is not supported; the headless probe stays tool-free because a shell command would wait for an approval" >&2
+      exit 64
+      ;;
   esac
 done
 
@@ -260,8 +271,14 @@ probe_host() {
     codex)
       # codex exec requires a trusted git directory; --project-dir must be
       # one. Do not bypass with --skip-git-repo-check or -a never (#2238).
-      TRACEARY_DB_PATH="${db}" codex exec -C "${PROJECT_DIR}" -s read-only \
-        'Reply with the single word ok.' >"${log}" 2>"${err}" </dev/null
+      env "${PROBE_ENV_COMMON[@]}" TRACEARY_DB_PATH="${db}" TRACEARY_HOOK_STATE_DIR="${state}" \
+        codex exec -C "${PROJECT_DIR}" -s read-only \
+        'Reply with the single word ok.' >"${log}" 2>"${err}" </dev/null || return $?
+      if command_required_for codex; then
+        env "${PROBE_ENV_COMMON[@]}" TRACEARY_DB_PATH="${db}" TRACEARY_HOOK_STATE_DIR="${state}" \
+          codex exec -C "${PROJECT_DIR}" -s read-only \
+          'Run the shell command true. Then reply with the single word done.' >>"${log}" 2>>"${err}" </dev/null || return $?
+      fi
       ;;
     muse)
       # Trivial prompt stays tool-free; run_with_timeout bounds the

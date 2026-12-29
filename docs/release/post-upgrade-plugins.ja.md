@@ -31,7 +31,7 @@ release 済みバイナリを更新するたびに、次を実行してくださ
    store が大容量であることは、ホストを `--skip` する理由には**なりません**。
    `--skip` はこの機械に意図的に導入していないホスト専用です。
 
-5. 兄弟スクリプトの live capture gate で実記録を証明する。**plugin-version の PASS は capture ではありません**。v0.47.0 の dogfood では `grok-plugin` が pass なのに live の Grok 記録がゼロでした。この gate は先に plugin-version identity gate を再実行し、そのあと skip していないホストごとに新規の使い捨て `TRACEARY_DB_PATH` へ headless の一発 probe を流し、`traceary --db-path … list --json` の出力に `session_started` と `prompt` が各 1 件以上あることを必須にします（`--require-command HOST` を付けたホストは `command_executed` も必須）。`session_ended` は要求も合成もしません。読むのは JSON の kind 件数だけで、event 本文は読みません。
+5. 兄弟スクリプトの live capture gate で実記録を証明する。**plugin-version の PASS は capture ではありません**。v0.47.0 の dogfood では `grok-plugin` が pass なのに live の Grok 記録がゼロでした。この gate は先に plugin-version identity gate を再実行し、そのあと skip していないホストごとに新規の使い捨て `TRACEARY_DB_PATH` へ headless の一発 probe を流し、`traceary --db-path … list --json` の出力に `session_started` と `prompt` が各 1 件以上あることを必須にします（`--require-command HOST` を付けたホストは `command_executed` も必須。Codex・Grok・Kimi では簡単なコマンドを実行する 2 回目の probe を流し、それ以外のホストは受け付けません）。`session_ended` は要求も合成もしません。読むのは JSON の kind 件数だけで、event 本文は読みません。
 
    ```sh
    ./scripts/verify-post-upgrade-live-capture.sh \
