@@ -85,11 +85,15 @@ type codexTaskGroup struct {
 
 // parseCodexTaskGroups splits the file at its first-level headings. Any such
 // heading ends a group, so text outside a group is never taken as part of one.
+//
+// Codex writes applies_to directly below the heading or the scope line, at times
+// after an introduction. The path is taken from that position only: a line
+// quoted in the text does not say where the group belongs.
 func parseCodexTaskGroups(content string) []codexTaskGroup {
 	var groups []codexTaskGroup
 	var current *codexTaskGroup
 	var text []string
-	inHeader, applies := false, 0
+	inHeader, atOwner, applies := false, false, 0
 	finish := func() {
 		if current != nil && applies == 1 && current.cwd != "" {
 			current.text = strings.Join(text, "\n")
@@ -102,7 +106,7 @@ func parseCodexTaskGroups(content string) []codexTaskGroup {
 		if strings.HasPrefix(line, "# ") {
 			finish()
 			if title, ok := strings.CutPrefix(line, codexTaskGroupPrefix); ok {
-				current, inHeader = &codexTaskGroup{title: strings.TrimSpace(title)}, true
+				current, inHeader, atOwner = &codexTaskGroup{title: strings.TrimSpace(title)}, true, true
 			}
 			continue
 		}
@@ -112,13 +116,17 @@ func parseCodexTaskGroups(content string) []codexTaskGroup {
 		if strings.HasPrefix(line, "#") {
 			inHeader = false
 		}
+		expected := atOwner
+		atOwner = false
 		if value, ok := strings.CutPrefix(line, "applies_to:"); ok && inHeader {
-			current.cwd = codexAppliesTo(value)
+			if expected {
+				current.cwd = codexAppliesTo(value)
+			}
 			applies++
 			continue
 		}
-		if value, ok := strings.CutPrefix(line, "scope:"); ok && inHeader {
-			current.scope = strings.TrimSpace(value)
+		if value, ok := strings.CutPrefix(line, "scope:"); ok && inHeader && applies == 0 {
+			current.scope, atOwner = strings.TrimSpace(value), true
 			continue
 		}
 		text = append(text, line)

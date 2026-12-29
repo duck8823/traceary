@@ -149,6 +149,22 @@ func TestHostMemorySource_CodexOwnership(t *testing.T) {
 		"two applies_to lines":          {"cwd=" + f.root + "\napplies_to: cwd=" + other, false},
 		"applies_to only below heading": {"\n## Task\napplies_to: cwd=" + f.root, false},
 	}
+	groups := map[string]struct {
+		content string
+		want    bool
+	}{
+		"after an introduction and the scope": {"\nIntroduction.\nscope: tags\napplies_to: cwd=" + f.root + "\n", true},
+		"quoted in the text":                  {"\nExample:\napplies_to: cwd=" + f.root + "\n", false},
+		"quoted after a blank line":           {"scope: tags\n\napplies_to: cwd=" + f.root + "\n", false},
+	}
+	for name, tt := range groups {
+		t.Run(name, func(t *testing.T) {
+			f.write(filepath.Join(f.codexDir(), "MEMORY.md"), "# Task Group: found\n"+tt.content)
+			if got := len(f.load().Entries) == 1; got != tt.want {
+				t.Fatalf("shown = %v, want %v", got, tt.want)
+			}
+		})
+	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			f.write(filepath.Join(f.codexDir(), "MEMORY.md"), "# Task Group: found\napplies_to: "+tt.appliesTo+"\n\ntext\n")
@@ -231,6 +247,17 @@ func TestHostMemorySource_FollowsTheSourceFile(t *testing.T) {
 	}
 	if got := f.load(); len(got.Entries) != 0 || got.Skipped != 0 {
 		t.Fatalf("Load() = %+v, want nothing after deletion", got)
+	}
+}
+
+func TestHostMemorySource_IgnoresLinkedRolloutDirectory(t *testing.T) {
+	f := newHostMemoryFixture(t)
+	f.write(filepath.Join(f.codexDir(), "traceary.md"), rolloutSummary(f.root, "written by Traceary"))
+	if err := os.Symlink(".", filepath.Join(f.codexDir(), "rollout_summaries")); err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(apptypes.HostMemoryLoad{}, f.load()); diff != "" {
+		t.Fatalf("Load() mismatch (-want +got):\n%s", diff)
 	}
 }
 

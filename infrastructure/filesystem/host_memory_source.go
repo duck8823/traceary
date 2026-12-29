@@ -112,8 +112,11 @@ type hostMemoryFile struct {
 func (f hostMemoryFile) path() string { return filepath.Join(f.dir.path, f.name) }
 
 // markdownFiles lists the regular Markdown files directly in sub. Links and
-// other kinds of file are not listed.
+// other kinds of file are not listed, nor is anything when sub itself is a link.
 func (d *hostMemoryDir) markdownFiles(sub string) ([]hostMemoryFile, error) {
+	if info, err := d.root.Lstat(sub); err == nil && !info.IsDir() {
+		return nil, nil
+	}
 	entries, err := fs.ReadDir(d.root.FS(), sub)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
