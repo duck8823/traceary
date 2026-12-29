@@ -7,6 +7,10 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ## [Unreleased]
 
+### Fixed
+
+- **Codex can store the session summaries it is asked for.** Codex usually declined the write, because its approval reviewer cannot see the text a hook sends and so could not confirm which session and range the request named. The request now starts with the new `traceary session refine <session-id> --show-request`, which prints the open request from the store. It works inside the Codex sandbox, needs no approval and stores nothing, and the reviewer can see its output. No sandbox or approval setting changes. `doctor` now also names declined approvals as a possible cause when summaries are missing (#2616).
+
 ## [v0.55.2] - 2026-12-29
 
 v0.55.2 fixes the script that checks recording after an upgrade. It can now confirm that Codex records commands. The recorder, the store schema and the stored data do not change (#2610).

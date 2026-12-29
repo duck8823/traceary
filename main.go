@@ -300,6 +300,7 @@ func run() error {
 		cli.WithCapacityInspector(sqlite.NewCapacityInspector(db)),
 		cli.WithPageMetadataInspector(sqlite.NewPageMetadataInspector()),
 		cli.WithEndedSessionInspector(sqlite.NewEndedSessionInspector()),
+		cli.WithOutstandingRefinementRequestInspector(sqlite.NewOutstandingRefinementRequestInspector()),
 		cli.WithOperatorCostInspector(sqlite.NewOperatorCostInspector(db)),
 		cli.WithAttestationAnchorInspector(sqlite.NewAttestationAnchorInspector(db)),
 		cli.WithPreparedStoreUpgradeFactory(func(path string) application.PreparedStoreUpgradeUsecase {

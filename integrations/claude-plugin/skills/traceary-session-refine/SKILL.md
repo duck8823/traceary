@@ -1,7 +1,7 @@
 ---
 name: traceary-session-refine
 description: Use when Traceary asks for a session refinement (consolidation threshold), or when the user asks to summarize/refine the current session so event bodies can later be discarded. Trigger phrases — "session refine", "refine this session", "session summary", "write a refinement", "セッション要約", "refinement を書いて". Do not use for durable L3 memory facts (that is traceary-memory-remember) or inbox review.
-version: 1.2.0
+version: 1.3.0
 ---
 
 # Traceary session refine
@@ -33,7 +33,9 @@ saying why is not — that is what the mechanical fallback already produces for 
    query) and take the session id. Do not resolve the session from a
    session-listing command.
 
-2. **Discover coverage and prior summary**. Use staged reads from
+2. **Discover coverage and prior summary**. When the request came from a hook,
+   its `covers-to` is the coverage and what you already know of this session is
+   the material: skip discovery. Otherwise use staged reads from
    `traceary-session-history` (list → context → show) to learn the latest event
    that should be covered and whether a previous refinement already exists.
    When the consolidation message includes a previous summary and
@@ -99,6 +101,22 @@ detects this only for some hosts.
 - **Leave the `Asked to remember:` lines alone.** Traceary writes and keeps them at the end of the summary. Do not write them yourself, and do not treat them as facts: they only say that a question was asked.
 - **No secrets.** Do not put secret-shaped values into `--summary` or `--keywords`.
 - **Do not invent coverage.** If you cannot name a real `--covers-to` event id, stop and re-run Discovery instead of guessing.
+
+## Codex: show the request first
+
+Codex asks a reviewer to approve the write, and that reviewer cannot see hook
+text. It sees what your commands print, so show it the request before you store.
+
+1. Run `traceary session refine <session-id> --show-request` inside the sandbox.
+   It only reads and needs no approval.
+2. If it prints an open request, summarize the session up to that `covers-to`
+   event and run the printed `session refine` command. Mention later work only
+   as not covered yet, or leave it for the next refinement.
+3. If it prints no open request, store nothing for the hook.
+4. Do not run other Traceary reads for this. They need an approval of their own.
+   When a memory check for `--ask` is declined, leave `--ask` out.
+5. If the write is declined, do not retry or work around it. Say so in one
+   sentence and continue with the user's task.
 
 ## Codex prompt-only delivery
 

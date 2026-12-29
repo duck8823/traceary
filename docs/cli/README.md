@@ -744,6 +744,7 @@ Required flags:
 Useful flags:
 
 - `--ask` — a fact to ask the user to remember (repeatable, at most three, 200 characters each). The command prints the ones to ask and records them as `Asked to remember:` lines at the end of the summary, so they are not asked again. It prints none when the refinement is unchanged, when they were settled before, or when nobody can answer (a subagent, `claude -p`, `codex exec`)
+- `--show-request` — store nothing and print the request that the hook left open for this session: the `covers-to` event, when it was recorded, and the command to run. It takes no other refine flag except `--json` and `--db-path`. It opens the store read-only without the store lease and creates no file, so it also runs inside a sandbox that cannot write to the store directory, such as Codex `workspace-write`. Codex's approval reviewer does not see hook text, but it does see this output. If the store was left with a WAL file but no shared-memory file after a crash, the read needs write access and fails with an error
 - `--keywords` — free-form comma-separated keywords
 - `--produced-by` — who authored the summary (default: `cli`)
 - `--json` — machine-readable outcome (`created` / `superseded` / `unchanged`) with generation and coverage, and `ask` when there are facts to ask

@@ -67,8 +67,8 @@ func (c *RootCLI) inspectConsolidationConversion(ctx context.Context) doctorChec
 			Status:  doctorStatusWarn,
 			Message: message,
 			Hint: Localize(
-				"The host may be dropping the request before the agent sees it. Update the Traceary CLI and the host plugin; if it continues, check the host's hook errors (see #2578).",
-				"依頼がエージェントに届く前にホスト側で捨てられている可能性があります。Traceary CLI とホストのプラグインを更新し、続く場合はホストの hook エラーを確認してください（#2578）。",
+				"The host may be dropping the request before the agent sees it, or declining the approval that storing the summary needs. Update the Traceary CLI and the host plugin; if it continues, check the host's hook errors and declined approvals (see #2578, #2616).",
+				"依頼がエージェントに届く前にホスト側で捨てられているか、要約の保存に必要な承認が却下されている可能性があります。Traceary CLI とホストのプラグインを更新し、続く場合はホストの hook エラーと却下された承認を確認してください（#2578、#2616）。",
 			),
 		}
 	}
@@ -95,8 +95,8 @@ func (c *RootCLI) inspectConsolidationConversion(ctx context.Context) doctorChec
 	}
 	if status == doctorStatusWarn {
 		check.Hint = Localize(
-			"Agents are asked via the Stop hook; a low ratio means the reason text or the refine skill is not being followed (see #2275).",
-			"Stop hook 経由でエージェントに依頼しています。比率が低い場合は reason 文面か refine skill が従われていません（#2275）。",
+			"A low ratio means that agents do not follow the request or the refine skill, or that the host declines the approval that storing the summary needs (see #2275, #2616).",
+			"比率が低い場合は、エージェントが依頼や refine skill に従っていないか、要約の保存に必要な承認をホストが却下しています（#2275、#2616）。",
 		)
 	}
 	return check
