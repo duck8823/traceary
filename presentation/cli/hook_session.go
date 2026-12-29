@@ -121,8 +121,9 @@ func (c *RootCLI) runHookSession(
 				return err
 			}
 		}
-		// Only a compact keeps the process that runs the subagents.
-		if !recorded || isHookResumeSessionStart(payload) {
+		// A compact keeps the process that runs the subagents. A resume starts a
+		// new one, but its replay may arrive after that process started its own.
+		if !recorded || (isHookResumeSessionStart(payload) && !isHookSpoolReplay(ctx)) {
 			if err := clearHookActiveSubagentState(client, sessionID, ""); err != nil {
 				return err
 			}

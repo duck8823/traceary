@@ -9,7 +9,7 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ### Fixed
 
-- **A session can be resumed from another directory.** The start was rejected because the directory differed from the recorded one, so the session got no summary of earlier work. A resumed session now keeps its recorded identity (#2603).
+- **A session can be resumed from another directory.** The start was rejected because the directory differed from the recorded one, retried and finally discarded. A resumed session now keeps its recorded identity (#2603).
 
 ## [v0.55.0] - 2026-12-29
 

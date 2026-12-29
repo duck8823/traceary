@@ -163,6 +163,13 @@ func TestRootCLI_HookSessionStart_KeepsTheRecordedIdentity(t *testing.T) {
 			if diff := cmp.Diff(tt.want(home), readHookSessionIdentities(t, dbPath)); diff != "" {
 				t.Fatalf("recorded sessions mismatch (-want +got):\n%s", diff)
 			}
+			workspace, err := os.ReadFile(filepath.Join(stateDir, "claude-compact-key-repo"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(home, string(workspace)); diff != "" {
+				t.Fatalf("process workspace mismatch (-want +got):\n%s", diff)
+			}
 			activePath := filepath.Join(stateDir, "active-subagents", cli.HookSessionBoundStateFileName("claude", types.SessionID(root)))
 			active, err := os.ReadFile(activePath)
 			if err != nil && !os.IsNotExist(err) {
