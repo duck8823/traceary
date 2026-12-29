@@ -184,10 +184,10 @@ func TestFixHookSpool_RetriesWaitingRecordsOncePerRun(t *testing.T) {
 	}
 }
 
-func TestFixHookSpool_ReachesWaitingRecordsBehindAFullRoundOfFailures(t *testing.T) {
+func TestFixHookSpool_ReachesWaitingRecordsBehindManyFailures(t *testing.T) {
 	spool := filepath.Dir(deadLetterDir(t))
 	old := time.Now().Add(-time.Hour)
-	total := hookSpoolDoctorDrainRoundLimit + 1
+	const total = 201
 	for i := range total {
 		record := promptDeadLetter(fmt.Sprint(i), busyLastError)
 		record.AttemptCount = hookSpoolRetryLimit - 1
@@ -200,5 +200,28 @@ func TestFixHookSpool_ReachesWaitingRecordsBehindAFullRoundOfFailures(t *testing
 	}
 	if events.logCalls != total {
 		t.Fatalf("logCalls = %d, want each of %d records tried once", events.logCalls, total)
+	}
+}
+
+func TestFixHookSpool_ReachesWaitingRecordsBehindOrdinaryFailures(t *testing.T) {
+	spool := filepath.Dir(deadLetterDir(t))
+	old := time.Now().Add(-time.Hour)
+	const total = 200
+	for i := range total {
+		record := promptDeadLetter(fmt.Sprint(i), "")
+		record.AttemptCount = 0
+		writeDeadLetterFile(t, spool, fmt.Sprintf("a-%04d.json", i), record, old)
+	}
+	waiting := promptDeadLetter("waiting", busyLastError)
+	waiting.AttemptCount = hookSpoolRetryLimit - 1
+	waiting.WaitCount = 1
+	writeDeadLetterFile(t, spool, waitName(old.Add(5*time.Hour), "a"), waiting, old)
+	events := &spoolEventUsecaseStub{logErr: xerrors.New("some other failure")}
+	root := NewRootCLI(WithStoreManagement(&spoolStoreManagementStub{}), WithEvent(events))
+	if _, err := root.fixHookSpoolRequeueThenDrain(context.Background(), time.Now().UTC(), false); err != nil {
+		t.Fatal(err)
+	}
+	if events.logCalls != total+1 {
+		t.Fatalf("logCalls = %d, want each of %d records tried once", events.logCalls, total+1)
 	}
 }

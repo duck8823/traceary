@@ -28,9 +28,6 @@ const (
 	// hookSpoolReplayBacklogCap is the maximum opportunistic drain batch when
 	// pending backlog is large. Time allowance still wins (0 / 1 in reserve).
 	hookSpoolReplayBacklogCap = 32
-	// hookSpoolDoctorDrainRoundLimit is one drain round inside doctor --fix.
-	// Rounds repeat until the 45s wall or the queue is empty.
-	hookSpoolDoctorDrainRoundLimit = 200
 	// hookSpoolRetryLimit is the maximum number of delivery attempts for a
 	// replayable spool record (first delivery + 2 retries). After this many
 	// failed attempts the record is retained under spool/dead/ and excluded
@@ -331,15 +328,14 @@ func (c *RootCLI) drainHookSpoolRecords(ctx context.Context, limit int) (replaye
 	return result.Replayed, result.Failed + result.Unreadable
 }
 
-// drainHookSpoolRecordsUntil drains pending records in rounds bounded by
-// hookSpoolDoctorDrainRoundLimit until the queue is empty or the shared
-// doctor --fix deadline is reached. The deadline is taken by the caller
+// drainHookSpoolRecordsUntil gives every pending record one attempt, then
+// repeats while a pass still replays something. It ends when the queue is empty
+// or the shared doctor --fix deadline is reached. The deadline is taken by the caller
 // (fixHookSpoolRequeueThenDrain) so requeue and drain share one wall; a zero
 // deadline disables the wall check.
 func (c *RootCLI) drainHookSpoolRecordsUntil(ctx context.Context, pending int, policy hookSpoolDrainPolicy) hookSpoolDrainResult {
 	aggregated := hookSpoolDrainResult{}
 	remaining := pending
-	tried := 0
 	for remaining > 0 {
 		if err := ctx.Err(); err != nil {
 			aggregated.Err = xerrors.Errorf("hook spool drain cancelled: %w", err)
@@ -349,25 +345,19 @@ func (c *RootCLI) drainHookSpoolRecordsUntil(ctx context.Context, pending int, p
 			aggregated.Remaining = remaining
 			return aggregated
 		}
-		round := remaining
-		if round > hookSpoolDoctorDrainRoundLimit {
-			round = hookSpoolDoctorDrainRoundLimit
-		}
-		result := c.drainHookSpoolRecordsDetailed(ctx, round, policy)
+		// One pass lists the queue once, so a failed record cannot take the turn
+		// of an untried one.
+		result := c.drainHookSpoolRecordsDetailed(ctx, remaining, policy)
 		if result.Err != nil {
 			aggregated.add(result)
 			return aggregated
 		}
-		if tried >= pending && result.Replayed == 0 {
-			// The round only retried records that were already counted.
+		if result.Replayed == 0 && aggregated.Replayed > 0 {
+			// The pass only retried records that were already counted.
 			result.Failed, result.Unreadable = 0, 0
 		}
-		// Failed records go behind the untried ones, so every record had its
-		// turn once as many were tried as the run started with.
-		roundTried := result.Replayed + result.Failed + result.Unreadable
-		tried += roundTried
 		aggregated.add(result)
-		if result.Halted != nil || roundTried == 0 || (result.Replayed == 0 && tried >= pending) {
+		if result.Replayed == 0 || result.Halted != nil {
 			return aggregated
 		}
 		remaining = result.Remaining
@@ -739,6 +729,20 @@ func isHookSpoolClaimFile(name string) bool {
 	return strings.HasSuffix(name[:idx], ".json")
 }
 
+// touchHookSpoolRecord sets the mtime to now. It leaves a symlink alone, because
+// os.Chtimes would change the file it points to.
+func touchHookSpoolRecord(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err //nolint:wrapcheck // callers test for os.IsNotExist
+	}
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+	now := time.Now()
+	return os.Chtimes(path, now, now) //nolint:wrapcheck // callers test for os.IsNotExist
+}
+
 // claimHookSpoolRecord exclusively claims a pending *.json record by renaming
 // it to a non-replayable claim path in the same directory. ok=false means
 // another worker already claimed or removed the path (lost CAS).
@@ -756,8 +760,7 @@ func claimHookSpoolRecord(path string) (claimedPath string, ok bool, err error) 
 	claimedPath = path + hookSpoolClaimMarker + hex.EncodeToString(random)
 	// Rename preserves the mtime. Bump it first, so that a long-pending record
 	// is never visible as a stale claim that another process may restore.
-	now := time.Now()
-	if err := os.Chtimes(path, now, now); err != nil {
+	if err := touchHookSpoolRecord(path); err != nil {
 		if os.IsNotExist(err) {
 			return "", false, nil
 		}
@@ -915,10 +918,13 @@ func countHookSpoolPendingPaths(now time.Time) (int, error) {
 	}
 	count := len(paths)
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".inflight") {
+		if entry.IsDir() || (!strings.HasSuffix(entry.Name(), ".inflight") && !isHookSpoolClaimFile(entry.Name())) {
 			continue
 		}
 		info, err := entry.Info()
+		if os.IsNotExist(err) {
+			continue
+		}
 		if err != nil {
 			return 0, xerrors.Errorf("failed to inspect in-flight hook spool record: %w", err)
 		}
@@ -971,6 +977,17 @@ func loadHookSpoolReplayBatch(
 // same-directory tmp + rename so a crash leaves either the previous or the
 // new content at path, never two distinct replayable files for one update.
 func writeHookSpoolRecordAtomic(path string, record hookSpoolRecord) error {
+	return publishHookSpoolRecord(path, record, false)
+}
+
+// rewriteHookSpoolRecord replaces a record this process owns. It fails when the
+// record is gone: a process that was suspended may have lost its claim to stale
+// recovery, and writing the file again would create a second copy.
+func rewriteHookSpoolRecord(path string, record hookSpoolRecord) error {
+	return publishHookSpoolRecord(path, record, true)
+}
+
+func publishHookSpoolRecord(path string, record hookSpoolRecord, mustExist bool) error {
 	encoded, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
 		return xerrors.Errorf("failed to encode hook spool record: %w", err)
@@ -979,6 +996,12 @@ func writeHookSpoolRecordAtomic(path string, record hookSpoolRecord) error {
 	tmpPath := path + ".tmp"
 	if err := os.WriteFile(tmpPath, encoded, 0o600); err != nil {
 		return xerrors.Errorf("failed to write hook spool record: %w", err)
+	}
+	if mustExist {
+		if _, err := os.Lstat(path); err != nil {
+			_ = os.Remove(tmpPath)
+			return xerrors.Errorf("hook spool record is no longer owned: %w", err)
+		}
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
@@ -1037,7 +1060,7 @@ func requeueHookSpoolRecord(path string, lastError string) error {
 	}
 
 	// 1) Atomically update the single original path in place.
-	if err := writeHookSpoolRecordAtomic(path, record); err != nil {
+	if err := rewriteHookSpoolRecord(path, record); err != nil {
 		return err
 	}
 	// 2) Rename that one file to its place in the queue or to dead/.
@@ -1150,7 +1173,7 @@ func addHookSpoolFilesystemEntry(stats *hookSpoolFilesystemStats, dir string, en
 	info, infoErr := entry.Info()
 	if infoErr != nil {
 		// A write-rename can remove *.tmp between ReadDir and Info.
-		if os.IsNotExist(infoErr) && strings.HasSuffix(name, ".tmp") {
+		if os.IsNotExist(infoErr) && (strings.HasSuffix(name, ".tmp") || isHookSpoolClaimFile(name)) {
 			return nil
 		}
 		return xerrors.Errorf("failed to inspect hook spool entry: %w", infoErr)
@@ -1159,7 +1182,7 @@ func addHookSpoolFilesystemEntry(stats *hookSpoolFilesystemStats, dir string, en
 	case strings.HasSuffix(name, ".json"):
 		stats.PendingCount++
 		stats.PendingBytes += info.Size()
-	case strings.HasSuffix(name, ".inflight"):
+	case strings.HasSuffix(name, ".inflight"), isHookSpoolClaimFile(name):
 		if now.Sub(info.ModTime()) >= hookSpoolInflightStaleAge {
 			stats.StaleInflightCount++
 			stats.StaleInflightBytes += info.Size()

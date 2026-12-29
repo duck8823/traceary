@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -408,7 +409,7 @@ func TestRecoverStaleClaimedHookSpoolRecords_IgnoresAnUnfinishedRewrite(t *testi
 
 func TestDrainHookSpoolRecordsUntil_TriesEveryRecordWhenAFullRoundFails(t *testing.T) {
 	spool := filepath.Dir(deadLetterDir(t))
-	total := hookSpoolDoctorDrainRoundLimit + 1
+	const total = 201
 	for i := range total {
 		record := promptDeadLetter(fmt.Sprint(i), "")
 		record.AttemptCount = 0
@@ -445,5 +446,52 @@ func TestFixHookSpool_ReplaysOneOfTwoIdenticalDeadLetters(t *testing.T) {
 	}
 	if events.logCalls != 2 || result.Metrics["duplicates"] != 1 || result.Metrics["dead_remaining"] != 0 {
 		t.Fatalf("logCalls = %d metrics = %v, want the same prompt recorded once per delivery", events.logCalls, result.Metrics)
+	}
+}
+
+func TestRewriteHookSpoolRecord_DoesNotRecreateALostClaim(t *testing.T) {
+	spool := filepath.Dir(deadLetterDir(t))
+	path := filepath.Join(spool, "a.json.claim-01")
+	if err := rewriteHookSpoolRecord(path, promptDeadLetter("lost", "")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("err = %v, want not exist", err)
+	}
+	if entries, err := os.ReadDir(spool); err != nil || len(entries) != 1 {
+		t.Fatalf("entries = %v err = %v, want only dead/", entries, err)
+	}
+}
+
+func TestClaimHookSpoolRecord_LeavesTheTargetOfASymlinkUntouched(t *testing.T) {
+	spool := filepath.Dir(deadLetterDir(t))
+	outside := t.TempDir()
+	old := time.Now().Add(-time.Hour).Truncate(time.Second)
+	writeRawDeadLetter(t, outside, "target.json", []byte("{}"), old)
+	link := filepath.Join(spool, "link.json")
+	if err := os.Symlink(filepath.Join(outside, "target.json"), link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, ok, err := claimHookSpoolRecord(link); err != nil || !ok {
+		t.Fatalf("claim = %v err = %v", ok, err)
+	}
+	info, err := os.Stat(filepath.Join(outside, "target.json"))
+	if err != nil || !info.ModTime().Equal(old) {
+		t.Fatalf("target mtime = %v err = %v, want %v", info.ModTime(), err, old)
+	}
+}
+
+func TestFixHookSpool_RestoresAnAbandonedClaim(t *testing.T) {
+	spool := filepath.Dir(deadLetterDir(t))
+	record := promptDeadLetter("abandoned", "")
+	record.AttemptCount = 0
+	writeDeadLetterFile(t, spool, "a.json.claim-01", record, time.Now().Add(-time.Hour))
+	events := &spoolEventUsecaseStub{}
+	root := NewRootCLI(WithStoreManagement(&spoolStoreManagementStub{}), WithEvent(events))
+	if check := root.inspectHookSpoolFilesystemMetadata(); !check.AutoFixAvailable {
+		t.Fatalf("status = %s, want the fix offered", check.Status)
+	}
+	if _, err := root.fixHookSpoolRequeueThenDrain(context.Background(), time.Now().UTC(), false); err != nil {
+		t.Fatal(err)
+	}
+	if events.logCalls != 1 {
+		t.Fatalf("logCalls = %d, want the claim replayed", events.logCalls)
 	}
 }

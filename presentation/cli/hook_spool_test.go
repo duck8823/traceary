@@ -1010,7 +1010,7 @@ func TestDrainHookSpoolRecordsUntil_LoopsPastRoundLimit(t *testing.T) {
 		WithStoreManagement(&spoolStoreManagementStub{}),
 		WithEvent(eventStub),
 	)
-	total := hookSpoolDoctorDrainRoundLimit + 5
+	total := 205
 	base := time.Now().UTC().Add(-time.Minute)
 	for i := 0; i < total; i++ {
 		record := hookSpoolRecord{

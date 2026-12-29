@@ -267,8 +267,7 @@ func requeueHookSpoolDeadLetters(letters []hookSpoolDeadLetter, now, deadline ti
 		// a record at its retry limit, and the next drain returns it to dead/
 		// with last_error intact.
 		claimed := dest + hookSpoolClaimMarker + hex.EncodeToString(random)
-		touched := time.Now()
-		if err := os.Chtimes(letter.path, touched, touched); err != nil && !os.IsNotExist(err) {
+		if err := touchHookSpoolRecord(letter.path); err != nil && !os.IsNotExist(err) {
 			return handled, requeued, xerrors.Errorf("failed to requeue hook spool dead-letter: %w", err)
 		}
 		if err := os.Rename(letter.path, claimed); err != nil {
@@ -280,10 +279,16 @@ func requeueHookSpoolDeadLetters(letters []hookSpoolDeadLetter, now, deadline ti
 		record.AttemptCount = hookSpoolRetryLimit - 1
 		record.RequeueCount++
 		record.Path = ""
-		if err := writeHookSpoolRecordAtomic(claimed, record); err != nil {
+		if err := rewriteHookSpoolRecord(claimed, record); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			return handled, requeued, err
 		}
 		if err := os.Rename(claimed, dest); err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
 			return handled, requeued, xerrors.Errorf("failed to publish requeued hook spool record: %w", err)
 		}
 		requeued++
