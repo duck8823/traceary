@@ -227,5 +227,6 @@ toolchain の行に限った一度だけの例外として、ここに明示し�
 2. **Toolchain の記録。** build script は、使った toolchain を署名済みの app bundle に書き込み、harness はその値を run header に記録する。
    harness は既定値を持たず、操作者が入力した値も受け付けない。
 3. **環境の確認。** harness は何かを起動する前に、bundle の toolchain と、実行中の OS の version と build を、この amendment と照合する。
-   値がない場合や異なる場合は、harness の失敗として、計測の前に run を止める。その後に OS や toolchain が変わった場合は、
-   計測の前に日付付きの新しい amendment が必要である。cohort の開始後であれば、新しい cohort も必要とする。
+   値がない場合や異なる場合は、harness の失敗として、計測の前に run を止める。この amendment は、以後の OS や toolchain の変更を認めない。
+   そうした変更は再び変更規則の対象外となり、maintainer の個別の判断を必要とする。異なる環境の run を同じ cohort に含めることはなく、
+   実施済みの run はすべて、そのまま記録と判定に残る。

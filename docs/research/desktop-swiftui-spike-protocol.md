@@ -298,5 +298,7 @@ rule are unchanged. Items 2 and 3 only tighten the protocol.
 3. **Environment check.** Before launching anything, the harness compares the
    bundle's toolchain and the running OS version and build with this amendment.
    A missing or different value stops the run before any measurement, as a
-   harness failure. A later OS or toolchain change needs a new dated amendment
-   before measurement; once a cohort has started, it also needs a new cohort.
+   harness failure. This amendment permits no later OS or toolchain change:
+   such a change is again outside the change rules and needs its own maintainer
+   decision. Runs from different environments never share a cohort, and every
+   run already taken stays recorded and judged as it is.
