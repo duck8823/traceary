@@ -11,6 +11,7 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 - **`context --handoff --json`（#2577）。** session、ほかの最近の session、省いた項目の件数を返します
 
 ### Changed
+- **hook による memory の自動抽出を既定で無効に変更（#2581）。** すべてのホストと `traceary session --end` が対象です。ある大きな store では約 91,000 件の memory のほぼすべてが自動抽出で、そのうち採用されたものは 1 件もありませんでした。以前の動作（prompt 中の「remember this:」の検出を含む）を続けるには、`~/.config/traceary/config.json` で `memory.auto_extract` を `true` にします。既存の memory は残り、`traceary memory admin extract` と session の要約はこれまでどおりです。キューに残っている抽出の依頼は破棄します
 - **session ID なしの `context --handoff` が直近の作業を表示する（#2577）。** これまでは最後に開始した session を表示し、ほぼ空の subagent が選ばれることがよくありました。最後の活動が最も新しく中身のある top-level session を表示し、呼び出し元の Claude Code / Codex の session は除きます。ほかの最近の session も最大 3 件、ホスト・最後の活動時刻・一行の説明つきで並べます。出力は最大 16 KiB です。`--session-id` を指定したテキスト出力は変わりません
 - **新しい session に直近の作業の要点を必ず渡す（#2582）。** これまで 2 KB の予算を超える要約は丸ごと捨てていたため、大きな workspace の多くで何も渡っていませんでした。目的・変更点・残りの作業に短縮し、全文を表示するコマンドを添えて渡します。session は開始時刻ではなく最新の活動順に選びます。AI 呼び出しは行わず、渡した文は保存しません
 

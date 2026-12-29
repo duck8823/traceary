@@ -226,6 +226,8 @@ host 向け hook プロセスは、パッケージ済み 10s budget より少し
 
 ### メモリ抽出キュー
 
+自動抽出は既定で無効です。無効のあいだ hook は依頼を積まず、worker も起動せず、以前の版が積んだ依頼を hook 1 回につき最大 50 件ずつ破棄します。`hook-memory-extract` は PASS になります。破棄する依頼に memory は含まれず、対象の session は `traceary memory admin extract` でいつでも抽出できます。この節の残りは、`~/.config/traceary/config.json` の `memory.auto_extract` を `true` にした場合の動作です。
+
 session end、turn boundary、subagent stop の hook は、主要な event を先に commit してから、メモリ自動抽出を `~/.config/traceary/hooks/memory-extract/` に enqueue します。job に入るのは抽出条件と運用 metadata だけで、mode は `0600` です。同じ database・session・workspace への繰り返し要求は1件にまとめます。host hook が終了した後、分離した内部 worker が既存の extractor を呼び出します。成功時は job を削除し、失敗または中断された場合は再試行できる状態で残します。これにより、抽出処理は host hook timeout を消費せず、主要 event の commit を遅らせません。
 
 `traceary doctor` は `hook-memory-extract` check で、未処理件数、以前失敗した件数、terminal（試行上限到達）件数、読めない件数、最古の経過時間を報告します。抽出内容や保存された条件は表示しません。後続 hook は同一 session に限らず oldest-first の bounded batch で queue 全体を drain し、`traceary doctor --fix` で大きめに drain できます。試行上限に達した job は terminal になり、retention 後に GC されます。terminal 以外の失敗が残る場合は debug log を確認してください。
