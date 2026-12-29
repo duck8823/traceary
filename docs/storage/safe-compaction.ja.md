@@ -39,7 +39,7 @@ run中にopenerが現れたことを意味し、runは中止されます。
 
 このsidecar recoveryは`store compact`に限られます。
 
-`hook memory-extract-worker` は Extract job のあいだ shared store lease を保持します。
+自動抽出を有効にしている場合、`hook memory-extract-worker` は Extract job のあいだ shared store lease を保持します。
 次の job を始める前に、lease file の隣にある内部 compact-pending marker を見ます。
 marker があるときは新しい job を始めません。実行中の job は最後まで走り、worker は
 残ジョブを spool に残して終了します。compact は exclusive lease 待ちの前にこの

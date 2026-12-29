@@ -17,6 +17,7 @@ import (
 )
 
 func TestInspectHookMemoryExtractDiagnosticsReportsPendingFailureMetadata(t *testing.T) {
+	EnableAutoExtractMemory(t)
 	stateDir := t.TempDir()
 	t.Setenv(hookStateDirEnvKey, stateDir)
 	now := time.Date(2026, 7, 13, 12, 0, 0, 0, time.UTC)
@@ -61,6 +62,7 @@ func TestInspectHookMemoryExtractDiagnosticsReportsPendingFailureMetadata(t *tes
 }
 
 func TestInspectHookMemoryExtractDiagnosticsPassesWithoutJobs(t *testing.T) {
+	EnableAutoExtractMemory(t)
 	t.Setenv(hookStateDirEnvKey, t.TempDir())
 	check := (&RootCLI{}).inspectHookMemoryExtractDiagnostics(time.Now().UTC())
 	if check.Status != doctorStatusPass {
@@ -69,6 +71,7 @@ func TestInspectHookMemoryExtractDiagnosticsPassesWithoutJobs(t *testing.T) {
 }
 
 func TestInspectHookMemoryExtractDiagnosticsWarnsOnOrphanSidecarsOnly(t *testing.T) {
+	EnableAutoExtractMemory(t)
 	stateDir := t.TempDir()
 	t.Setenv(hookStateDirEnvKey, stateDir)
 	now := time.Date(2026, 7, 13, 12, 0, 0, 0, time.UTC)
@@ -219,6 +222,7 @@ func TestDrainHookMemoryExtractQueue_GCsTerminalJobsPastRetention(t *testing.T) 
 }
 
 func TestDrainHookMemoryExtractQueue_RetainsTerminalWithinRetention(t *testing.T) {
+	EnableAutoExtractMemory(t)
 	t.Setenv(hookStateDirEnvKey, t.TempDir())
 	now := time.Date(2026, 7, 13, 12, 0, 0, 0, time.UTC)
 	request := hookMemoryExtractRequest{
@@ -522,6 +526,7 @@ func TestDrainHookMemoryExtractQueueUntilDoesNotRelaunchPendingJobs(t *testing.T
 }
 
 func TestInspectHookMemoryExtractDiagnostics_FixFuncDrains(t *testing.T) {
+	EnableAutoExtractMemory(t)
 	t.Setenv(hookStateDirEnvKey, t.TempDir())
 	now := time.Now().UTC()
 	request := hookMemoryExtractRequest{
@@ -565,6 +570,7 @@ func TestInspectHookMemoryExtractDiagnostics_FixFuncDrains(t *testing.T) {
 }
 
 func TestRunHookMemoryExtractWorker_BacksOffWhenCompactPending(t *testing.T) {
+	EnableAutoExtractMemory(t)
 	t.Setenv(hookStateDirEnvKey, t.TempDir())
 	dbPath := filepath.Join(t.TempDir(), "traceary.db")
 	request := hookMemoryExtractRequest{
@@ -598,6 +604,7 @@ func TestRunHookMemoryExtractWorker_BacksOffWhenCompactPending(t *testing.T) {
 }
 
 func TestRunHookMemoryExtractWorker_SkipsTerminalJobs(t *testing.T) {
+	EnableAutoExtractMemory(t)
 	t.Setenv(hookStateDirEnvKey, t.TempDir())
 	request := hookMemoryExtractRequest{
 		SessionID:      types.SessionID("skip-terminal"),
