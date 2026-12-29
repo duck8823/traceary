@@ -199,7 +199,7 @@
       "status": "pass",
       "severity": "PASS",
       "section": "Hooks",
-      "message": "no pending hook memory extraction jobs found (store-independent)",
+      "message": "automatic memory extraction is off (store-independent)",
       "hint": "",
       "fix_command": "",
       "auto_fix_available": false
@@ -605,7 +605,7 @@
           "status": "pass",
           "severity": "PASS",
           "section": "Hooks",
-          "message": "no pending hook memory extraction jobs found (store-independent)",
+          "message": "automatic memory extraction is off (store-independent)",
           "hint": "",
           "fix_command": "",
           "auto_fix_available": false

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/duck8823/traceary/domain/types"
@@ -222,4 +223,24 @@ func SetEmptyTracearyProcessSnapshotsForTest() {
 // subsequent tests stay hermetic.
 func ResetListTracearyProcessSnapshotsForTest() {
 	SetEmptyTracearyProcessSnapshotsForTest()
+}
+
+// EnableAutoExtractMemory points HOME at a config.json that turns automatic
+// memory extraction on, which is off by default.
+func EnableAutoExtractMemory(t *testing.T) {
+	t.Helper()
+	writeTestConfigJSON(t, `{"memory":{"auto_extract":true}}`)
+}
+
+func writeTestConfigJSON(t *testing.T, body string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	configDir := filepath.Join(home, ".config", "traceary")
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll(config) error = %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "config.json"), []byte(body), 0o600); err != nil {
+		t.Fatalf("WriteFile(config) error = %v", err)
+	}
 }

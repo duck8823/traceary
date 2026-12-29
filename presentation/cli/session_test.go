@@ -876,6 +876,7 @@ func TestRootCLI_SessionEndCommand_PreservesExplicitAttributionOverrides(t *test
 }
 
 func TestRootCLI_SessionEndCommand_AutoExtractUsesInheritedEventWorkspace(t *testing.T) {
+	cli.EnableAutoExtractMemory(t)
 	t.Setenv("TRACEARY_SESSION_ID", "session-extract")
 	t.Setenv("TRACEARY_CLIENT", "")
 	t.Setenv("TRACEARY_AGENT", "")

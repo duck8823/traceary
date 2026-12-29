@@ -20,6 +20,11 @@ type configFile struct {
 	Consolidation consolidationSection `json:"consolidation"`
 	WakeInjection wakeInjectionSection `json:"wake_injection"`
 	Compact       compactSection       `json:"compact"`
+	Memory        memorySection        `json:"memory"`
+}
+
+type memorySection struct {
+	AutoExtract bool `json:"auto_extract"`
 }
 
 type compactSection struct {
@@ -90,6 +95,10 @@ type readPresetFilters struct {
 // Consolidation and WakeInjection are the exceptions: see ConsolidationConfig,
 // WakeInjectionConfig, and LoadConfig.
 type Config struct {
+	// AutoExtractMemory turns on memory extraction at session and turn
+	// boundaries. It is off unless config.json sets memory.auto_extract to true,
+	// so an absent, unreadable or malformed file keeps it off.
+	AutoExtractMemory bool
 	// UILanguage is the operator-facing CLI/TUI language (en / ja). Empty
 	// string means "fall back to the built-in default language". Runtime
 	// environment overrides such as TRACEARY_LANG are resolved by the CLI
@@ -283,6 +292,7 @@ func LoadConfig() Config {
 		Consolidation:         toConsolidationConfig(file.Consolidation),
 		WakeInjection:         toWakeInjectionConfig(file.WakeInjection),
 		Compact:               toCompactConfig(file.Compact),
+		AutoExtractMemory:     file.Memory.AutoExtract,
 	}
 }
 

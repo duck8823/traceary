@@ -21,6 +21,7 @@ import (
 
 	apptypes "github.com/duck8823/traceary/application/types"
 	"github.com/duck8823/traceary/domain/types"
+	"github.com/duck8823/traceary/presentation"
 )
 
 const (
@@ -84,6 +85,10 @@ func (c *RootCLI) scheduleHookMemoryExtract(request hookMemoryExtractRequest) {
 		return
 	}
 	now := time.Now().UTC()
+	if !autoExtractMemoryEnabled() {
+		discardHookMemoryExtractQueue(now, hookMemoryExtractDoctorFixLimit)
+		return
+	}
 	jobPath, err := enqueueHookMemoryExtract(request, now)
 	if err != nil {
 		slog.Debug("hook memory extraction enqueue failed", "session_id", request.SessionID, "source_boundary", request.SourceBoundary, "error", err)
@@ -100,6 +105,37 @@ func (c *RootCLI) scheduleHookMemoryExtract(request hookMemoryExtractRequest) {
 	if launched, removed := c.drainHookMemoryExtractQueue(now, hookMemoryExtractDrainBatchLimit, jobPath); launched > 0 || removed > 0 {
 		slog.Debug("hook memory extraction queue drain", "launched", launched, "removed", removed)
 	}
+}
+
+func autoExtractMemoryEnabled() bool {
+	return presentation.LoadConfig().AutoExtractMemory
+}
+
+// discardHookMemoryExtractQueue removes requests that were queued before
+// automatic extraction was turned off. A request holds no memory: the session
+// stays in the store and can still be extracted by hand.
+func discardHookMemoryExtractQueue(now time.Time, limit int) {
+	jobs, unreadable, err := scanHookMemoryExtractJobs()
+	if err != nil {
+		slog.Debug("hook memory extraction queue scan failed", "error", err)
+		return
+	}
+	paths := make([]string, 0, len(jobs)+len(unreadable))
+	for _, job := range jobs {
+		paths = append(paths, job.Path)
+	}
+	paths = append(paths, unreadable...)
+	paths = paths[:min(len(paths), limit)]
+	for _, path := range paths {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			slog.Debug("hook memory extraction discard failed", "job", path, "error", err)
+			continue
+		}
+		_ = os.Remove(path + ".rerun")
+	}
+	// The lock of a removed job may still be held by a running worker, so it is
+	// left to the sweep, which only takes aged locks.
+	sweepHookMemoryExtractSidecars(now, limit)
 }
 
 func (c *RootCLI) launchHookMemoryExtractWorker(jobPath string) error {
@@ -205,6 +241,9 @@ func enqueueHookMemoryExtract(request hookMemoryExtractRequest, requestedAt time
 }
 
 func (c *RootCLI) runHookMemoryExtractWorker(ctx context.Context, jobPath string) error {
+	if !autoExtractMemoryEnabled() {
+		return nil
+	}
 	resolvedJobPath, err := filepath.Abs(strings.TrimSpace(jobPath))
 	if err != nil {
 		return xerrors.Errorf("failed to resolve memory extraction job path: %w", err)
@@ -817,6 +856,15 @@ func (c *RootCLI) inspectHookMemoryExtractDiagnostics(now time.Time) doctorCheck
 	jobs, unreadable, err := scanHookMemoryExtractJobs()
 	if err != nil {
 		return doctorCheck{Name: name, Status: doctorStatusFail, Message: localizef("failed to inspect memory extraction queue: %v", "memory extraction queue の検査に失敗しました: %v", err)}
+	}
+	if !autoExtractMemoryEnabled() {
+		if queued := len(jobs) + len(unreadable); queued > 0 {
+			return doctorCheck{Name: name, Status: doctorStatusPass, Message: localizef(
+				"automatic memory extraction is off; %d older queued request(s) will be discarded by later session hooks",
+				"記憶の自動抽出は無効です。以前の依頼 %d 件は、以後の session hook が破棄します", queued,
+			)}
+		}
+		return doctorCheck{Name: name, Status: doctorStatusPass, Message: Localize("automatic memory extraction is off", "記憶の自動抽出は無効です")}
 	}
 	locks, tmps := countHookMemoryExtractSidecars(now)
 	if len(jobs) == 0 && len(unreadable) == 0 && locks == 0 && tmps == 0 {
