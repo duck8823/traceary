@@ -9,6 +9,7 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 
 ### Fixed
 
+- **Claude Code の main session の記録が、終了した subagent に入らなくなりました。** これまで prompt・コマンド・transcript は、session が終わるか 24 時間たつまで、直近の subagent に記録されていました。今後は、並列の subagent がある場合も、送信元の session に記録します。subagent の終了通知は、その subagent の子セッションを終了させます。記録済みのデータは書き換えません (#2600)。
 - **別のディレクトリから session を再開できるようになりました。** これまではディレクトリが記録済みのものと違うため開始が拒否され、再試行の後に破棄されていました。再開した session は、記録済みの identity を維持します (#2603)。
 
 ## [v0.55.0] - 2026-12-29
