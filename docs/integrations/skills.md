@@ -52,7 +52,7 @@ per-host `SKILL.md` edit.
 | Host | Channel | Delivery token |
 | --- | --- | --- |
 | Claude | `Stop` exit 2 + stderr | `stop_exit_2` |
-| Codex | `Stop` exit 2 + stderr (primary); next `UserPromptSubmit` plain-text stdout (second, non-interrupting) | `stop_exit_2` / `additional_context` |
+| Codex | `Stop` exit 2 + stderr (primary); next `UserPromptSubmit` `additionalContext` envelope (second, non-interrupting) | `stop_exit_2` / `additional_context` |
 | Kimi | `Stop` exit 2 + stderr | `stop_exit_2` |
 | Gemini | `BeforeAgent` `hookSpecificOutput.additionalContext` | `additional_context` |
 | Antigravity | `Stop` `{decision:continue,reason}` | `additional_context` |

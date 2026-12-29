@@ -538,6 +538,12 @@ func TestConsolidationRequestDatasource_CodexPromptLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertDelivered(1)
+	if _, err := fx.ledger.MarkRefineOutcome(ctx, model.ConsolidationRefineStamp{
+		SessionID: "sess-prompt", Outcome: types.ConsolidationRefineAccepted, Reason: "created", ProducedBy: "agent", Generation: types.Some(1), At: now.Add(4 * time.Second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertDelivered(1) // a fulfilled request stays counted as delivered
 	none, err := fx.ledger.ClaimCodexPrompt(ctx, "sess-prompt", mustPromptToken(t, "token-three"), now.Add(4*time.Second), now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)

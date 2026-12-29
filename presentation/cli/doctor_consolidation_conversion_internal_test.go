@@ -91,6 +91,19 @@ func TestInspectConsolidationConversionRendering(t *testing.T) {
 			wantHint:   true,
 		},
 		{
+			name: "never-accepted warning keeps the 7-day clause",
+			qs: &conversionSinceStub{
+				rows:     []queryservice.ConsolidationConversionRow{{Client: "codex", Requests: 1, RequestsDelivered: 1, SessionsRequested: 1}},
+				longRows: []queryservice.ConsolidationConversionRow{{Client: "codex", Requests: 6, RequestsDelivered: 6, SessionsRequested: 3}},
+			},
+			wantStatus: doctorStatusWarn,
+			wantSub: []string{
+				"codex: 6 requests delivered in the last 30 days, none produced a refinement",
+				"codex: 1 requests / 1 sessions asked / 0 sessions refined (0%)",
+			},
+			wantHint: true,
+		},
+		{
 			name: "undelivered requests do not count as never accepted",
 			qs: &conversionSinceStub{longRows: []queryservice.ConsolidationConversionRow{{
 				Client: "codex", Requests: 9, RequestsDelivered: 4, SessionsRequested: 3,
