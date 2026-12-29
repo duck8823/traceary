@@ -7,6 +7,10 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ## [Unreleased]
 
+## [v0.55.1] - 2026-12-29
+
+v0.55.1 fixes three defects in how Claude Code sessions are recorded. Work of the main session goes to the main session again after a subagent finished, internal agents leave no empty sessions, and a session can be resumed from another directory. The store schema is unchanged, and the store grows more slowly because the empty sessions are gone (#2601).
+
 ### Fixed
 
 - **Records of the main Claude Code session no longer go to a finished subagent.** Prompts, commands and transcripts were filed under the latest subagent until the session ended or 24 hours passed. Each event now goes to the session that sent it, also with parallel subagents, and a subagent's stop ends its own child session. Existing records are not rewritten (#2600).
