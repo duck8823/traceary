@@ -364,7 +364,7 @@ Use these when you want the memory layer folded into a resume-friendly context p
 - `traceary context --handoff`
 - `traceary context`
 
-`context --handoff` returns a working-memory summary for the next session (`session handoff` was removed in v0.42.0; the v0.13.x top-level `traceary handoff` alias was removed in v0.14.0). Bare `context` is the raw-event stream.
+`context --handoff` returns a working-memory summary of the latest work in the workspace, with up to three other recent sessions to choose from (`session handoff` was removed in v0.42.0; the v0.13.x top-level `traceary handoff` alias was removed in v0.14.0). Bare `context` is the raw-event stream.
 
 ## Sanitization and redaction
 

@@ -7,10 +7,15 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ## [Unreleased]
 
+### Added
+- **`context --handoff --json` (#2577).** Returns the session, the other recent sessions and the number of omitted entries.
+
 ### Changed
+- **`context --handoff` without a session ID shows the latest work (#2577).** It used to show the session that started last, often a nearly empty subagent. It now shows the top-level session with the latest activity and useful content, leaves out the calling Claude Code or Codex session, and lists up to three other recent sessions with their host, last activity and a one-line description. The output is at most 16 KiB. With `--session-id`, the text output is unchanged.
 - **A new session always gets the essentials of the latest work (#2582).** A summary over the 2 KB budget used to be dropped whole, which left most large workspaces with nothing. It is now shortened to its purpose, change and remaining work, with the command that shows the full text. Sessions are ordered by latest activity instead of start time. No AI call is made and the text is not stored.
 
 ### Fixed
+- **`context --handoff` is fast on a large store (#2577).** Reading one session's recent commands and latest compact summary went through every such event in the store. On an 18 GB store the first run went from about 19 seconds to 2.
 - **Codex never received the refinement request (#2578).** The request starts with `[Traceary]`, and Codex parses prompt-hook output that starts with `[` or `{` as JSON, so it dropped the text while Traceary recorded it as delivered. The request is now sent as a `UserPromptSubmit` `additionalContext` envelope. `doctor` `consolidation-conversion` also warns when a host was sent at least 5 requests in 30 days and none produced a refinement.
 
 ## [v0.54.0] - 2026-12-28

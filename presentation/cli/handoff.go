@@ -24,6 +24,7 @@ type handoffCommandInput struct {
 	asOf              string
 	staleAfter        time.Duration
 	allowStale        bool
+	asJSON            bool
 }
 
 func (c *RootCLI) runHandoff(ctx context.Context, output io.Writer, input handoffCommandInput) error {
@@ -63,11 +64,23 @@ func (c *RootCLI) runHandoff(ctx context.Context, output io.Writer, input handof
 		MemoryAsOf(asOf).
 		StaleAfter(input.staleAfter).
 		AllowStale(input.allowStale)
+	if resolvedSessionID == "" {
+		latest, err := c.context.LatestHandoff(ctx, baseBuilder.Build(), callingSessions())
+		if err != nil {
+			return xerrors.Errorf("%s: %w", Localize("failed to build handoff summary", "handoff サマリーの構築に失敗しました"), err)
+		}
+		return writeLatestHandoff(output, latest, input.asJSON)
+	}
+
+	// A named session is shown in full and exactly as before: this is the
+	// command that a shortened summary points to.
 	result, err := c.context.Handoff(ctx, baseBuilder.Build())
 	if err != nil {
 		return xerrors.Errorf("%s: %w", Localize("failed to build handoff summary", "handoff サマリーの構築に失敗しました"), err)
 	}
-
+	if input.asJSON {
+		return writeHandoffJSON(output, apptypes.LatestHandoff{Pack: result}, 0)
+	}
 	return writeHandoffText(output, result)
 }
 

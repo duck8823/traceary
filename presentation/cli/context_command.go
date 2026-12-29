@@ -40,8 +40,8 @@ func (c *RootCLI) newContextCommand() *cobra.Command {
 		Use:   "context",
 		Short: Localize("Print raw recent context events, or a structured handoff with --handoff", "次の AI session に渡す生の recent context event を表示する。--handoff で構造化サマリー"),
 		Long: Localize(
-			"Print raw recent context events for the next AI session. Pass --handoff for the structured working-memory pack (TRACEARY HANDOFF labels). Pass --compact-only for the single-line resume summary. --handoff and --compact-only are mutually exclusive.",
-			"次の AI session に渡す生の recent context event を表示します。--handoff で構造化 working-memory pack（TRACEARY HANDOFF ラベル）を出します。--compact-only でセッション再開用の 1 行サマリーを出します。--handoff と --compact-only は同時に使えません。",
+			"Print raw recent context events for the next AI session. Pass --handoff for the structured working-memory pack (TRACEARY HANDOFF labels): the latest work session of the workspace in detail plus up to 3 other recent ones, or exactly the session named by --session-id. Pass --compact-only for the single-line resume summary. --handoff and --compact-only are mutually exclusive.",
+			"次の AI session に渡す生の recent context event を表示します。--handoff で構造化 working-memory pack（TRACEARY HANDOFF ラベル）を出します。workspace の直近の作業 session を詳しく、ほかの最近の session を最大 3 件付けます。--session-id を指定した場合はその session だけを出します。--compact-only でセッション再開用の 1 行サマリーを出します。--handoff と --compact-only は同時に使えません。",
 		),
 		Args: noArgsLocalized(),
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -86,6 +86,7 @@ func (c *RootCLI) newContextCommand() *cobra.Command {
 					asOf:              asOf,
 					staleAfter:        staleAfter,
 					allowStale:        allowStale,
+					asJSON:            asJSON,
 				})
 			}
 			return c.runContext(cmd.Context(), cmd.OutOrStdout(), contextCommandInput{
@@ -105,7 +106,7 @@ func (c *RootCLI) newContextCommand() *cobra.Command {
 	contextCmd.Flags().StringVar(&agent, "agent", "", Localize("filter by agent", "作業主体で絞り込む"))
 	contextCmd.Flags().StringVar(&repo, "workspace", "", Localize("filter by auxiliary workspace identifier", "補助的な workspace 識別子で絞り込む"))
 	contextCmd.Flags().IntVar(&limit, "limit", 10, Localize("maximum number of events to include", "表示件数"))
-	contextCmd.Flags().BoolVar(&asJSON, "json", false, Localize("print JSON output (raw context only)", "JSON 形式で出力する（生 context のみ）"))
+	contextCmd.Flags().BoolVar(&asJSON, "json", false, Localize("print JSON output (not with --compact-only)", "JSON 形式で出力する（--compact-only とは併用不可）"))
 	contextCmd.Flags().BoolVar(&handoff, "handoff", false, Localize("print the structured working-memory pack (TRACEARY HANDOFF)", "構造化 working-memory pack（TRACEARY HANDOFF）を出力する"))
 	contextCmd.Flags().IntVar(&recent, "recent", 5, Localize("with --handoff/--compact-only, number of recent commands to show", "--handoff/--compact-only 時に表示する直近コマンド数"))
 	contextCmd.Flags().IntVar(&memories, "memories", 5, Localize("with --handoff/--compact-only, number of durable memories to include", "--handoff/--compact-only 時に含める durable memory 数"))
@@ -121,7 +122,6 @@ func (c *RootCLI) newContextCommand() *cobra.Command {
 	)
 	contextCmd.Flags().BoolVar(&allowStale, "allow-stale", false, Localize("deprecated no-op with --handoff/--compact-only; no replacement; removal target v0.55; explicit use warns on stderr", "--handoff/--compact-only 時の非推奨 no-op。置き換え先なし。削除予定 v0.55。明示指定時は stderr に警告する"))
 	contextCmd.MarkFlagsMutuallyExclusive("handoff", "compact-only")
-	contextCmd.MarkFlagsMutuallyExclusive("json", "handoff")
 	contextCmd.MarkFlagsMutuallyExclusive("json", "compact-only")
 
 	return contextCmd

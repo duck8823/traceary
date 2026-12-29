@@ -324,13 +324,20 @@ Unknown facts are omitted or rendered as `unknown`; they are not serialized as f
 
 ### Handoff and context-pack result membership
 
-The v0.30 handoff resolver keeps the following precise contract for optional session ID `S`, requested workspace `W`, and `active_only`:
+The resolver for a named session and for `--compact-only` keeps the following precise contract for optional session ID `S`, requested workspace `W`, and `active_only`:
 
 1. Query canonical sessions by `S`, exact `W`, and `active_only`, ordered by `started_at DESC, session_id DESC`; the first row wins.
 2. Only when that query is empty and `W` is an absolute local path, visit its ancestors from closest parent to filesystem root.
 3. For each ancestor `A`, visit only sessions whose canonical workspace is exactly `A`, in `started_at DESC, session_id DESC` pages of 50, and select the first candidate whose event history contains at least one event with session ID equal to the candidate and effective workspace exactly equal to `W`.
 4. `S`, when present, and `active_only` remain filters during fallback. Remote identities never use ancestor fallback.
 5. If no candidate qualifies, return no matching session.
+
+Since v0.55.0, `context --handoff` without a session ID selects differently:
+
+1. Take the top-level sessions with canonical workspace exactly `W`, leave out the calling sessions, and order them by latest event time, then session ID, both descending. A session without events uses its start time.
+2. Keep the sessions with useful content: a stored refinement, or at least one `prompt` event and at least one `transcript`, `command_executed` or `compact_summary` event.
+3. The first one is shown in detail and the next three are listed.
+4. Only when none is left and `W` is an absolute local path, repeat this for each ancestor from closest parent to filesystem root, considering only sessions with at least one event whose effective workspace is exactly `W`.
 
 An exact canonical match therefore wins over a newer ancestor session with effective-workspace evidence.
 The selected session ID determines the handoff session metadata, recent command items, compact summary, and other event sections; those sections may contain events from every effective workspace in that session and are not re-filtered to `W`.

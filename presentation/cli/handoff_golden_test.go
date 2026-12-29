@@ -12,8 +12,7 @@ import (
 )
 
 // TestSessionHandoff_TextGoldens locks the structured handoff text shape
-// because `traceary context --handoff` does not expose a `--json` flag and
-// downstream prompt-injection / resume tooling parses the text directly.
+// because downstream prompt-injection / resume tooling parses it directly.
 // The fields and ordering ("TRACEARY HANDOFF" header, SESSION_ID,
 // WORKSPACE, LABEL, TOTAL_EVENTS, COMMAND_COUNT, AGENTS,
 // WORKING_STATE, RECENT_COMMANDS, MEMORIES) are part of the public

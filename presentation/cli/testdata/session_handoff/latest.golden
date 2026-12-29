@@ -1,0 +1,19 @@
+TRACEARY HANDOFF
+SESSION_ID: session-latest
+WORKSPACE: duck8823/traceary
+LABEL: importer
+TOTAL_EVENTS: 12
+COMMAND_COUNT: 1
+AGENTS: codex
+WORKING_STATE:
+- session_summary: Ship the importer.
+- compact_summary: -
+RECENT_COMMANDS:
+- go test ./pkg0
+RECENT_COMMAND_ITEMS:
+- event_id=event-0 summary="go test ./pkg0" returned_bytes=14 stored_bytes=80 original_bytes=80 response_truncated=false ingest_truncated=false storage_truncated=false detail="traceary show event-0"
+MEMORY_COUNTS: accepted=0 candidate=0
+MEMORIES:
+-
+OTHER_SESSIONS:
+- session_id=session-other host=claude last_activity=2026-12-01T08:00:00Z description="Fix the \"parser\""

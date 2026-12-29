@@ -1,0 +1,37 @@
+{
+  "session": {
+    "session_id": "session-latest",
+    "workspace": "duck8823/traceary",
+    "requested_workspace": "duck8823/traceary",
+    "workspace_fallback": false,
+    "label": "importer",
+    "total_events": 12,
+    "command_count": 1,
+    "agents": [
+      "codex"
+    ],
+    "session_summary": "Ship the importer.",
+    "compact_summary": "",
+    "recent_commands": [
+      {
+        "event_id": "event-0",
+        "created_at": "2026-12-01T09:00:00Z",
+        "summary": "go test ./pkg0",
+        "truncated": false
+      }
+    ],
+    "accepted_memory_count": 0,
+    "candidate_memory_count": 0,
+    "memories": [],
+    "memory_needs_review": []
+  },
+  "other_sessions": [
+    {
+      "session_id": "session-other",
+      "host": "claude",
+      "last_activity_at": "2026-12-01T08:00:00Z",
+      "description": "Fix the \"parser\""
+    }
+  ],
+  "omitted_entries": 0
+}

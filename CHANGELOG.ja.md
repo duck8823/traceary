@@ -7,10 +7,15 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 
 ## [Unreleased]
 
+### Added
+- **`context --handoff --json`（#2577）。** session、ほかの最近の session、省いた項目の件数を返します
+
 ### Changed
+- **session ID なしの `context --handoff` が直近の作業を表示する（#2577）。** これまでは最後に開始した session を表示し、ほぼ空の subagent が選ばれることがよくありました。最後の活動が最も新しく中身のある top-level session を表示し、呼び出し元の Claude Code / Codex の session は除きます。ほかの最近の session も最大 3 件、ホスト・最後の活動時刻・一行の説明つきで並べます。出力は最大 16 KiB です。`--session-id` を指定したテキスト出力は変わりません
 - **新しい session に直近の作業の要点を必ず渡す（#2582）。** これまで 2 KB の予算を超える要約は丸ごと捨てていたため、大きな workspace の多くで何も渡っていませんでした。目的・変更点・残りの作業に短縮し、全文を表示するコマンドを添えて渡します。session は開始時刻ではなく最新の活動順に選びます。AI 呼び出しは行わず、渡した文は保存しません
 
 ### Fixed
+- **大きな store で `context --handoff` が遅い問題を修正（#2577）。** 1 session の直近コマンドと最新の compact summary を読むために、store 内の同じ種別の event をすべて調べていました。18 GB の store での初回実行は約 19 秒から約 2 秒になりました
 - **Codex に refinement の依頼が届いていなかった問題を修正 (#2578)。** 依頼文は `[Traceary]` で始まります。Codex は `[` か `{` で始まる prompt hook の出力を JSON として解釈するため、文面を捨てていました。一方 Traceary は配信済みと記録していました。依頼は `UserPromptSubmit` の `additionalContext` 形式で送ります。`doctor` の `consolidation-conversion` は、過去 30 日に 5 件以上の依頼を届けたのに refinement が 1 件も作られていないホストも警告します。
 
 ## [v0.54.0] - 2026-12-28

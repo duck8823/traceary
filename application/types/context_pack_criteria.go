@@ -27,6 +27,12 @@ type ContextPackCriteria struct {
 // SessionID returns the target session filter.
 func (c ContextPackCriteria) SessionID() domtypes.SessionID { return c.sessionID }
 
+// WithSessionID returns a copy of the criteria for one session.
+func (c ContextPackCriteria) WithSessionID(sessionID domtypes.SessionID) ContextPackCriteria {
+	c.sessionID = sessionID
+	return c
+}
+
 // Workspace returns the target workspace filter.
 func (c ContextPackCriteria) Workspace() domtypes.Workspace { return c.workspace }
 

@@ -163,7 +163,14 @@ subcommand なしの `traceary` は TTY / 非 TTY とも常に help を表示し
 
 ### `traceary context`
 
-別 session や別 tool に渡すために、直近の生イベント列を表示します。`--handoff` で構造化 working-memory pack（`TRACEARY HANDOFF` ラベル）を出します。`--compact-only` で prompt injection 向けの短い summary を出します。`--compact-only` 指定時は `--recent` 未指定なら 3 に自動設定されます。`--handoff` と `--compact-only` は同時に使えません。`--json` は生イベント経路だけです。
+別 session や別 tool に渡すために、直近の生イベント列を表示します。`--handoff` で構造化 working-memory pack（`TRACEARY HANDOFF` ラベル）を出します。`--compact-only` で prompt injection 向けの短い summary を出します。`--compact-only` 指定時は `--recent` 未指定なら 3 に自動設定されます。`--handoff` と `--compact-only` は同時に使えません。`--json` は生イベント経路と `--handoff` で使えます。
+
+`--session-id`（または `TRACEARY_SESSION_ID`）を指定しない `--handoff` は、workspace の直近の作業を詳しく表示し、ほかの最近の session を最大 3 件、`OTHER_SESSIONS` に ID・ホスト・最後の活動時刻・一行の説明つきで並べます。最初の 1 件が目的の作業でなければ、`--session-id <ID>` を付けて再実行してください。
+
+- 直近の作業とは、中身のある top-level session のうち最後の活動が最も新しいものです。中身があるとは、保存済みの要約があるか、prompt に加えて回答・コマンド・compact summary のいずれかがあることです。subagent の session とほぼ空の session は飛ばします。
+- 呼び出し元の session は、Claude Code（`CLAUDE_CODE_SESSION_ID`）と Codex（`CODEX_THREAD_ID`）で特定できる場合に除きます。ほかのホストはコマンドを実行した session を示さないため、候補に含まれることがあります。
+- 出力は最大 16 KiB です。長い session 要約は要点に短縮し、全文を表示するコマンドを添えます。それでも収まらなければ memory とコマンドの項目を省き、件数を `OMITTED_ENTRIES` に示します。
+- `--session-id` を指定した場合は、その session だけを全文で表示します。
 
 構造化 `--handoff` テキストは互換用の `RECENT_COMMANDS` 文字列一覧を維持し、兄弟セクション `RECENT_COMMAND_ITEMS` を追加します。各項目は event ID、応答・保存・元データの byte 数、応答時の切り詰め有無、明示的な詳細取得コマンド `traceary show <event-id>` を示します。pack は本文の上限付き先頭部分だけを読み、command payload 全文をメモリに展開しません。
 
@@ -172,7 +179,7 @@ subcommand なしの `traceary` は TTY / 非 TTY とも常に help を表示し
 - `--session-id`
 - `--workspace`
 - `--limit`（生イベント経路）
-- `--json`（生イベント経路）
+- `--json`（生イベント経路と `--handoff`）
 - `--handoff`
 - `--recent`（`--handoff` / `--compact-only` 時）
 - `--memories`（`--handoff` / `--compact-only` 時）
@@ -186,7 +193,7 @@ subcommand なしの `traceary` は TTY / 非 TTY とも常に help を表示し
 
 ### Log-only context の互換移行
 
-handoff と compact-only は経過時間や終了マーカーにかかわらず session を選択します。生成する `STATUS` ヘッダーは削除し、人間が書いたサマリーは変更しません。生 context JSON は `resolved_session_id`、`resolved_workspace`、`events` を含む既存のオブジェクト envelope のままです（context-pack JSON 出力はありません）。
+handoff と compact-only は経過時間や終了マーカーにかかわらず session を選択します。生成する `STATUS` ヘッダーは削除し、人間が書いたサマリーは変更しません。生 context JSON は `resolved_session_id`、`resolved_workspace`、`events` を含む既存のオブジェクト envelope のままです（`--compact-only` に JSON 出力はありません）。`--handoff --json` は `session`（該当なしなら `null`）、`other_sessions`、`omitted_entries` を返します。
 `--allow-stale` と `--stale-after` は v0.53 以降、置き換え先のない非推奨 no-op として受理し、削除予定は v0.55 です。lifecycle eligibility を使わずに identity 選択と記録済み内容を保持するため、機能は失われません。この予定は削除の許可ではなく、別の public-contract PR/checkpoint 承認を必要とします。明示指定（`--allow-stale=false` と `--stale-after=0s` を含む）では、指定した flag 名、置き換え先がないこと、v0.55 を示す集約 `DEPRECATED:` notice を invocation ごとに stderr へ 1 回出します。既定では notice を出さず stdout を汚しません。boolean と duration の構文解析は維持するため、不正な値は失敗します。両 flag は引き続き `--handoff` または `--compact-only` を必要とし、両モードは同時指定できません。
 
 ## Durable memory コマンド

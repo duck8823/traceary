@@ -42,7 +42,7 @@ func (d *EventDatasource) ListRecentCommandPreviews(ctx context.Context, session
 	defer d.db.release(db)
 	// bodyRuneLimit is applied after codec hydration; the SQL no longer binds
 	// a substr length because it does not select command_text at all.
-	rows, err := db.QueryContext(ctx, selectRecentCommandPreviewsQuery, sessionID.String(), sessionID.String(), limit)
+	rows, err := db.QueryContext(ctx, selectRecentCommandPreviewsQuery, sessionID.String(), limit)
 	if err != nil {
 		return nil, xerrors.Errorf("failed to query recent command previews: %w", err)
 	}

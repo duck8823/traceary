@@ -75,9 +75,7 @@ type wakeSection struct {
 // the command that shows the full text. It never cuts a character in half and
 // returns "" when nothing useful fits.
 func WakeSummaryExcerpt(summary, sessionID string, maxBytes int64) string {
-	summary = strings.TrimSpace(strings.ToValidUTF8(summary, ""))
-	summary = strings.TrimSuffix(strings.TrimPrefix(summary, "<summary>"), "</summary>")
-	summary = strings.TrimSpace(summary)
+	summary = trimSummaryWrapper(summary)
 	if summary == "" || maxBytes <= 0 {
 		return ""
 	}
@@ -99,6 +97,12 @@ func WakeSummaryExcerpt(summary, sessionID string, maxBytes int64) string {
 		return ""
 	}
 	return body + footer
+}
+
+func trimSummaryWrapper(summary string) string {
+	summary = strings.TrimSpace(strings.ToValidUTF8(summary, ""))
+	summary = strings.TrimSuffix(strings.TrimPrefix(summary, "<summary>"), "</summary>")
+	return strings.TrimSpace(summary)
 }
 
 func wakeExcerptFooter(sessionID string) string {

@@ -275,7 +275,7 @@ Durable memory を再開向けの pack に組み込んで使いたいときは�
 - `traceary context --handoff`
 - `traceary context`
 
-`context --handoff` は次の session 向けの working-memory 要約です（`session handoff` は v0.42.0 で削除。v0.13.x までの top-level alias `traceary handoff` は v0.14.0 で削除されました）。bare `context` は生イベント列です。
+`context --handoff` は、workspace の直近の作業を次の session へ渡す working-memory 要約です。ほかの最近の session も最大 3 件、選べるように並べます（`session handoff` は v0.42.0 で削除。v0.13.x までの top-level alias `traceary handoff` は v0.14.0 で削除されました）。bare `context` は生イベント列です。
 
 ## sanitization / redaction
 

@@ -454,6 +454,10 @@ type contextUsecaseStub struct {
 	handoff      types.Optional[apptypes.ContextPack]
 	handoffErr   error
 	handoffCalls []apptypes.ContextPackCriteria
+	// candidates and latestCalling serve LatestHandoff, which otherwise
+	// answers like Handoff.
+	candidates    []apptypes.HandoffCandidate
+	latestCalling []types.SessionID
 	// handoffFn, when set, overrides the static handoff/handoffErr fields
 	// so a test can vary the response across calls (e.g. the handoff
 	// re-query that distinguishes stale-skip from missing-session).
@@ -466,6 +470,12 @@ func (s *contextUsecaseStub) Handoff(_ context.Context, criteria apptypes.Contex
 		return s.handoffFn(criteria)
 	}
 	return s.handoff, s.handoffErr
+}
+
+func (s *contextUsecaseStub) LatestHandoff(_ context.Context, criteria apptypes.ContextPackCriteria, calling []types.SessionID) (apptypes.LatestHandoff, error) {
+	s.latestCalling = calling
+	pack, err := s.Handoff(context.Background(), criteria)
+	return apptypes.LatestHandoff{Pack: pack, Candidates: s.candidates}, err
 }
 
 type bundleUsecaseStub struct {

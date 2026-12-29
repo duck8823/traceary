@@ -5,6 +5,9 @@
 -- The command line itself is not selected here: ListRecentCommandPreviews
 -- hydrates through the payload codec and rebuilds the preview in Go. A SQL
 -- prefix of the physical column would read and truncate compressed bytes.
+--
+-- The unary + keeps SQLite off the kind index. Through that index a session
+-- with few commands makes it read every command in the store (#2577).
 WITH selected AS (
     SELECT m.id,
            m.body_stored_bytes,
@@ -14,8 +17,8 @@ WITH selected AS (
            m.created_at,
            m.created_at_norm
       FROM event_metadata_projection m
-     WHERE m.kind = 'command_executed'
-       AND (? = '' OR m.session_id = ?)
+     WHERE m.session_id = ?
+       AND +m.kind = 'command_executed'
      ORDER BY m.created_at_norm DESC, m.id DESC
      LIMIT ?
 )

@@ -163,7 +163,14 @@ Useful flags:
 
 ### `traceary context`
 
-Print raw recent context events for another session or tool. Pass `--handoff` for the structured working-memory pack (`TRACEARY HANDOFF` labels). Pass `--compact-only` for the short prompt-injection summary. `--compact-only` defaults `--recent` to 3 when the flag is not set. `--handoff` and `--compact-only` are mutually exclusive. `--json` applies only to the raw-event path.
+Print raw recent context events for another session or tool. Pass `--handoff` for the structured working-memory pack (`TRACEARY HANDOFF` labels). Pass `--compact-only` for the short prompt-injection summary. `--compact-only` defaults `--recent` to 3 when the flag is not set. `--handoff` and `--compact-only` are mutually exclusive. `--json` applies to the raw-event path and to `--handoff`.
+
+Without `--session-id` (or `TRACEARY_SESSION_ID`), `--handoff` shows the latest work of the workspace in detail and lists up to three other recent sessions under `OTHER_SESSIONS`, each with its ID, host, last activity and a one-line description. If the first one is not the work you meant, run the command again with `--session-id <ID>`.
+
+- The latest work is the top-level session with the latest activity that has useful content: a stored summary, or a prompt together with an answer, a command or a compact summary. Subagent sessions and nearly empty sessions are skipped.
+- The calling session is left out when Claude Code (`CLAUDE_CODE_SESSION_ID`) or Codex (`CODEX_THREAD_ID`) identifies it. Other hosts do not say which session runs a command, so it can appear there.
+- The output is at most 16 KiB. A longer session summary is shortened to its essentials with the command that shows the full text. If that is not enough, memory and command entries are left out and `OMITTED_ENTRIES` gives their number.
+- With `--session-id`, only that session is shown, in full.
 
 The structured `--handoff` text keeps the legacy `RECENT_COMMANDS` string list and adds a sibling `RECENT_COMMAND_ITEMS` section. Each item identifies its event, reports returned/stored/original byte extent and response truncation, and includes the explicit `traceary show <event-id>` detail command. The pack reads only a bounded body prefix; it does not hydrate full command payloads.
 
@@ -172,7 +179,7 @@ Useful flags:
 - `--session-id`
 - `--workspace`
 - `--limit` (raw-event path)
-- `--json` (raw-event path)
+- `--json` (raw-event path and `--handoff`)
 - `--handoff`
 - `--recent` (with `--handoff` / `--compact-only`)
 - `--memories` (with `--handoff` / `--compact-only`)
@@ -186,7 +193,7 @@ Useful flags:
 
 ### Log-only context compatibility transition
 
-Handoff and compact-only select sessions regardless of age or an end marker. The generated `STATUS` header is removed; human summaries are unchanged. Raw context JSON remains the object envelope with `resolved_session_id`, `resolved_workspace`, and `events` (there is no context-pack JSON output).
+Handoff and compact-only select sessions regardless of age or an end marker. The generated `STATUS` header is removed; human summaries are unchanged. Raw context JSON remains the object envelope with `resolved_session_id`, `resolved_workspace`, and `events` (`--compact-only` has no JSON output). `--handoff --json` returns `session` (`null` when nothing matches), `other_sessions` and `omitted_entries`.
 `--allow-stale` and `--stale-after` remain accepted as deprecated no-ops with no replacement since v0.53, with removal target v0.55. No functionality is lost: identity selection and recorded content are preserved without lifecycle eligibility. The target does not authorize removal; a separate approved public-contract PR/checkpoint is required. Explicit use (including `--allow-stale=false` and `--stale-after=0s`) emits one aggregate `DEPRECATED:` stderr notice per invocation naming the supplied flags, no replacement, and v0.55; default invocation emits none and stdout remains clean. Boolean and duration parsing still apply, so malformed values fail. Both flags still require `--handoff` or `--compact-only`; those modes remain mutually exclusive.
 
 ## Durable memory commands
