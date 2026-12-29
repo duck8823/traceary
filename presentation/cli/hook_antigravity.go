@@ -183,7 +183,11 @@ func (c *RootCLI) runHookAntigravityPreInvocation(ctx context.Context, output io
 		// PreInvocation.
 		return xerrors.Errorf("failed to register Antigravity grouping: %w", err)
 	}
-	if existingState != sessionID {
+	ownsProcessState, err := ownsHookProcessState(ctx, antigravityHookClient, sessionID, false)
+	if err != nil {
+		return err
+	}
+	if ownsProcessState && existingState != sessionID {
 		if err := writeHookSessionState(antigravityHookClient, sessionID); err != nil {
 			return err
 		}
@@ -196,7 +200,7 @@ func (c *RootCLI) runHookAntigravityPreInvocation(ctx context.Context, output io
 	if err != nil {
 		return err
 	}
-	if canonicalWorkspace != "" {
+	if ownsProcessState && canonicalWorkspace != "" {
 		if err := writeHookWorkspaceState(antigravityHookClient, canonicalWorkspace); err != nil {
 			return err
 		}

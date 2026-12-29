@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"strings"
-	"time"
 
 	"log/slog"
 
@@ -80,10 +79,10 @@ func (c *RootCLI) runHookSubagentStart(
 	}
 
 	childSessionID := synthesizeHookChildSessionID(parentSessionID, toolUseID)
-	if _, err := c.session.StartChild(ctx, parentSessionID, childSessionID, agent, workspace, types.EventID(toolUseID), "task", time.Now()); err != nil {
+	if _, err := c.session.StartChild(ctx, parentSessionID, childSessionID, agent, workspace, types.EventID(toolUseID), "task", apptypes.OccurrenceClock(ctx).Now()); err != nil {
 		return xerrors.Errorf("failed to record subagent start: %w", err)
 	}
-	if err := writeHookActiveSubagentState(client, parentSessionID, toolUseID, childSessionID); err != nil {
+	if err := writeHookActiveSubagentState(client, parentSessionID, toolUseID, childSessionID, apptypes.OccurrenceClock(ctx).Now()); err != nil {
 		return err
 	}
 	return nil
@@ -184,7 +183,7 @@ func (c *RootCLI) runHookSubagentStop(
 				if client == claudeHookClient && isClaudeInternalAgentStop(payload) {
 					return nil
 				}
-				if _, startErr := c.session.StartChild(ctx, parentSessionID, childSessionID, childAgent, workspace, types.EventID(toolUseID), "task", time.Now()); startErr != nil {
+				if _, startErr := c.session.StartChild(ctx, parentSessionID, childSessionID, childAgent, workspace, types.EventID(toolUseID), "task", apptypes.OccurrenceClock(ctx).Now()); startErr != nil {
 					return xerrors.Errorf("failed to synthesize missing subagent start: %w", startErr)
 				}
 			} else if groups[0].ParentSessionID() != parentSessionID {

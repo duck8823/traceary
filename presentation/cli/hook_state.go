@@ -243,7 +243,7 @@ func withHookActiveSubagentStateLock(client string, parentSessionID types.Sessio
 	}
 }
 
-func writeHookActiveSubagentState(client string, parentSessionID types.SessionID, toolUseID string, childSessionID types.SessionID) error {
+func writeHookActiveSubagentState(client string, parentSessionID types.SessionID, toolUseID string, childSessionID types.SessionID, startedAt time.Time) error {
 	toolUseID = strings.TrimSpace(toolUseID)
 	if toolUseID == "" {
 		return nil
@@ -262,7 +262,7 @@ func writeHookActiveSubagentState(client string, parentSessionID types.SessionID
 		}
 		state.Children[toolUseID] = hookActiveSubagentChild{
 			ChildSessionID: childSessionID,
-			StartedAt:      time.Now().UTC(),
+			StartedAt:      startedAt.UTC(),
 		}
 		data, err := json.Marshal(state)
 		if err != nil {

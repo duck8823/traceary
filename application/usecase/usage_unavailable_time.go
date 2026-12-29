@@ -6,6 +6,7 @@ import (
 
 	"golang.org/x/xerrors"
 
+	apptypes "github.com/duck8823/traceary/application/types"
 	"github.com/duck8823/traceary/domain/model"
 	"github.com/duck8823/traceary/domain/types"
 )
@@ -33,5 +34,5 @@ func resolveUnavailableObservationTime(
 	if preferred.Unix() > 0 {
 		return preferred.UTC(), nil
 	}
-	return time.Now().UTC(), nil
+	return apptypes.OccurrenceClock(ctx).Now().UTC(), nil
 }

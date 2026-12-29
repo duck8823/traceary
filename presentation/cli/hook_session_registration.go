@@ -114,17 +114,36 @@ func (c *RootCLI) continueHookSubagentSession(payload []byte, client string) err
 
 // ownsHookProcessState reports whether a session start may set the per-process
 // session and workspace. A live delivery describes the process it runs in. A
-// replayed compact or resume can belong to another session, so it must not take over the
-// replaying process, not even one that has no session yet.
+// replayed one can belong to another session, so it must not take over a process
+// that already has one. A process without a session accepts only a start that
+// registered a new session, never a replayed compact or resume.
 func ownsHookProcessState(ctx context.Context, client string, sessionID types.SessionID, recorded bool) (bool, error) {
-	if !recorded || !isHookSpoolReplay(ctx) {
+	if !isHookSpoolReplay(ctx) {
 		return true, nil
 	}
 	current, err := readHookSessionState(client)
 	if err != nil {
 		return false, err
 	}
-	return current == sessionID, nil
+	return current == sessionID || (current == "" && !recorded), nil
+}
+
+// releaseHookProcessState clears the per-process session and workspace when a
+// session ends. The replayed end of another session leaves them in place.
+func releaseHookProcessState(ctx context.Context, client string, sessionID types.SessionID) error {
+	if isHookSpoolReplay(ctx) {
+		current, err := readHookSessionState(client)
+		if err != nil {
+			return err
+		}
+		if current != sessionID {
+			return nil
+		}
+	}
+	if err := clearHookSessionState(client); err != nil {
+		return err
+	}
+	return clearHookWorkspaceState(client)
 }
 
 func syncHookWorkspaceState(client string, workspace types.Workspace) error {

@@ -978,6 +978,9 @@ func (c *RootCLI) runHookTranscriptWithBlocks(
 			// `transcriptExtractorFor` before their hook is wired.
 			return false, "", nil
 		}
+		if client == claudeHookClient && isHookSpoolReplay(ctx) {
+			extractor = extractReplayedClaudeTranscript
+		}
 		extracted, ok := extractor(payload)
 		if !ok || len(extracted) == 0 {
 			return false, "", nil

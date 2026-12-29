@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	apptypes "github.com/duck8823/traceary/application/types"
 	"github.com/duck8823/traceary/application/usecase"
 	"github.com/duck8823/traceary/domain/model"
 )
@@ -103,6 +104,23 @@ func TestGrokUsageCapture_ReusesFirstWriteTimeOnReplay(t *testing.T) {
 	for _, observation := range repository.observations {
 		if !observation.Descriptor().ObservedAt().Equal(firstObserved) {
 			t.Fatalf("replay observed_at = %s, want %s", observation.Descriptor().ObservedAt(), firstObserved)
+		}
+	}
+}
+
+func TestGeminiUsageCapture_UsesTheReceivedTimeOfAReplayedDelivery(t *testing.T) {
+	repository := newGoogleUsageRepositoryStub()
+	receivedAt := time.Date(2026, 9, 1, 2, 3, 4, 0, time.UTC)
+	result, err := usecase.NewGeminiUsageCaptureUsecase(repository).CaptureInteractiveUnavailable(
+		apptypes.WithOccurredAt(t.Context(), receivedAt),
+		usecase.GeminiUsageCaptureInput{SessionID: "session-1", DeliveryID: "delivery-1"},
+	)
+	if err != nil || result.Unavailable != 1 {
+		t.Fatalf("CaptureInteractiveUnavailable() = (%+v, %v)", result, err)
+	}
+	for _, observation := range repository.observations {
+		if got := observation.Descriptor().ObservedAt(); !got.Equal(receivedAt) {
+			t.Fatalf("observed_at = %s, want %s", got, receivedAt)
 		}
 	}
 }

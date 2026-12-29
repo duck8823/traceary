@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/duck8823/traceary/domain/types"
 )
@@ -116,7 +117,7 @@ func TestHookSessionBoundStatePaths_DoNotAliasSanitizedCollidingSessionIDs(t *te
 	if wakeHit {
 		t.Fatal("wake-injecting a/b must not skip a:b")
 	}
-	if err := writeHookActiveSubagentState(client, slash, "tool-1", types.SessionID("child-slash")); err != nil {
+	if err := writeHookActiveSubagentState(client, slash, "tool-1", types.SessionID("child-slash"), time.Now()); err != nil {
 		t.Fatalf("writeHookActiveSubagentState(a/b): %v", err)
 	}
 	child, ok, err := readHookActiveSubagentStateForTool(client, colon, "tool-1")

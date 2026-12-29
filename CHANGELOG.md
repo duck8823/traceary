@@ -7,6 +7,10 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ## [Unreleased]
 
+### Fixed
+
+- **Records saved by a later retry keep their original time.** When a hook could not save a record, the retry stored it with the time of the retry, so old work appeared in today's history. It now uses the time the hook received the record. A retry also no longer changes which session the running process belongs to, and a retried Claude reply is the reply from that turn, not the newest one in the transcript file (#2623).
+
 ## [v0.55.3] - 2026-12-29
 
 v0.55.3 fixes session summaries in Codex. A summary that Traceary asks for is now much less likely to be declined for lack of evidence. The store schema and the stored data do not change (#2617).

@@ -477,6 +477,7 @@ func (c *RootCLI) replayHookSpoolRecord(ctx context.Context, record hookSpoolRec
 	ctx = context.WithValue(ctx, hookWorkspaceCaptureContextKey{}, hookWorkspaceCapture{value: record.ResolvedWorkspace, failed: record.WorkspaceCaptureFailed})
 	ctx = context.WithValue(ctx, hookSpoolReceiptContextKey{}, record.ReceiptID)
 	ctx = context.WithValue(ctx, hookSpoolReplayContextKey{}, true)
+	ctx = apptypes.WithOccurredAt(ctx, record.CreatedAt)
 	input := record.payloadReader()
 	dbPath := record.DBPath
 	client := record.Client
@@ -1212,6 +1213,15 @@ func requeueHookSpoolDeadLettersUntil(ctx context.Context, now time.Time, dryRun
 	}
 }
 
+// hookSpoolRequeueTime orders requeued records by when they were received, so a
+// session start is replayed before the events that depend on it.
+func hookSpoolRequeueTime(record hookSpoolRecord, now time.Time) time.Time {
+	if record.CreatedAt.IsZero() || record.CreatedAt.After(now) {
+		return now
+	}
+	return record.CreatedAt
+}
+
 func requeueHookSpoolDeadLettersLimited(ctx context.Context, now time.Time, dryRun bool, limit int) (requeued, skipped, remaining int, err error) {
 	dir, err := hookSpoolDir()
 	if err != nil {
@@ -1261,7 +1271,7 @@ func requeueHookSpoolDeadLettersLimited(ctx context.Context, now time.Time, dryR
 		}
 		name := fmt.Sprintf(
 			"zz-retry-%s-%s.json",
-			now.UTC().Format("20060102T150405.000000000Z"),
+			hookSpoolRequeueTime(record, now).UTC().Format("20060102T150405.000000000Z"),
 			hex.EncodeToString(random),
 		)
 		dest := filepath.Join(dir, name)

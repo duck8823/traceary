@@ -259,7 +259,7 @@ func (u *sessionUsecase) StartChild(
 		return nil, xerrors.Errorf("failed to start child session: spawn event ID must not be empty")
 	}
 	if startedAt.IsZero() {
-		startedAt = time.Now()
+		startedAt = apptypes.OccurrenceClock(ctx).Now()
 	}
 
 	parentResult, err := u.sessionRepo.FindByID(ctx, parentID)
@@ -568,7 +568,7 @@ func (u *sessionUsecase) buildBoundaryEvent(
 	if err != nil {
 		return nil, xerrors.Errorf("failed to generate event ID: %w", err)
 	}
-	event, err := model.NewEvent(eventID, kind, client, agent, sessionID, workspace, sessionBoundaryBody(kind))
+	event, err := model.NewEventWithClock(eventID, kind, client, agent, sessionID, workspace, sessionBoundaryBody(kind), apptypes.OccurrenceClock(ctx))
 	if err != nil {
 		return nil, xerrors.Errorf("failed to build session boundary event: %w", err)
 	}
