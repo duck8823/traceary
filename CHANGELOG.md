@@ -24,6 +24,7 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ### Removed
 - **macOS Desktop (#2584).** The read-only SwiftUI app, its `make desktop/test` and `make desktop/app` targets, and the plan to measure an interactive app are gone. The app was source only and never part of a release. `traceary daemon` and `traceary runtime` stay as experimental commands, and their default directory is unchanged. `traceary report quota` and the details in `doctor --json` stay too.
+- **`context --allow-stale` / `--stale-after` (#2593).** Both were no-ops since v0.53. They now fail as unknown flags, so drop them from scripts. Session selection and output are unchanged.
 
 ## [v0.54.0] - 2026-12-28
 

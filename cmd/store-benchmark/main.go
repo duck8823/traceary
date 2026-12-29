@@ -310,7 +310,7 @@ type handoffCardinality struct{ Commands, Memories int }
 
 func benchmarkHandoff(ctx context.Context, path string, iterations int, expected *handoffCardinality) (caseResult, error) {
 	operation := func(database *infra.Database) error {
-		pack, err := usecase.NewContextUsecase(infra.NewSessionDatasource(database), infra.NewEventDatasource(database), infra.NewMemoryDatasource(database)).Handoff(ctx, apptypes.NewContextPackCriteriaBuilder().AllowStale(true).RecentCommandsLimit(10).MemoryLimit(10).Build())
+		pack, err := usecase.NewContextUsecase(infra.NewSessionDatasource(database), infra.NewEventDatasource(database), infra.NewMemoryDatasource(database)).Handoff(ctx, apptypes.NewContextPackCriteriaBuilder().RecentCommandsLimit(10).MemoryLimit(10).Build())
 		if err != nil {
 			return fmt.Errorf("execute production handoff orchestration: %w", err)
 		}

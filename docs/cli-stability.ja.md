@@ -78,9 +78,7 @@ v0.35 時点の admin コマンド：
 - マイナー境界 (`v0.N.0` → `v0.(N+1).0`)、および v1.0 以降の `v1.x` マイナー間でも、新マイナーの `traceary hooks install` が互換 script を再生成し、CHANGELOG で「hook を再インストールする必要がある」旨を案内することを前提に、改名・削除・引数形状変更を公開の stderr 非推奨フローを通さずに行ってよい。
 - 新しい hidden ランタイム入口の追加も同じルール。マイナー境界で追加してよく、同じバージョンの `traceary hooks install` 更新と組で出荷する。
 
-現在非推奨：
-
-- `traceary context --allow-stale` / `--stale-after`（#2399）：v0.53 以降は置き換え先のない非推奨 no-op、削除予定 v0.55。明示指定した flag 名を集約した `DEPRECATED:` stderr notice を 1 回出します（既定・不正モードでは出しません）。経過時間・終了状態の適格性を使わず identity 選択と記録済み内容を保持するため、機能は失われません。実際の削除には別 PR/checkpoint の承認が必要です。
+現在非推奨：なし
 
 ### 柱ごとの棚卸し（v0.35）
 
@@ -90,6 +88,7 @@ v0.35 時点の admin コマンド：
 
 過去の削除履歴：
 
+- v0.55.0 で削除（#2593）: `traceary context --allow-stale` / `--stale-after`。呼び出しは unknown flag として非ゼロ終了し、`DEPRECATED` 通知は出しません。どちらも v0.53（#2399）以降は効果がなく、経過時間や終了マーカーにかかわらず session を選ぶため、置き換えは不要です。
 - v0.49.0 で削除（#2326）: `store compact --archive` / `--archive-verify` / `--archive-restore` / `--retention-plan` / `--retention-apply` と残りの archive/retention flag、`hook archive_auto`、`config.json` の `retention.mode=archive_then_gc`。呼び出しは unknown flag/command として非ゼロ終了し、`DEPRECATED` 通知は出しません。offline migration 84 は空の `archive_segments` を DROP（`minimum_reader_version` 40）し、非空テーブルは拒否します。既存 archive package は Traceary 0.48.2 に pin して取り出します。`bundle` と `store backup` は残します。hook session GC は `runOpportunisticSessionGC` です。
 - v0.49.0 で削除（#2319）: `store compact --projection-rebuild` / `--projection-abort` / `--index-family-bytes` / `--decoded-bytes` / `--recent-age` / `--lock-time` と search-projection 世代 lifecycle。呼び出しは unknown flag として非ゼロ終了し、`DEPRECATED` 通知は出しません。検索は two-tier 読み取り経路。物理 DROP は `traceary doctor --fix` 経由の offline migration 80 です。
 - v0.43.0 で削除（#2125）: `traceary hooks guide`。呼び出しは unknown subcommand として非ゼロ終了し、`DEPRECATED` 通知は出しません。one-minor deprecation window の明示的なポリシー例外です（owner 決定 2026-08-18、#2108）。代わりに `traceary hooks install --dry-run`（stderr が `想定 config path: <resolved>` を出し、stdout は貼り付け可能な config のまま）と `docs/hooks/README.ja.md` の client 注記を使います。書き込みは `traceary hooks install --client <c>` です。

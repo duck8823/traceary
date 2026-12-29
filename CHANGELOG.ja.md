@@ -24,6 +24,7 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 
 ### Removed
 - **macOS Desktop（#2584）。** 読み取り専用の SwiftUI アプリ、`make desktop/test` と `make desktop/app`、対話型アプリの計測計画を削除しました。アプリはソースのみの提供で、リリースに含めたことはありません。`traceary daemon` と `traceary runtime` は試験的なコマンドとして残し、既定のディレクトリも変えません。`traceary report quota` と `doctor --json` の詳細も残します
+- **`context --allow-stale` / `--stale-after`（#2593）。** どちらも v0.53 以降は効果のない flag でした。指定すると unknown flag として失敗するため、script から外してください。session の選び方と出力は変わりません。
 
 ## [v0.54.0] - 2026-12-28
 

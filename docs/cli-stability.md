@@ -78,9 +78,7 @@ Stability and deprecation expectations for these runtime entrypoints:
 - Across minor boundaries (`v0.N.0` → `v0.(N+1).0`) and across `v1.x` minors once v1.0 ships, they may be renamed, removed, or have their argument shape changed without going through the public stderr deprecation flow, provided the new minor's `traceary hooks install` regenerates compatible scripts and the changelog calls out that hooks must be reinstalled to upgrade.
 - Adding a new hidden runtime entrypoint follows the same rule: it is allowed at any minor boundary as long as it is paired with a same-version `traceary hooks install` update.
 
-Currently deprecated:
-
-- `traceary context --allow-stale` / `--stale-after` (#2399): deprecated no-ops with no replacement since v0.53; removal target v0.55. One aggregate `DEPRECATED:` stderr notice names explicitly supplied flags (default and invalid modes emit none). Nothing is lost: identity selection and recorded content remain available without age/end eligibility. Actual flag removal requires a separate approved PR/checkpoint.
+Currently deprecated: none.
 
 ### Pillar inventory (v0.35)
 
@@ -90,6 +88,7 @@ A command is removed only for empty backing data, duplication, or serving no pil
 
 Historical removal log:
 
+- Removed in v0.55.0 (#2593): `traceary context --allow-stale` / `--stale-after`. Invocations fail as unknown flags with a non-zero exit and no `DEPRECATED` notice. No replacement is needed: both were no-ops since v0.53 (#2399), and sessions are selected regardless of age or an end marker.
 - Removed in v0.49.0 (#2326): `store compact --archive` / `--archive-verify` / `--archive-restore` / `--retention-plan` / `--retention-apply` and the rest of the archive/retention flag set, plus `hook archive_auto` and `config.json` `retention.mode=archive_then_gc`. Invocations fail as unknown flags/commands with a non-zero exit and no `DEPRECATED` notice. Offline migration 84 drops empty `archive_segments` (`minimum_reader_version` 40) and refuses a non-empty table. Pin Traceary 0.48.2 to retrieve existing archive packages. `bundle` and `store backup` stay. Hook session GC remains `runOpportunisticSessionGC`.
 - Removed in v0.49.0 (#2319): `store compact --projection-rebuild` / `--projection-abort` / `--index-family-bytes` / `--decoded-bytes` / `--recent-age` / `--lock-time`, plus the search-projection generation lifecycle. Invocations fail as unknown flags with a non-zero exit and no `DEPRECATED` notice. Search uses the two-tier read path. The physical DROP is offline migration 80 via `traceary doctor --fix`.
 - Removed in v0.43.0 (#2125): `traceary hooks guide`. Invocations fail as an unknown subcommand with a non-zero exit and no `DEPRECATED` notice. This is an explicit policy exception to the one-minor deprecation window (owner decision 2026-08-18, recorded in #2108). Use `traceary hooks install --dry-run` (stderr names `Expected config path: <resolved>`; stdout stays the pasteable config) plus `docs/hooks/README.md` for client notes. `traceary hooks install --client <c>` writes the file.
