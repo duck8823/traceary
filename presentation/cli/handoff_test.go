@@ -350,6 +350,35 @@ func TestRootCLI_HandoffCommand(t *testing.T) {
 	})
 }
 
+func TestContextSummaryKeepsHumanStatusOnly(t *testing.T) {
+	for _, lang := range []string{"en", "ja"} {
+		for _, mode := range []string{"--handoff", "--compact-only"} {
+			t.Run(lang+" "+mode, func(t *testing.T) {
+				t.Setenv("TRACEARY_LANG", lang)
+				pack := apptypes.ContextPackOf("session-old", "workspace", "", 2, 1, nil, apptypes.WorkingStateOf("STATUS: ended", "preserved compact"), []string{"recent command"}, nil)
+				ctxStub := &contextUsecaseStub{handoff: types.Some(pack)}
+				stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+				cmd := cli.NewRootCLI(cli.WithStoreManagement(&storeManagementUsecaseStub{}), cli.WithContext(ctxStub)).Command()
+				cmd.SetOut(stdout)
+				cmd.SetErr(stderr)
+				cmd.SetArgs([]string{"context", mode, "--db-path", filepath.Join(t.TempDir(), "traceary.db")})
+				if err := cmd.Execute(); err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(stdout.String(), "\nSTATUS:") {
+					t.Fatalf("generated status header is back:\n%s", stdout.String())
+				}
+				if !strings.Contains(stdout.String(), "STATUS: ended") {
+					t.Fatalf("human summary lost:\n%s", stdout.String())
+				}
+				if stderr.Len() != 0 {
+					t.Fatalf("stderr = %q, want empty", stderr.String())
+				}
+			})
+		}
+	}
+}
+
 func TestContextRemovedStaleFlags(t *testing.T) {
 	for _, args := range [][]string{
 		{"--handoff", "--allow-stale"},
@@ -357,10 +386,11 @@ func TestContextRemovedStaleFlags(t *testing.T) {
 		{"--compact-only", "--allow-stale=false"},
 		{"--compact-only", "--stale-after=0s"},
 		{"--allow-stale"},
+		{"--stale-after", "1h"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			ctxStub := &contextUsecaseStub{}
-			cmd := cli.NewRootCLI(cli.WithStoreManagement(&storeManagementUsecaseStub{}), cli.WithContext(ctxStub)).Command()
+			ctxStub, store := &contextUsecaseStub{}, &storeManagementUsecaseStub{}
+			cmd := cli.NewRootCLI(cli.WithStoreManagement(store), cli.WithContext(ctxStub)).Command()
 			out, errs := &bytes.Buffer{}, &bytes.Buffer{}
 			cmd.SetOut(out)
 			cmd.SetErr(errs)
@@ -369,11 +399,36 @@ func TestContextRemovedStaleFlags(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "unknown flag") {
 				t.Fatalf("Execute() error = %v, want unknown flag", err)
 			}
-			if len(ctxStub.handoffCalls) != 0 {
-				t.Fatal("removed flags reached handoff")
+			if len(ctxStub.handoffCalls) != 0 || store.initCalled {
+				t.Fatal("removed flags reached the store")
 			}
 			if strings.Contains(out.String()+errs.String(), "DEPRECATED:") {
 				t.Fatalf("unexpected deprecation notice: %s", errs.String())
+			}
+		})
+	}
+}
+
+func TestContextHelpOmitsRemovedStaleFlags(t *testing.T) {
+	for _, lang := range []string{"en", "ja"} {
+		t.Run(lang, func(t *testing.T) {
+			t.Setenv("TRACEARY_LANG", lang)
+			cmd := cli.NewRootCLI().Command()
+			out, errs := &bytes.Buffer{}, &bytes.Buffer{}
+			cmd.SetOut(out)
+			cmd.SetErr(errs)
+			cmd.SetArgs([]string{"context", "--help"})
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), "--handoff") {
+				t.Fatalf("help = %q, want the context flags", out.String())
+			}
+			if strings.Contains(out.String(), "allow-stale") || strings.Contains(out.String(), "stale-after") {
+				t.Fatalf("help still lists a removed flag:\n%s", out.String())
+			}
+			if errs.Len() != 0 {
+				t.Fatalf("stderr = %q, want empty", errs.String())
 			}
 		})
 	}
