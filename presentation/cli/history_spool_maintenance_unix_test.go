@@ -49,8 +49,12 @@ func TestOwnedHistorySpoolReplayProcessHelper(t *testing.T) {
 	root := newHistorySpoolReplayRoot(t, os.Getenv("TRACEARY_TEST_HISTORY_STORE"))
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	defer cancel()
-	replayed, failed := root.drainHookSpoolRecords(ctx, 5)
-	if err := json.NewEncoder(os.Stdout).Encode(map[string]int{"replayed": replayed, "failed": failed}); err != nil {
+	result := root.drainHookSpoolRecordsDetailed(ctx, 5, time.Time{})
+	halted := ""
+	if result.Halted != nil {
+		halted = result.Halted.Error()
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"replayed": result.Replayed, "failed": result.Failed + result.Unreadable, "halted": halted}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -174,7 +178,7 @@ func TestHistoryFilesystemSpoolReplaysAfterRealCompactionWithoutDuplicatingCaptu
 	if err != nil {
 		t.Fatal(err)
 	}
-	drain := func() (int, int) {
+	drain := func() (int, int, string) {
 		t.Helper()
 		childCtx, stop := context.WithTimeout(ctx, 4*time.Second)
 		defer stop()
@@ -191,13 +195,14 @@ func TestHistoryFilesystemSpoolReplaysAfterRealCompactionWithoutDuplicatingCaptu
 			t.Fatalf("spool helper stdout mismatch: %.1000s", out)
 		}
 		var result struct {
-			Replayed int `json:"replayed"`
-			Failed   int `json:"failed"`
+			Replayed int    `json:"replayed"`
+			Failed   int    `json:"failed"`
+			Halted   string `json:"halted"`
 		}
 		if e = json.Unmarshal(document, &result); e != nil {
 			t.Fatal(e)
 		}
-		return result.Replayed, result.Failed
+		return result.Replayed, result.Failed, result.Halted
 	}
 	release, err := (sqlite.StoreLeaseCoordinator{}).AcquireExclusive(ctx, path)
 	if err != nil {
@@ -207,11 +212,13 @@ func TestHistoryFilesystemSpoolReplaysAfterRealCompactionWithoutDuplicatingCaptu
 	if _, err = history.Page(ctx, request); !errors.Is(err, app.ErrRuntimeBusy) {
 		t.Fatal("history borrowed actual exclusive lease", err)
 	}
-	if replayed, failed := drain(); replayed != 0 || failed != 1 {
+	replayed, failed, halted := drain()
+	if replayed != 0 || failed != 0 {
 		t.Fatal("separate-process capture ignored real maintenance", replayed, failed)
 	}
-	// Production CAS requeue deliberately renames to a new retry-tail path.
-	// Receipt identity, not a stale pathname, is the durable delivery identity.
+	if !strings.Contains(halted, (&apptypes.StoreMaintenancePendingError{}).Error()) {
+		t.Fatal("drain was not stopped by the actual exclusive maintenance boundary", halted)
+	}
 	queued, err := listHookSpoolRecordPaths()
 	if err != nil || len(queued) != 1 {
 		t.Fatal("failed real drain lost or duplicated queue ownership", err)
@@ -225,11 +232,8 @@ func TestHistoryFilesystemSpoolReplaysAfterRealCompactionWithoutDuplicatingCaptu
 	if err = json.Unmarshal(requeued, &retained); err != nil {
 		t.Fatal(err)
 	}
-	if retained.ReceiptID != record.ReceiptID || retained.Payload != record.Payload || retained.AttemptCount != 1 || retained.ResolvedWorkspace == nil || *retained.ResolvedWorkspace != repo {
+	if retained.ReceiptID != record.ReceiptID || retained.Payload != record.Payload || retained.AttemptCount != 0 || retained.ResolvedWorkspace == nil || *retained.ResolvedWorkspace != repo {
 		t.Fatal("actual claim/requeue lost receipt/acquired workspace")
-	}
-	if !strings.Contains(retained.LastError, (&apptypes.StoreMaintenancePendingError{}).Error()) {
-		t.Fatal("requeue was not caused by the actual exclusive maintenance boundary", retained.LastError)
 	}
 	release()
 	if got := walk(); !reflect.DeepEqual(got, []string{"baseline-note"}) {
@@ -248,7 +252,7 @@ func TestHistoryFilesystemSpoolReplaysAfterRealCompactionWithoutDuplicatingCaptu
 	if err != nil || os.SameFile(before, after) {
 		t.Fatal("no actual store exchange", err)
 	}
-	if replayed, failed := drain(); replayed != 1 || failed != 0 {
+	if replayed, failed, _ := drain(); replayed != 1 || failed != 0 {
 		t.Fatal("production filesystem replay failed after compaction", replayed, failed)
 	}
 	if _, err = os.Stat(pending); !os.IsNotExist(err) {
@@ -263,7 +267,7 @@ func TestHistoryFilesystemSpoolReplaysAfterRealCompactionWithoutDuplicatingCaptu
 	if err = os.WriteFile(pending, original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if replayed, failed := drain(); replayed != 1 || failed != 0 {
+	if replayed, failed, _ := drain(); replayed != 1 || failed != 0 {
 		t.Fatal("exact spool redelivery failed", replayed, failed)
 	}
 	if got := walk(); !reflect.DeepEqual(got, first) {

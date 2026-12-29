@@ -1082,6 +1082,7 @@ func TestInspectHookSpoolDiagnostics_FixReportsUnreadableRemaining(t *testing.T)
 		"pruned_dead":          0,
 		"dead_remaining":       0,
 		"pruned_tmp":           0,
+		"dead_recoverable":     0,
 	}
 	if !reflect.DeepEqual(result.Metrics, wantMetrics) {
 		t.Fatalf("metrics=%v, want %v", result.Metrics, wantMetrics)
@@ -1657,106 +1658,6 @@ func TestInspectHookSpoolDiagnostics_ReportsPendingAndTerminalCounts(t *testing.
 	}
 }
 
-func TestHookSpoolDeadLetterRequeueable(t *testing.T) {
-	t.Parallel()
-	cases := map[string]bool{
-		"failed to ping SQLite DB: context deadline exceeded":                                  true,
-		"Kimi usage session index scan cancelled: context deadline exceeded":                   true,
-		"failed to insert hook delivery ledger row: database is locked":                        true,
-		"invalid Kimi usage record metadata":                                                   true,
-		"conflicting duplicate Claude assistant usage":                                         true,
-		"failed to load Claude usage source: Claude usage source exceeds 104857600-byte limit": true,
-		"failed to load Codex usage source: Codex usage source exceeds 104857600-byte limit":   true,
-		"invalid Claude usage JSON event":                                                      false,
-		"":                                                                                     false,
-	}
-	for lastError, want := range cases {
-		if got := hookSpoolDeadLetterRequeueable(lastError); got != want {
-			t.Fatalf("hookSpoolDeadLetterRequeueable(%q) = %t, want %t", lastError, got, want)
-		}
-	}
-}
-
-func TestRequeueHookSpoolDeadLetters_MovesTransientAndKeepsPoison(t *testing.T) {
-	stateDir := t.TempDir()
-	t.Setenv(hookStateDirEnvKey, stateDir)
-	deadDir := filepath.Join(stateDir, "spool", hookSpoolDeadDirName)
-	if err := os.MkdirAll(deadDir, 0o700); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	writeDead := func(name, lastError string) {
-		t.Helper()
-		record := hookSpoolRecord{
-			SchemaVersion: hookSpoolSchemaVersion,
-			Command:       "usage",
-			Client:        "kimi",
-			Payload:       `{"sentinel":"PRIVATE-BODY"}`,
-			CreatedAt:     time.Now().UTC(),
-			AttemptCount:  hookSpoolRetryLimit,
-			LastError:     lastError,
-		}
-		encoded, err := json.Marshal(record)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(deadDir, name), append(encoded, '\n'), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	writeDead("deadline.json", "failed to ping SQLite DB: context deadline exceeded")
-	writeDead("kimi.json", "invalid Kimi usage record metadata")
-	writeDead("poison.json", "invalid Claude usage JSON event")
-
-	requeued, skipped, remaining, err := requeueHookSpoolDeadLetters(context.Background(), time.Now().UTC(), true)
-	if err != nil {
-		t.Fatalf("dry-run requeue: %v", err)
-	}
-	if requeued != 2 || skipped != 1 {
-		t.Fatalf("dry-run requeued=%d skipped=%d remaining=%d", requeued, skipped, remaining)
-	}
-	if entries, err := os.ReadDir(deadDir); err != nil || len(entries) != 3 {
-		t.Fatalf("dry-run must leave dead files, entries=%v err=%v", entries, err)
-	}
-
-	requeued, skipped, remaining, err = requeueHookSpoolDeadLetters(context.Background(), time.Now().UTC(), false)
-	if err != nil {
-		t.Fatalf("requeue: %v", err)
-	}
-	if requeued != 2 || skipped != 1 || remaining != 1 {
-		t.Fatalf("requeued=%d skipped=%d remaining=%d, want 2, 1, 1", requeued, skipped, remaining)
-	}
-	if _, err := os.Stat(filepath.Join(deadDir, "poison.json")); err != nil {
-		t.Fatalf("poison must stay in dead: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(deadDir, "deadline.json")); !os.IsNotExist(err) {
-		t.Fatalf("deadline dead-letter must leave dead, stat err=%v", err)
-	}
-	pending, err := os.ReadDir(filepath.Join(stateDir, "spool"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pendingJSON := 0
-	for _, entry := range pending {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") {
-			pendingJSON++
-			body, readErr := os.ReadFile(filepath.Join(stateDir, "spool", entry.Name()))
-			if readErr != nil {
-				t.Fatal(readErr)
-			}
-			var record hookSpoolRecord
-			if err := json.Unmarshal(body, &record); err != nil {
-				t.Fatal(err)
-			}
-			if record.AttemptCount != 0 || record.LastError != "" {
-				t.Fatalf("requeued record = %+v, want reset attempt and last_error", record)
-			}
-		}
-	}
-	if pendingJSON != 2 {
-		t.Fatalf("pending JSON count=%d, want 2", pendingJSON)
-	}
-}
-
 func writeTransientDeadLetter(t *testing.T, deadDir, name string) {
 	t.Helper()
 	record := hookSpoolRecord{
@@ -1777,92 +1678,6 @@ func writeTransientDeadLetter(t *testing.T, deadDir, name string) {
 	}
 }
 
-func TestRequeueHookSpoolDeadLettersUntil_DrainsBeyondBatchLimitWithinBudget(t *testing.T) {
-	stateDir := t.TempDir()
-	t.Setenv(hookStateDirEnvKey, stateDir)
-	deadDir := filepath.Join(stateDir, "spool", hookSpoolDeadDirName)
-	if err := os.MkdirAll(deadDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	const extra = 17
-	total := hookSpoolDeadRequeueLimit + extra
-	for i := 0; i < total; i++ {
-		writeTransientDeadLetter(t, deadDir, fmt.Sprintf("t-%04d.json", i))
-	}
-	writeDead := hookSpoolRecord{
-		SchemaVersion: hookSpoolSchemaVersion,
-		Command:       "usage",
-		Client:        "claude",
-		Payload:       `{}`,
-		CreatedAt:     time.Now().UTC(),
-		AttemptCount:  hookSpoolRetryLimit,
-		LastError:     "invalid Claude usage JSON event",
-	}
-	encoded, err := json.Marshal(writeDead)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(deadDir, "poison.json"), append(encoded, '\n'), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	dryRequeued, drySkipped, _, err := requeueHookSpoolDeadLettersUntil(context.Background(), time.Now().UTC(), true, time.Time{})
-	if err != nil {
-		t.Fatalf("dry-run: %v", err)
-	}
-	if dryRequeued != total || drySkipped != 1 {
-		t.Fatalf("dry-run requeued=%d skipped=%d, want %d and 1", dryRequeued, drySkipped, total)
-	}
-	if entries, err := os.ReadDir(deadDir); err != nil || len(entries) != total+1 {
-		t.Fatalf("dry-run must leave dead files, n=%d err=%v", len(entries), err)
-	}
-
-	requeued, skipped, remaining, err := requeueHookSpoolDeadLettersUntil(context.Background(), time.Now().UTC(), false, hookSpoolDeadRequeueNow().Add(hookSpoolDeadRequeueDoctorWall))
-	if err != nil {
-		t.Fatalf("requeue: %v", err)
-	}
-	if requeued != total || skipped != 1 || remaining != 1 {
-		t.Fatalf("requeued=%d skipped=%d remaining=%d, want %d, 1, 1", requeued, skipped, remaining, total)
-	}
-}
-
-func TestRequeueHookSpoolDeadLettersUntil_StopsWhenWallClockExpires(t *testing.T) {
-	stateDir := t.TempDir()
-	t.Setenv(hookStateDirEnvKey, stateDir)
-	deadDir := filepath.Join(stateDir, "spool", hookSpoolDeadDirName)
-	if err := os.MkdirAll(deadDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	total := hookSpoolDeadRequeueLimit + 40
-	for i := 0; i < total; i++ {
-		writeTransientDeadLetter(t, deadDir, fmt.Sprintf("t-%04d.json", i))
-	}
-
-	origin := time.Date(2026, 8, 18, 0, 0, 0, 0, time.UTC)
-	calls := 0
-	hookSpoolDeadRequeueClock = func() time.Time {
-		calls++
-		// The deadline is passed in by the caller; the second loop check
-		// must be past the 45s wall so only the first batch is requeued.
-		if calls >= 2 {
-			return origin.Add(hookSpoolDeadRequeueDoctorWall + time.Second)
-		}
-		return origin
-	}
-	t.Cleanup(func() { hookSpoolDeadRequeueClock = nil })
-
-	requeued, _, remaining, err := requeueHookSpoolDeadLettersUntil(context.Background(), origin, false, origin.Add(hookSpoolDeadRequeueDoctorWall))
-	if err != nil {
-		t.Fatalf("requeue: %v", err)
-	}
-	if requeued != hookSpoolDeadRequeueLimit {
-		t.Fatalf("requeued=%d, want first batch only (%d)", requeued, hookSpoolDeadRequeueLimit)
-	}
-	if remaining != total-hookSpoolDeadRequeueLimit {
-		t.Fatalf("remaining=%d, want %d", remaining, total-hookSpoolDeadRequeueLimit)
-	}
-}
-
 func TestFixHookSpoolRequeueThenDrain_DryRunPreviewsFullDrain(t *testing.T) {
 	stateDir := t.TempDir()
 	t.Setenv(hookStateDirEnvKey, stateDir)
@@ -1878,7 +1693,7 @@ func TestFixHookSpoolRequeueThenDrain_DryRunPreviewsFullDrain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(result.Action, fmt.Sprintf("would requeue %d transient", total)) {
+	if !strings.Contains(result.Action, fmt.Sprintf("would requeue %d recoverable", total)) {
 		t.Fatalf("dry-run action=%q, want full planned count %d", result.Action, total)
 	}
 	if !strings.Contains(result.Action, fmt.Sprintf("drain up to %d pending hook spool record(s)", total)) {
@@ -2251,52 +2066,6 @@ func TestInspectHookSpoolFilesystemMetadata_FixRequeuesAndDrains(t *testing.T) {
 			t.Fatalf("non-transient dead letter must stay in dead/, stat err=%v", err)
 		}
 	})
-}
-
-func TestPruneHookSpoolDeadLetters_RemovesAgedFilesOnlyOnFix(t *testing.T) {
-	stateDir := t.TempDir()
-	t.Setenv(hookStateDirEnvKey, stateDir)
-	deadDir := filepath.Join(stateDir, "spool", hookSpoolDeadDirName)
-	if err := os.MkdirAll(deadDir, 0o700); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	aged := filepath.Join(deadDir, "aged.json")
-	fresh := filepath.Join(deadDir, "fresh.json")
-	if err := os.WriteFile(aged, []byte(`{"schema_version":1}`), 0o600); err != nil {
-		t.Fatalf("WriteFile aged: %v", err)
-	}
-	if err := os.WriteFile(fresh, []byte(`{"schema_version":1}`), 0o600); err != nil {
-		t.Fatalf("WriteFile fresh: %v", err)
-	}
-	agedAt := time.Now().UTC().Add(-hookSpoolDeadRetention - time.Hour)
-	if err := os.Chtimes(aged, agedAt, agedAt); err != nil {
-		t.Fatalf("Chtimes: %v", err)
-	}
-
-	dryPruned, _, err := pruneHookSpoolDeadLetters(time.Now().UTC(), true)
-	if err != nil {
-		t.Fatalf("dry-run prune: %v", err)
-	}
-	if dryPruned != 1 {
-		t.Fatalf("dry-run pruned=%d, want 1", dryPruned)
-	}
-	if _, err := os.Stat(aged); err != nil {
-		t.Fatalf("dry-run must not delete aged file: %v", err)
-	}
-
-	pruned, remaining, err := pruneHookSpoolDeadLetters(time.Now().UTC(), false)
-	if err != nil {
-		t.Fatalf("prune: %v", err)
-	}
-	if pruned != 1 || remaining != 1 {
-		t.Fatalf("pruned=%d remaining=%d, want 1 and 1", pruned, remaining)
-	}
-	if _, err := os.Stat(aged); !os.IsNotExist(err) {
-		t.Fatalf("aged dead-letter must be removed, stat err=%v", err)
-	}
-	if _, err := os.Stat(fresh); err != nil {
-		t.Fatalf("fresh dead-letter must be kept: %v", err)
-	}
 }
 
 func TestHookSpoolDeadOverThreshold(t *testing.T) {

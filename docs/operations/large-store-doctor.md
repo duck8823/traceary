@@ -40,19 +40,28 @@ excluded from the bounded report.
   reports.
 
 The default command never changes data in this mode. `--fix` keeps the report
-metadata-only but acts on the hook spool: it requeues transient dead letters,
-drains pending records through spool replay, and prunes dead-letter files and
-orphan `*.tmp` leftovers older than 14 days. Spool replay may open SQLite for
-event writes only — it never walks dbstat, event bodies, or store capacity —
-and `--fix --dry-run` opens nothing.
+metadata-only but acts on the hook spool: it drains pending records through
+spool replay, then requeues recoverable dead letters and replays them in batches
+of 200. Spool replay may open SQLite for event writes only — it never walks
+dbstat, event bodies, or store capacity — and `--fix --dry-run` opens nothing.
 
-The whole `--fix` apply phase — dead-letter requeue, the pending-record drain
-including SQLite replay, and any later automatic fixes — runs under one shared
+A dead letter is the only copy of a delivery that was not recorded, so `--fix`
+keeps it whatever its age. It deletes only orphan `*.tmp` leftovers and dead
+letters without a recordable event (broken JSON, an empty payload, or a symlink),
+once they are older than 14 days. Recoverable failures are lock and timeout
+errors, pending data-dependent migrations, and usage load errors that newer
+versions fixed. If the store still needs a migration or is under maintenance, the
+drain stops and leaves the records as they are.
+
+The whole `--fix` apply phase — the pending-record drain, the dead-letter
+batches including SQLite replay, and any later automatic fixes — runs under one shared
 45-second wall clock. The drain checks the wall before claiming each record;
 an in-flight replay is allowed to finish, so the wall carries a one-record
 slack, but no new SQLite replay starts after it. When the wall is reached with
-records still pending, the fix action reports the leftover as `remaining=N`,
-and later auto-fixable checks are skipped with
+records still pending, the fix action reports the leftover as `remaining=N`
+and the recoverable dead letters it did not reach as `dead_recoverable=N`. Run
+`traceary doctor --fix` again to continue. After the wall,
+later auto-fixable checks are skipped with
 `skip: doctor --fix wall exhausted`. Because the apply phase stops holding the
 store once the wall hits, the follow-up inspection can still read the O(1)
 page metadata instead of reporting it unavailable.
