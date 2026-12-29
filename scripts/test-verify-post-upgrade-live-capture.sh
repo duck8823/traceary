@@ -224,6 +224,7 @@ cat >"${FAKE_BIN}/codex" <<'FAKE'
 #!/usr/bin/env bash
 prompt="${*: -1}"
 printf '%s\n' "$*" >>"${CODEX_CALLS}"
+[[ -z "${TRACEARY_NO_AUDIT:-}${TRACEARY_RUNTIME_SESSION_ID:-}" ]] || exit 8
 case "${prompt}" in
   *'shell command'*)
     [[ "${FAKE_CODEX_MODE:-}" == command-fails ]] && exit 9
@@ -257,7 +258,9 @@ run_codex_probe() {
   local mode="$1"
   shift
   : >"${CODEX_CALLS}"
-  env -u TRACEARY_CAPTURE_TEST_MODE PATH="${FAKE_BIN}:${PATH}" CODEX_CALLS="${CODEX_CALLS}" FAKE_CODEX_MODE="${mode}" \
+  # The settings of the calling session must not reach the probe.
+  TRACEARY_NO_AUDIT=1 TRACEARY_RUNTIME_SESSION_ID=caller \
+    env -u TRACEARY_CAPTURE_TEST_MODE PATH="${FAKE_BIN}:${PATH}" CODEX_CALLS="${CODEX_CALLS}" FAKE_CODEX_MODE="${mode}" \
     "${VERIFY}" --traceary "${FAKE_BIN}/traceary" "${only_codex[@]}" "$@" 2>&1
 }
 expect_codex_calls() {

@@ -271,11 +271,11 @@ probe_host() {
     codex)
       # codex exec requires a trusted git directory; --project-dir must be
       # one. Do not bypass with --skip-git-repo-check or -a never (#2238).
-      env TRACEARY_DB_PATH="${db}" TRACEARY_HOOK_STATE_DIR="${state}" \
+      env "${PROBE_ENV_COMMON[@]}" TRACEARY_DB_PATH="${db}" TRACEARY_HOOK_STATE_DIR="${state}" \
         codex exec -C "${PROJECT_DIR}" -s read-only \
         'Reply with the single word ok.' >"${log}" 2>"${err}" </dev/null || return $?
       if command_required_for codex; then
-        env TRACEARY_DB_PATH="${db}" TRACEARY_HOOK_STATE_DIR="${state}" \
+        env "${PROBE_ENV_COMMON[@]}" TRACEARY_DB_PATH="${db}" TRACEARY_HOOK_STATE_DIR="${state}" \
           codex exec -C "${PROJECT_DIR}" -s read-only \
           'Run the shell command true. Then reply with the single word done.' >>"${log}" 2>>"${err}" </dev/null || return $?
       fi
