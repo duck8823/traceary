@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/duck8823/traceary/presentation/cli"
 )
 
 const (
@@ -150,6 +152,11 @@ func TestRootCLI_HookReplay_ProcessState(t *testing.T) {
 		{name: "new start is used by a process without a session", want: []string{replayedSession}, spool: func(h *compactHookHarness) {
 			h.spool(0, "session", "claude", "start", start(replayedSession))
 		}},
+		{name: "start of a registered session is not used by a process without a session", spool: func(h *compactHookHarness) {
+			h.run(start(replayedSession), "session", "claude", "start")
+			h.run(end, "session", "claude", "end")
+			h.spool(0, "session", "claude", "start", start(replayedSession))
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -164,6 +171,68 @@ func TestRootCLI_HookReplay_ProcessState(t *testing.T) {
 				t.Fatalf("prompt sessions mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestRootCLI_HookReplay_EndWithoutSessionIDEndsNothing(t *testing.T) {
+	h := newCompactHookHarness(t)
+	h.run(`{"session_id":"`+liveSession+`","source":"startup"}`, "session", "claude", "start")
+	h.spool(0, "session", "claude", "end", `{"reason":"other"}`)
+	h.run(`{"session_id":"`+liveSession+`","prompt":"drain"}`, "prompt", "gemini")
+	if got := h.queryStrings(`SELECT session_id FROM events WHERE kind = 'session_ended'`); len(got) != 0 {
+		t.Fatalf("ended sessions = %v, want none", got)
+	}
+
+	h.run(`{"prompt":"without session"}`, "prompt", "claude")
+	if diff := cmp.Diff([]string{liveSession}, h.promptSessions("without session")); diff != "" {
+		t.Fatalf("prompt sessions mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestRootCLI_HookReplay_OldSubagentStopFindsItsStart(t *testing.T) {
+	h := newCompactHookHarness(t)
+	id := `"session_id":"` + replayedSession + `"`
+	h.spool(0, "session", "codex", "start", `{`+id+`,"source":"startup"}`)
+	h.spool(1*time.Second, "subagent-start", "codex", "", `{`+id+`,"tool_use_id":"toolu_2","agent_type":"reviewer"}`)
+	h.spool(2*time.Second, "audit", "codex", "", `{`+id+`,"tool_name":"Bash","tool_use_id":"toolu_3","tool_input":{"command":"ls"},"tool_response":{"stdout":"a"}}`)
+	h.spool(3*time.Second, "subagent-stop", "codex", "", `{`+id+`}`)
+	h.drain()
+
+	child := replayedSession + ":sub:toolu_2"
+	want := []string{"session_started " + child, "command_executed " + child, "session_ended " + child}
+	got := h.queryStrings(`SELECT kind || ' ' || session_id FROM events WHERE session_id = ? ORDER BY created_at`, child)
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Fatalf("subagent events mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestRootCLI_HookReplay_DeferredGrokTranscriptKeepsTheTimeOfTheStop(t *testing.T) {
+	h := newCompactHookHarness(t)
+	jobPath := ""
+	h.options = append(h.options, cli.WithHookGrokTranscriptLauncher(func(path string) error {
+		jobPath = path
+		return nil
+	}))
+	row := func(kind, text string) string {
+		return `{"method":"session/update","params":{"update":{"sessionUpdate":"` + kind + `","content":{"type":"text","text":"` + text + `"}},"_meta":{"promptId":"prompt-1"}}}` + "\n"
+	}
+	path := filepath.Join(t.TempDir(), "updates.jsonl")
+	if err := os.WriteFile(path, []byte(row("user_message_chunk", "question")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.spool(0, "grok", "", "stop", `{"sessionId":"`+replayedSession+`","promptId":"prompt-1","transcriptPath":"`+path+`"}`)
+	h.drain()
+	if jobPath == "" {
+		t.Fatal("replayed Stop did not enqueue a transcript job")
+	}
+	if err := os.WriteFile(path, []byte(row("user_message_chunk", "question")+row("agent_message_chunk", "answer")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.execute("", "grok", "transcript-worker", "--job", jobPath)
+
+	got := h.queryStrings(`SELECT strftime('%Y-%m-%dT%H:%M:%SZ', created_at) FROM events WHERE kind = 'transcript'`)
+	if diff := cmp.Diff([]string{replayReceivedAt.Format(time.RFC3339)}, got); diff != "" {
+		t.Fatalf("transcript time mismatch (-want +got):\n%s", diff)
 	}
 }
 

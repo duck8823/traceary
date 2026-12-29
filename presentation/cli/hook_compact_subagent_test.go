@@ -31,6 +31,7 @@ type compactHookHarness struct {
 	dbPath   string
 	stateDir string
 	spooled  string
+	options  []cli.RootCLIOption
 }
 
 func newCompactHookHarness(t *testing.T) *compactHookHarness {
@@ -46,20 +47,25 @@ func newCompactHookHarness(t *testing.T) *compactHookHarness {
 
 func (h *compactHookHarness) run(payload string, args ...string) string {
 	h.t.Helper()
+	return h.execute(payload, append(args, "--db-path", h.dbPath)...)
+}
+
+func (h *compactHookHarness) execute(payload string, args ...string) string {
+	h.t.Helper()
 	events := sqliteinfra.NewEventDatasource(h.db)
 	sessions := sqliteinfra.NewSessionDatasource(h.db)
-	rootCmd := newTestRootCLI(
+	rootCmd := newTestRootCLI(append([]cli.RootCLIOption{
 		cli.WithStoreManagement(usecase.NewStoreManagementUsecase(sqliteinfra.NewStoreManagementDatasource(h.db))),
 		cli.WithSession(usecase.NewSessionUsecase(events, sessions, sessions, events)),
 		cli.WithEvent(usecase.NewEventUsecase(events, events)),
 		cli.WithContext(usecase.NewContextUsecase(sessions, events, sqliteinfra.NewMemoryDatasource(h.db))),
 		cli.WithDatabasePathSetter(h.db.SetPath),
-	).Command()
+	}, h.options...)...).Command()
 	var stdout bytes.Buffer
 	rootCmd.SetOut(&stdout)
 	rootCmd.SetErr(&bytes.Buffer{})
 	rootCmd.SetIn(strings.NewReader(payload))
-	rootCmd.SetArgs(append(append([]string{"hook"}, args...), "--db-path", h.dbPath))
+	rootCmd.SetArgs(append([]string{"hook"}, args...))
 	if err := rootCmd.Execute(); err != nil {
 		h.t.Fatalf("hook %v error = %v", args, err)
 	}

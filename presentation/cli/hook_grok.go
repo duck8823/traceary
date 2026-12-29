@@ -175,13 +175,13 @@ func (c *RootCLI) runHookGrokStop(ctx context.Context, output io.Writer, input i
 			}
 		}
 		if !recorded && hookPayloadString(normalized, "transcript_path", "") != "" {
-			if scheduleErr := c.scheduleHookGrokTranscript(normalized, dbPath); scheduleErr != nil {
+			if scheduleErr := c.scheduleHookGrokTranscript(ctx, normalized, dbPath); scheduleErr != nil {
 				slog.Debug("grok stop transcript scheduling failed", "session_id", sessionID, "error", scheduleErr)
 				transcriptErr = errors.Join(transcriptErr, scheduleErr)
 			}
 		}
 	} else if hookPayloadString(normalized, "transcript_path", "") != "" {
-		transcriptErr = c.scheduleHookGrokTranscript(normalized, dbPath)
+		transcriptErr = c.scheduleHookGrokTranscript(ctx, normalized, dbPath)
 		if transcriptErr != nil {
 			slog.Debug("grok stop transcript scheduling failed", "session_id", sessionID, "error", transcriptErr)
 		}

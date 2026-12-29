@@ -174,6 +174,11 @@ func (c *RootCLI) runHookAntigravityPreInvocation(ctx context.Context, output io
 		return xerrors.Errorf("failed to resolve antigravity agent: %w", err)
 	}
 
+	ownsProcessState, err := c.ownsHookProcessState(ctx, antigravityHookClient, sessionID)
+	if err != nil {
+		return err
+	}
+
 	// Always pass a re-fire through the delivery ledger. Besides suppressing
 	// the boundary event, this lets a changed cwd become one supplemental
 	// observation without changing the session's canonical workspace.
@@ -182,10 +187,6 @@ func (c *RootCLI) runHookAntigravityPreInvocation(ctx context.Context, output io
 		// invalid-state compatibility path so upgrading cannot break its next
 		// PreInvocation.
 		return xerrors.Errorf("failed to register Antigravity grouping: %w", err)
-	}
-	ownsProcessState, err := ownsHookProcessState(ctx, antigravityHookClient, sessionID, false)
-	if err != nil {
-		return err
 	}
 	if ownsProcessState && existingState != sessionID {
 		if err := writeHookSessionState(antigravityHookClient, sessionID); err != nil {

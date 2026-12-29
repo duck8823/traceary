@@ -115,9 +115,9 @@ func (c *RootCLI) continueHookSubagentSession(payload []byte, client string) err
 // ownsHookProcessState reports whether a session start may set the per-process
 // session and workspace. A live delivery describes the process it runs in. A
 // replayed one can belong to another session, so it must not take over a process
-// that already has one. A process without a session accepts only a start that
-// registered a new session, never a replayed compact or resume.
-func ownsHookProcessState(ctx context.Context, client string, sessionID types.SessionID, recorded bool) (bool, error) {
+// that already has one. A process without a session accepts only the start of a
+// session that is not registered yet, so call this before registering it.
+func (c *RootCLI) ownsHookProcessState(ctx context.Context, client string, sessionID types.SessionID) (bool, error) {
 	if !isHookSpoolReplay(ctx) {
 		return true, nil
 	}
@@ -125,7 +125,11 @@ func ownsHookProcessState(ctx context.Context, client string, sessionID types.Se
 	if err != nil {
 		return false, err
 	}
-	return current == sessionID || (current == "" && !recorded), nil
+	if current != "" {
+		return current == sessionID, nil
+	}
+	recorded, err := c.isRecordedHookSession(ctx, sessionID)
+	return !recorded, err
 }
 
 // releaseHookProcessState clears the per-process session and workspace when a

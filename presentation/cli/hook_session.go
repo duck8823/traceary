@@ -99,6 +99,10 @@ func (c *RootCLI) runHookSession(
 				return err
 			}
 		}
+		ownsProcessState, err := c.ownsHookProcessState(ctx, client, sessionID)
+		if err != nil {
+			return err
+		}
 		if !recorded {
 			sessionID, err = c.registerHookSession(ctx, payload, client, agent, sessionID, workspace, runtimeMode)
 			if err != nil {
@@ -111,10 +115,6 @@ func (c *RootCLI) runHookSession(
 			if _, err := c.session.SetModelIfEmpty(ctx, sessionID, modelName); err != nil {
 				slog.Debug("failed to attach host-reported session model", "error", err, "session_id", sessionID.String())
 			}
-		}
-		ownsProcessState, err := ownsHookProcessState(ctx, client, sessionID, recorded)
-		if err != nil {
-			return err
 		}
 		if ownsProcessState {
 			if err := writeHookSessionState(client, sessionID); err != nil {
@@ -168,6 +168,11 @@ func (c *RootCLI) runHookSession(
 		}
 		sessionID := types.SessionID(hookPayloadString(payload, "session_id", ""))
 		if sessionID == "" {
+			if isHookSpoolReplay(ctx) {
+				// The process session is the one that drains the backlog, not
+				// the one that ended.
+				return xerrors.New("replayed session end has no session_id")
+			}
 			sessionID, err = readHookSessionState(client)
 			if err != nil {
 				return err
