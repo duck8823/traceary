@@ -54,7 +54,7 @@ The agent may use the flag only after a clear yes to that exact fact, or an expl
 
 - the session is a recorded subagent session;
 - `CLAUDE_CODE_ENTRYPOINT` starts with `sdk` (`claude -p` and the Agent SDK);
-- the Codex rollout of the session says `source: exec` or a subagent source.
+- the Codex rollout of the session says `source: exec` or a subagent source. The session named by `CODEX_THREAD_ID`, which runs the command, is checked too, so a headless Codex run cannot confirm by naming an attended session.
 
 These are host details, not documented contracts. An unknown value counts as attended, and the skill repeats the rule for the other hosts, where Traceary has no signal.
 
@@ -66,7 +66,7 @@ The agent already has its host's instruction and memory files in context. The sk
 
 - The no-repeat rule is exact for the same wording and best effort for a reworded fact. A question older than the latest 20 of its session can come back.
 - A fact counts as asked once it is printed. If the turn ends before the agent asks, the question is lost.
-- A Claude Code subagent that refines with its parent's session ID looks like the parent. Only the skill's rule covers it.
+- A Claude Code subagent that refines with its parent's session ID looks like the parent. Only the skill's rule covers it. The same is true when it names another attended session as evidence.
 - A process started from an unattended run inherits its environment, so it also counts as unattended.
 - The command cannot prove that the user said yes. As with every agent-written record, the rule is stated in the skill, and the source and session evidence make it possible to check later.
 

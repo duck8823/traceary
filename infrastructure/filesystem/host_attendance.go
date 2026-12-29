@@ -19,6 +19,8 @@ const (
 	claudeEntrypointEnv = "CLAUDE_CODE_ENTRYPOINT"
 	// claudeSDKEntrypointPrefix covers `claude -p` and the Agent SDK.
 	claudeSDKEntrypointPrefix = "sdk"
+	// codexThreadEnv names the Codex session that runs this command.
+	codexThreadEnv = "CODEX_THREAD_ID"
 )
 
 type hostAttendance struct {
@@ -36,41 +38,43 @@ func newHostAttendanceWithHomeDir(userHomeDir func() (string, error)) *hostAtten
 	return &hostAttendance{codex: newCodexUsageSourceWithHomeDir(userHomeDir)}
 }
 
-// IsUnattended reports a clear unattended signal for the session.
+// IsUnattended reports a clear unattended signal for the session, or for the
+// Codex session this command runs in: a headless run must not act for a user
+// by naming someone else's session.
 func (h *hostAttendance) IsUnattended(_ context.Context, sessionID types.SessionID) bool {
 	if strings.HasPrefix(strings.TrimSpace(os.Getenv(claudeEntrypointEnv)), claudeSDKEntrypointPrefix) {
 		return true
 	}
-	unattended, err := h.isUnattendedCodexRollout(sessionID.String())
-	if err != nil {
-		slog.Debug("codex session source not read", "error", err)
-		return false
-	}
-	return unattended
+	named, running := sessionID.String(), strings.TrimSpace(os.Getenv(codexThreadEnv))
+	return h.isUnattendedCodexRollout(named) || (running != named && h.isUnattendedCodexRollout(running))
 }
 
-func (h *hostAttendance) isUnattendedCodexRollout(sessionID string) (bool, error) {
+func (h *hostAttendance) isUnattendedCodexRollout(sessionID string) bool {
 	if sessionID == "" || filepath.Base(sessionID) != sessionID {
-		return false, nil
+		return false
 	}
 	root, err := h.codex.resolveSessionsRoot()
 	if err != nil {
-		return false, err
+		slog.Debug("codex sessions not found", "error", err)
+		return false
 	}
 	rollouts, err := findCodexRollouts(root, sessionID)
 	if err != nil {
-		return false, err
+		slog.Debug("codex sessions not listed", "error", err)
+		return false
 	}
 	for _, rollout := range rollouts {
 		source, err := readCodexSessionSource(rollout)
 		if err != nil {
-			return false, err
+			// Another rollout of the same session may still be readable.
+			slog.Debug("codex session source not read", "error", err)
+			continue
 		}
 		if isUnattendedCodexSource(source) {
-			return true, nil
+			return true
 		}
 	}
-	return false, nil
+	return false
 }
 
 // readCodexSessionSource reads session_meta.source from the first rollout line.

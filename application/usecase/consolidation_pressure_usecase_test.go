@@ -104,7 +104,7 @@ func TestConsolidationPressureUsecase_Check(t *testing.T) {
 	now := time.Date(2026, 8, 8, 12, 0, 0, 0, time.UTC)
 	refinement, err := model.NewSessionRefinement(
 		sessionID, 1, "evt-from", "evt-to",
-		"previous fold summary", "kw", "agent", now, false,
+		"previous fold summary\n\nAsked to remember: Use tabs", "kw", "agent", now, false,
 	)
 	if err != nil {
 		t.Fatalf("NewSessionRefinement() error = %v", err)

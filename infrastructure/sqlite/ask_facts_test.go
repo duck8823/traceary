@@ -205,3 +205,86 @@ func TestMemoryUsecase_RememberConfirmed(t *testing.T) {
 	// Accepted and rejected facts are settled; a different one is not.
 	assertAsk(t, fx.refine(t, sessionID, "1", "one", false, "Use tabs", "skip reviews", "New fact"), "New fact")
 }
+
+func TestSessionRefine_SettledFactsFollowTheirScope(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	fx := newAskFactsFixture(t)
+	here, there := fx.seed(t, "ask-here"), fx.seed(t, "ask-there")
+	db, err := sql.Open("sqlite", fx.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(`UPDATE sessions SET workspace = 'other' WHERE session_id = ?`, there.String()); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := types.EvidenceRefFrom(types.EvidenceRefKindSession, here.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := types.AgentScopeOf("codex")
+	for fact, scope := range map[string]types.MemoryScope{"Workspace fact": types.WorkspaceScopeOf("ws"), "Agent fact": agent} {
+		if _, err := fx.memory.RememberConfirmed(ctx, types.MemoryTypeDecision, scope, fact, []types.EvidenceRef{ref}, nil); err != nil {
+			t.Fatalf("RememberConfirmed(%s) error = %v", fact, err)
+		}
+	}
+	assertAsk(t, fx.refine(t, here, "1", "one", false, "Asked here"), "Asked here")
+	assertAsk(t, fx.refine(t, there, "1", "one", false, "Asked here", "Workspace fact", "Agent fact"), "Asked here", "Workspace fact")
+}
+
+func TestMemoryUsecase_RememberConfirmed_UnattendedMainSession(t *testing.T) {
+	t.Parallel()
+	fx := newAskFactsFixture(t)
+	sessionID := fx.seed(t, "ask-unattended")
+	memories := sqlite.NewMemoryDatasource(sqlite.NewDatabase(fx.dbPath, onDiskSQLiteMigrations(t)))
+	unattended := usecase.NewMemoryUsecase(memories, memories, nil, usecase.MemoryUsecaseDependencies{
+		Audience: usecase.NewSessionAudience(fx.sessions, attendanceStub(true)),
+	})
+	ref, err := types.EvidenceRefFrom(types.EvidenceRefKindSession, sessionID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unattended.RememberConfirmed(context.Background(), types.MemoryTypeDecision,
+		types.WorkspaceScopeOf("ws"), "Use tabs", []types.EvidenceRef{ref}, nil); err == nil {
+		t.Fatal("RememberConfirmed() error = nil, want no confirming user")
+	}
+	if got := fx.count(t, "memories"); got != 0 {
+		t.Fatalf("memories rows = %d, want 0", got)
+	}
+}
+
+func TestMemoryUsecase_RememberConfirmed_HiddenAndRejectedBecomeNewRows(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	fx := newAskFactsFixture(t)
+	sessionID := fx.seed(t, "ask-new-rows")
+	scope := types.WorkspaceScopeOf("ws")
+	ref, err := types.EvidenceRefFrom(types.EvidenceRefKindSession, sessionID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden, err := fx.memory.Propose(ctx, types.MemoryTypeDecision, scope, "Hidden fact", types.MemorySourceExtractedHidden, []types.EvidenceRef{ref}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejected, err := fx.memory.Propose(ctx, types.MemoryTypeDecision, scope, "Rejected fact", types.MemorySourceManual, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.memory.Reject(ctx, rejected.Summary().MemoryID()); err != nil {
+		t.Fatal(err)
+	}
+	for _, old := range []struct {
+		fact string
+		id   types.MemoryID
+	}{{"Hidden fact", hidden.Summary().MemoryID()}, {"Rejected fact", rejected.Summary().MemoryID()}} {
+		saved, err := fx.memory.RememberConfirmed(ctx, types.MemoryTypeDecision, scope, old.fact, []types.EvidenceRef{ref}, nil)
+		if err != nil {
+			t.Fatalf("RememberConfirmed(%s) error = %v", old.fact, err)
+		}
+		if saved.Summary().MemoryID() == old.id || saved.Summary().Status() != types.MemoryStatusAccepted {
+			t.Fatalf("%s: want a new accepted memory, got %s", old.fact, saved.Summary().Status())
+		}
+	}
+}

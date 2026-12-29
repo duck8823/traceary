@@ -350,7 +350,7 @@ candidate 状態の durable memory を記録します。あとで review でき�
 
 主な flag:
 
-- `--user-confirmed` — `--source` とは併用できません
+- `--user-confirmed` — `--source` / `--confidence` とは併用できません
 - `--type`
 - `--fact`
 - `--workspace` / `--agent` / `--session-family`

@@ -350,7 +350,7 @@ Record a memory candidate that still needs review. With `--user-confirmed` the f
 
 Useful flags:
 
-- `--user-confirmed` — cannot be combined with `--source`
+- `--user-confirmed` — cannot be combined with `--source` or `--confidence`
 - `--type`
 - `--fact`
 - `--workspace` / `--agent` / `--session-family`

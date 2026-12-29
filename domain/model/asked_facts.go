@@ -44,7 +44,7 @@ func NormalizeAskFacts(facts []string) ([]string, error) {
 	return uniqueAskedFacts(normalized), nil
 }
 
-// AskedFactKey is the comparison form of a fact: case, spacing and surrounding
+// AskedFactKey is the comparison form of a fact: case, spacing and final
 // punctuation do not make it a different fact.
 func AskedFactKey(fact string) string {
 	text := strings.ToLower(strings.Join(strings.Fields(fact), " "))

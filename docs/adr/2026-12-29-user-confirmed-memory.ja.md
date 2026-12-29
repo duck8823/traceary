@@ -54,7 +54,7 @@ refinement は 1 session 1 行で、その場で置き換わります。行、�
 
 - subagent として記録された session
 - `CLAUDE_CODE_ENTRYPOINT` が `sdk` で始まる (`claude -p` と Agent SDK)
-- その session の Codex rollout が `source: exec` または subagent を示す
+- その session の Codex rollout が `source: exec` または subagent を示す。コマンドを実行している `CODEX_THREAD_ID` の session も調べるため、無人の Codex が有人の session を指定して確認済みにすることはできない
 
 これらはホストの実装上の値で、文書化された契約ではありません。未知の値は有人として扱います。Traceary に判定材料がないほかのホストのために、skill にも同じ規則を書きます。
 
@@ -66,7 +66,7 @@ refinement は 1 session 1 行で、その場で置き換わります。行、�
 
 - 再質問の防止は、同じ文面なら確実で、言い換えにはできる範囲での対応です。同じ session で新しい 20 件より古い質問は、もう一度出ることがあります。
 - 事実は出力した時点で質問済みになります。エージェントが聞く前に turn が終わると、その質問は失われます。
-- Claude Code の subagent が親の session ID で refine すると、親と区別できません。skill の規則だけで防ぎます。
+- Claude Code の subagent が親の session ID で refine すると、親と区別できません。skill の規則だけで防ぎます。別の有人 session を evidence に指定した場合も同じです。
 - 無人実行から起動したプロセスは環境変数を引き継ぐため、無人として扱われます。
 - ユーザーが「はい」と答えたことをコマンドは証明できません。エージェントが書くほかの記録と同じく、規則は skill に書き、source と session の evidence で後から確認できるようにします。
 
