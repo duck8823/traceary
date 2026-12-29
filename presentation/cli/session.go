@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/xerrors"
@@ -15,8 +14,6 @@ import (
 	"github.com/duck8823/traceary/domain/model"
 	"github.com/duck8823/traceary/domain/types"
 )
-
-const defaultActiveSessionStaleAfter = 24 * time.Hour
 
 func (c *RootCLI) newSessionCommand() *cobra.Command {
 	sessionCmd := &cobra.Command{

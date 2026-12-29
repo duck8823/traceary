@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/xerrors"
@@ -32,8 +31,6 @@ func (c *RootCLI) newContextCommand() *cobra.Command {
 		includeCandidates bool
 		asOf              string
 		compactOnly       bool
-		staleAfter        time.Duration
-		allowStale        bool
 	)
 
 	contextCmd := &cobra.Command{
@@ -48,16 +45,6 @@ func (c *RootCLI) newContextCommand() *cobra.Command {
 			if err := validateContextModeFlags(cmd, handoff, compactOnly); err != nil {
 				return err
 			}
-			var deprecatedFlags []string
-			for _, name := range []string{"allow-stale", "stale-after"} {
-				if cmd.Flags().Changed(name) {
-					deprecatedFlags = append(deprecatedFlags, "--"+name)
-				}
-			}
-			if len(deprecatedFlags) > 0 {
-				subject := strings.Join(deprecatedFlags, " / ")
-				writeDeprecationNotice(cmd, subject, subject, noReplacement, "v0.55")
-			}
 			if compactOnly {
 				return c.runCompactSummaryCommand(cmd.Context(), cmd.OutOrStdout(), compactSummaryCommandInput{
 					dbPath:            dbPath,
@@ -70,8 +57,6 @@ func (c *RootCLI) newContextCommand() *cobra.Command {
 					preset:            preset,
 					includeCandidates: includeCandidates,
 					asOf:              asOf,
-					staleAfter:        staleAfter,
-					allowStale:        allowStale,
 				})
 			}
 			if handoff {
@@ -84,8 +69,6 @@ func (c *RootCLI) newContextCommand() *cobra.Command {
 					preset:            preset,
 					includeCandidates: includeCandidates,
 					asOf:              asOf,
-					staleAfter:        staleAfter,
-					allowStale:        allowStale,
 					asJSON:            asJSON,
 				})
 			}
@@ -114,13 +97,6 @@ func (c *RootCLI) newContextCommand() *cobra.Command {
 	contextCmd.Flags().BoolVar(&includeCandidates, "include-candidates", false, Localize("with --handoff/--compact-only, include memory candidates in a separate needs-review section", "--handoff/--compact-only 時にメモリ候補を別の needs-review セクションに含める"))
 	contextCmd.Flags().StringVar(&asOf, "as-of", "", Localize("with --handoff/--compact-only, evaluate durable memory validity at the given timestamp (RFC3339 or YYYY-MM-DD)", "--handoff/--compact-only 時に指定時刻 (RFC3339 または YYYY-MM-DD) の時点で durable memory の validity を評価する"))
 	contextCmd.Flags().BoolVar(&compactOnly, "compact-only", false, Localize("emit the short prompt-injection summary used on session resume; implicitly sets --recent=3 unless --recent is given", "セッション再開時に使う短い prompt-injection summary を出力する; --recent 未指定時は 3 に自動設定"))
-	contextCmd.Flags().DurationVar(
-		&staleAfter,
-		"stale-after",
-		defaultActiveSessionStaleAfter,
-		Localize("deprecated no-op with --handoff/--compact-only; no replacement; removal target v0.55; duration syntax is still validated", "--handoff/--compact-only 時の非推奨 no-op。置き換え先なし。削除予定 v0.55。duration 構文は引き続き検証する"),
-	)
-	contextCmd.Flags().BoolVar(&allowStale, "allow-stale", false, Localize("deprecated no-op with --handoff/--compact-only; no replacement; removal target v0.55; explicit use warns on stderr", "--handoff/--compact-only 時の非推奨 no-op。置き換え先なし。削除予定 v0.55。明示指定時は stderr に警告する"))
 	contextCmd.MarkFlagsMutuallyExclusive("handoff", "compact-only")
 	contextCmd.MarkFlagsMutuallyExclusive("json", "compact-only")
 
@@ -132,14 +108,12 @@ func validateContextModeFlags(cmd *cobra.Command, handoff bool, compactOnly bool
 		cmd.Flags().Changed("memories") ||
 		cmd.Flags().Changed("preset") ||
 		cmd.Flags().Changed("include-candidates") ||
-		cmd.Flags().Changed("as-of") ||
-		cmd.Flags().Changed("stale-after") ||
-		cmd.Flags().Changed("allow-stale")
+		cmd.Flags().Changed("as-of")
 	if !handoff && !compactOnly {
 		if handoffOnlyChanged {
 			return xerrors.New(Localize(
-				"--recent/--memories/--preset/--include-candidates/--as-of/--stale-after/--allow-stale require --handoff or --compact-only",
-				"--recent/--memories/--preset/--include-candidates/--as-of/--stale-after/--allow-stale には --handoff または --compact-only が必要です",
+				"--recent/--memories/--preset/--include-candidates/--as-of require --handoff or --compact-only",
+				"--recent/--memories/--preset/--include-candidates/--as-of には --handoff または --compact-only が必要です",
 			))
 		}
 		return nil

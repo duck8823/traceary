@@ -31,7 +31,7 @@ func TestContextUsecase_Handoff(t *testing.T) {
 		}
 	})
 
-	t.Run("includes old unended session regardless of legacy stale options", func(t *testing.T) {
+	t.Run("includes an old session without an end marker", func(t *testing.T) {
 		t.Parallel()
 
 		staleSession := apptypes.SessionSummaryOf(
@@ -54,31 +54,16 @@ func TestContextUsecase_Handoff(t *testing.T) {
 
 		got, err := sut.Handoff(
 			context.Background(),
-			apptypes.NewContextPackCriteriaBuilder().
-				StaleAfter(24*time.Hour).
-				Build(),
+			apptypes.NewContextPackCriteriaBuilder().Build(),
 		)
 		if err != nil {
-			t.Fatalf("Handoff(stale default) error = %v", err)
+			t.Fatalf("Handoff() error = %v", err)
 		}
-		if _, ok := got.Value(); !ok {
-			t.Fatalf("Handoff(stale default) returned empty, want pack")
+		pack, ok := got.Value()
+		if !ok {
+			t.Fatalf("Handoff() returned empty, want the old session")
 		}
 
-		allowed, err := sut.Handoff(
-			context.Background(),
-			apptypes.NewContextPackCriteriaBuilder().
-				StaleAfter(24*time.Hour).
-				AllowStale(true).
-				Build(),
-		)
-		if err != nil {
-			t.Fatalf("Handoff(allow stale) error = %v", err)
-		}
-		pack, ok := allowed.Value()
-		if !ok {
-			t.Fatalf("Handoff(allow stale) returned empty, want stale pack")
-		}
 		if diff := cmp.Diff(domtypes.SessionID("session-stale"), pack.SessionID()); diff != "" {
 			t.Fatalf("SessionID() mismatch (-want +got):\n%s", diff)
 		}
@@ -958,7 +943,7 @@ func TestContextHandoffOldUnendedSelection(t *testing.T) {
 				t.Fatal(err)
 			}
 			events := &eventQueryServiceStub{listRecentResult: []*model.Event{command}}
-			criteria := apptypes.NewContextPackCriteriaBuilder().Workspace("workspace").RecentCommandsLimit(1).StaleAfter(time.Hour)
+			criteria := apptypes.NewContextPackCriteriaBuilder().Workspace("workspace").RecentCommandsLimit(1)
 			if explicit {
 				criteria.SessionID("old-unended")
 			}
@@ -1011,7 +996,7 @@ func TestContextHandoffExplicitLegacyEndedSelection(t *testing.T) {
 	other := apptypes.SessionSummaryOf("legacy-ended", "other-workspace", now.Add(-24*time.Hour), domtypes.Some(now), 2, 0, nil, "", "wrong workspace", "")
 	query := &filteredHandoffSessionQuery{&sessionQueryServiceStub{listSummariesResult: []apptypes.SessionSummary{old, other, ended}}}
 	sut := usecase.NewContextUsecase(query, &eventQueryServiceStub{}, nil)
-	result, err := sut.Handoff(context.Background(), apptypes.NewContextPackCriteriaBuilder().SessionID("legacy-ended").Workspace("workspace").StaleAfter(time.Hour).Build())
+	result, err := sut.Handoff(context.Background(), apptypes.NewContextPackCriteriaBuilder().SessionID("legacy-ended").Workspace("workspace").Build())
 	if err != nil {
 		t.Fatal(err)
 	}

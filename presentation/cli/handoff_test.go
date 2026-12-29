@@ -161,47 +161,6 @@ func TestRootCLI_HandoffCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("default retains ignored legacy stale criteria", func(t *testing.T) {
-		t.Parallel()
-
-		ctxStub := &contextUsecaseStub{
-			handoff: types.Some(apptypes.ContextPackOf(
-				types.SessionID("session-fresh"),
-				types.Workspace("duck8823/traceary"),
-				"",
-				1,
-				0,
-				nil,
-				apptypes.WorkingStateOf("", ""),
-				nil,
-				nil,
-			)),
-		}
-
-		stdout := &bytes.Buffer{}
-		rootCmd := cli.NewRootCLI(
-			cli.WithStoreManagement(&storeManagementUsecaseStub{}),
-			cli.WithContext(ctxStub),
-		).Command()
-		rootCmd.SetOut(stdout)
-		rootCmd.SetErr(&bytes.Buffer{})
-		rootCmd.SetArgs([]string{"context", "--handoff", "--db-path", filepath.Join(t.TempDir(), "traceary.db")})
-
-		if err := rootCmd.Execute(); err != nil {
-			t.Fatalf("Execute() error = %v", err)
-		}
-		if len(ctxStub.handoffCalls) == 0 {
-			t.Fatalf("expected at least one Handoff call")
-		}
-		first := ctxStub.handoffCalls[0]
-		if first.AllowStale() {
-			t.Fatalf("default AllowStale = true, want false")
-		}
-		if got, want := first.StaleAfter(), 24*time.Hour; got != want {
-			t.Fatalf("default StaleAfter = %s, want %s", got, want)
-		}
-	})
-
 	t.Run("--include-candidates opts into review candidate section", func(t *testing.T) {
 		t.Parallel()
 
@@ -254,56 +213,6 @@ func TestRootCLI_HandoffCommand(t *testing.T) {
 		}
 		if !strings.Contains(stdout.String(), "No matching session handoff.") {
 			t.Fatal(stdout.String())
-		}
-	})
-
-	t.Run("legacy stale flags are no-op compatibility options", func(t *testing.T) {
-		t.Parallel()
-
-		stalePack := apptypes.ContextPackOf(
-			types.SessionID("session-stale"),
-			types.Workspace("duck8823/traceary"),
-			"",
-			0,
-			0,
-			nil,
-			apptypes.WorkingStateOf("", ""),
-			nil,
-			nil,
-		)
-		ctxStub := &contextUsecaseStub{
-			handoff: types.Some(stalePack),
-		}
-
-		stdout := &bytes.Buffer{}
-		rootCmd := cli.NewRootCLI(
-			cli.WithStoreManagement(&storeManagementUsecaseStub{}),
-			cli.WithContext(ctxStub),
-		).Command()
-		rootCmd.SetOut(stdout)
-		rootCmd.SetErr(&bytes.Buffer{})
-		rootCmd.SetArgs([]string{
-			"context", "--handoff",
-			"--db-path", filepath.Join(t.TempDir(), "traceary.db"),
-			"--allow-stale",
-			"--stale-after", "1h",
-		})
-
-		if err := rootCmd.Execute(); err != nil {
-			t.Fatalf("Execute() error = %v", err)
-		}
-		if !strings.Contains(stdout.String(), "SESSION_ID: session-stale") {
-			t.Fatalf("expected stale session to be rendered under --allow-stale:\n%s", stdout.String())
-		}
-		if len(ctxStub.handoffCalls) != 1 {
-			t.Fatalf("expected exactly 1 Handoff call (no recheck under --allow-stale), got %d", len(ctxStub.handoffCalls))
-		}
-		first := ctxStub.handoffCalls[0]
-		if !first.AllowStale() {
-			t.Fatalf("AllowStale = false, want true after --allow-stale")
-		}
-		if got, want := first.StaleAfter(), time.Hour; got != want {
-			t.Fatalf("StaleAfter = %s, want %s", got, want)
 		}
 	})
 
@@ -441,93 +350,66 @@ func TestRootCLI_HandoffCommand(t *testing.T) {
 	})
 }
 
-func TestContextDeprecatedStaleFlags(t *testing.T) {
+func TestContextSummaryKeepsHumanStatusOnly(t *testing.T) {
 	for _, lang := range []string{"en", "ja"} {
-		t.Run(lang, func(t *testing.T) {
-			t.Setenv("TRACEARY_LANG", lang)
-			for _, mode := range []string{"--handoff", "--compact-only"} {
-				var baselineStdout string
-				for _, flags := range [][]string{nil, {"--allow-stale=false"}, {"--stale-after", "0s"}, {"--allow-stale", "--stale-after", "1h"}} {
-					t.Run(mode+strings.Join(flags, "_"), func(t *testing.T) {
-						pack := apptypes.ContextPackOf("session-old", "workspace", "", 2, 1, nil, apptypes.WorkingStateOf("STATUS: ended", "preserved compact"), []string{"recent command"}, nil)
-						ctxStub := &contextUsecaseStub{handoff: types.Some(pack)}
-						stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
-						cmd := cli.NewRootCLI(cli.WithStoreManagement(&storeManagementUsecaseStub{}), cli.WithContext(ctxStub)).Command()
-						cmd.SetOut(stdout)
-						cmd.SetErr(stderr)
-						cmd.SetArgs(append([]string{"context", mode, "--db-path", filepath.Join(t.TempDir(), "traceary.db")}, flags...))
-						if err := cmd.Execute(); err != nil {
-							t.Fatal(err)
-						}
-						var names []string
-						for _, flag := range flags {
-							if strings.HasPrefix(flag, "--") {
-								name, _, _ := strings.Cut(flag, "=")
-								names = append(names, name)
-							}
-						}
-						want := ""
-						if len(names) > 0 {
-							subject := strings.Join(names, " / ")
-							want = "DEPRECATED: " + subject + " is deprecated with no replacement. Removal target: v0.55.\n"
-							if lang == "ja" {
-								want = "DEPRECATED: " + subject + "は非推奨です。置き換え先はありません。削除予定: v0.55。\n"
-							}
-						}
-						if stderr.String() != want {
-							t.Fatalf("stderr=%q want %q", stderr.String(), want)
-						}
-						expectedCount := 0
-						if len(names) > 0 {
-							expectedCount = 1
-						}
-						if strings.Count(stderr.String(), "DEPRECATED:") != expectedCount {
-							t.Fatal("notice count changed")
-						}
-						if len(flags) == 0 {
-							baselineStdout = stdout.String()
-						} else if stdout.String() != baselineStdout {
-							t.Fatalf("stdout changed: %q want %q", stdout.String(), baselineStdout)
-						}
-						if strings.Contains(stdout.String(), "DEPRECATED:") || strings.Contains(stdout.String(), "\nSTATUS:") {
-							t.Fatal(stdout.String())
-						}
-						if !strings.Contains(stdout.String(), "STATUS: ended") {
-							t.Fatal("human summary lost")
-						}
-						if len(ctxStub.handoffCalls) != 1 {
-							t.Fatalf("calls=%d", len(ctxStub.handoffCalls))
-						}
-					})
+		for _, mode := range []string{"--handoff", "--compact-only"} {
+			t.Run(lang+" "+mode, func(t *testing.T) {
+				t.Setenv("TRACEARY_LANG", lang)
+				pack := apptypes.ContextPackOf("session-old", "workspace", "", 2, 1, nil, apptypes.WorkingStateOf("STATUS: ended", "preserved compact"), []string{"recent command"}, nil)
+				ctxStub := &contextUsecaseStub{handoff: types.Some(pack)}
+				stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+				cmd := cli.NewRootCLI(cli.WithStoreManagement(&storeManagementUsecaseStub{}), cli.WithContext(ctxStub)).Command()
+				cmd.SetOut(stdout)
+				cmd.SetErr(stderr)
+				cmd.SetArgs([]string{"context", mode, "--db-path", filepath.Join(t.TempDir(), "traceary.db")})
+				if err := cmd.Execute(); err != nil {
+					t.Fatal(err)
 				}
-			}
-		})
+				if strings.Contains(stdout.String(), "\nSTATUS:") {
+					t.Fatalf("generated status header is back:\n%s", stdout.String())
+				}
+				if !strings.Contains(stdout.String(), "STATUS: ended") {
+					t.Fatalf("human summary lost:\n%s", stdout.String())
+				}
+				if stderr.Len() != 0 {
+					t.Fatalf("stderr = %q, want empty", stderr.String())
+				}
+			})
+		}
 	}
 }
 
-func TestContextDeprecatedStaleFlagValidation(t *testing.T) {
-	for _, args := range [][]string{{"--allow-stale"}, {"--stale-after", "1h"}, {"--handoff", "--stale-after", "invalid"}, {"--compact-only", "--allow-stale=invalid"}, {"--handoff", "--compact-only", "--allow-stale"}} {
-		t.Run(strings.Join(args, "_"), func(t *testing.T) {
-			ctxStub := &contextUsecaseStub{}
-			cmd := cli.NewRootCLI(cli.WithStoreManagement(&storeManagementUsecaseStub{}), cli.WithContext(ctxStub)).Command()
+func TestContextRemovedStaleFlags(t *testing.T) {
+	for _, args := range [][]string{
+		{"--handoff", "--allow-stale"},
+		{"--handoff", "--stale-after", "1h"},
+		{"--compact-only", "--allow-stale=false"},
+		{"--compact-only", "--stale-after=0s"},
+		{"--allow-stale"},
+		{"--stale-after", "1h"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			ctxStub, store := &contextUsecaseStub{}, &storeManagementUsecaseStub{}
+			cmd := cli.NewRootCLI(cli.WithStoreManagement(store), cli.WithContext(ctxStub)).Command()
 			out, errs := &bytes.Buffer{}, &bytes.Buffer{}
 			cmd.SetOut(out)
 			cmd.SetErr(errs)
 			cmd.SetArgs(append([]string{"context"}, args...))
-			if err := cmd.Execute(); err == nil {
-				t.Fatal("invalid invocation succeeded")
+			err := cmd.Execute()
+			if err == nil || !strings.Contains(err.Error(), "unknown flag") {
+				t.Fatalf("Execute() error = %v, want unknown flag", err)
 			}
-			if len(ctxStub.handoffCalls) != 0 {
-				t.Fatal("invalid flags reached handoff")
+			if len(ctxStub.handoffCalls) != 0 || store.initCalled {
+				t.Fatal("removed flags reached the store")
 			}
-			if strings.Contains(errs.String(), "DEPRECATED:") {
-				t.Fatalf("unexpected compatibility warning: %s", errs.String())
+			if strings.Contains(out.String()+errs.String(), "DEPRECATED:") {
+				t.Fatalf("unexpected deprecation notice: %s", errs.String())
 			}
 		})
 	}
 }
 
-func TestContextDeprecatedStaleFlagHelp(t *testing.T) {
+func TestContextHelpOmitsRemovedStaleFlags(t *testing.T) {
 	for _, lang := range []string{"en", "ja"} {
 		t.Run(lang, func(t *testing.T) {
 			t.Setenv("TRACEARY_LANG", lang)
@@ -539,26 +421,14 @@ func TestContextDeprecatedStaleFlagHelp(t *testing.T) {
 			if err := cmd.Execute(); err != nil {
 				t.Fatal(err)
 			}
-			for _, flag := range []string{"--allow-stale", "--stale-after"} {
-				var line string
-				for _, candidate := range strings.Split(out.String(), "\n") {
-					if strings.Contains(candidate, flag) {
-						line = candidate
-						break
-					}
-				}
-				expected := []string{"deprecated no-op", "no replacement", "removal target v0.55"}
-				if lang == "ja" {
-					expected = []string{"非推奨 no-op", "置き換え先なし", "削除予定 v0.55"}
-				}
-				for _, text := range expected {
-					if !strings.Contains(line, text) {
-						t.Fatalf("help %q lacks %q", line, text)
-					}
-				}
+			if !strings.Contains(out.String(), "--handoff") {
+				t.Fatalf("help = %q, want the context flags", out.String())
+			}
+			if strings.Contains(out.String(), "allow-stale") || strings.Contains(out.String(), "stale-after") {
+				t.Fatalf("help still lists a removed flag:\n%s", out.String())
 			}
 			if errs.Len() != 0 {
-				t.Fatalf("help emitted notice: %q", errs.String())
+				t.Fatalf("stderr = %q, want empty", errs.String())
 			}
 		})
 	}

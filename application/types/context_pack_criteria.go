@@ -20,8 +20,6 @@ type ContextPackCriteria struct {
 	memoryPreset        MemoryRetrievalPreset
 	includeCandidates   bool
 	memoryAsOf          domtypes.Optional[time.Time]
-	allowStale          bool
-	staleAfter          time.Duration
 }
 
 // SessionID returns the target session filter.
@@ -59,12 +57,6 @@ func (c ContextPackCriteria) IncludeMemoryCandidates() bool { return c.includeCa
 // was valid at time T" instead of "what is valid now". None (the
 // default) evaluates validity against the current time.
 func (c ContextPackCriteria) MemoryAsOf() domtypes.Optional[time.Time] { return c.memoryAsOf }
-
-// AllowStale is a deprecated compatibility option; context selection ignores it.
-func (c ContextPackCriteria) AllowStale() bool { return c.allowStale }
-
-// StaleAfter is a deprecated compatibility option; context selection ignores it.
-func (c ContextPackCriteria) StaleAfter() time.Duration { return c.staleAfter }
 
 // ContextPackCriteriaBuilder builds a ContextPackCriteria value.
 type ContextPackCriteriaBuilder struct {
@@ -125,18 +117,6 @@ func (b *ContextPackCriteriaBuilder) IncludeMemoryCandidates(include bool) *Cont
 // any previously-set value and evaluate validity against "now".
 func (b *ContextPackCriteriaBuilder) MemoryAsOf(asOf domtypes.Optional[time.Time]) *ContextPackCriteriaBuilder {
 	b.criteria.memoryAsOf = asOf
-	return b
-}
-
-// AllowStale retains a deprecated no-op compatibility option.
-func (b *ContextPackCriteriaBuilder) AllowStale(allow bool) *ContextPackCriteriaBuilder {
-	b.criteria.allowStale = allow
-	return b
-}
-
-// StaleAfter retains a deprecated no-op compatibility option.
-func (b *ContextPackCriteriaBuilder) StaleAfter(staleAfter time.Duration) *ContextPackCriteriaBuilder {
-	b.criteria.staleAfter = staleAfter
 	return b
 }
 

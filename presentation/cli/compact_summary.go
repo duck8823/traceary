@@ -36,8 +36,6 @@ type compactSummaryCommandInput struct {
 	preset            string
 	includeCandidates bool
 	asOf              string
-	staleAfter        time.Duration
-	allowStale        bool
 }
 
 func (c *RootCLI) runCompactSummaryCommand(ctx context.Context, output io.Writer, input compactSummaryCommandInput) error {
@@ -85,8 +83,6 @@ func (c *RootCLI) runCompactSummaryCommand(ctx context.Context, output io.Writer
 		preset:            parsedPreset,
 		includeCandidates: input.includeCandidates,
 		asOf:              parsedAsOf,
-		staleAfter:        input.staleAfter,
-		allowStale:        input.allowStale,
 	})
 }
 
@@ -98,8 +94,6 @@ type compactSummaryOptions struct {
 	preset            apptypes.MemoryRetrievalPreset
 	includeCandidates bool
 	asOf              types.Optional[time.Time]
-	staleAfter        time.Duration
-	allowStale        bool
 }
 
 func (c *RootCLI) printCompactSummaryWithOptions(
@@ -121,8 +115,6 @@ func (c *RootCLI) printCompactSummaryWithOptions(
 			MemoryPreset(opts.preset).
 			IncludeMemoryCandidates(opts.includeCandidates).
 			MemoryAsOf(opts.asOf).
-			StaleAfter(opts.staleAfter).
-			AllowStale(opts.allowStale).
 			Build(),
 	)
 	if err != nil {

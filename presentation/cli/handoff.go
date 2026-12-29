@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"time"
 
 	"golang.org/x/xerrors"
 
@@ -22,8 +21,6 @@ type handoffCommandInput struct {
 	preset            string
 	includeCandidates bool
 	asOf              string
-	staleAfter        time.Duration
-	allowStale        bool
 	asJSON            bool
 }
 
@@ -61,9 +58,7 @@ func (c *RootCLI) runHandoff(ctx context.Context, warnWriter io.Writer, output i
 		MemoryLimit(input.memories).
 		MemoryPreset(preset).
 		IncludeMemoryCandidates(input.includeCandidates).
-		MemoryAsOf(asOf).
-		StaleAfter(input.staleAfter).
-		AllowStale(input.allowStale)
+		MemoryAsOf(asOf)
 	if resolvedSessionID == "" {
 		latest, err := c.context.LatestHandoff(ctx, baseBuilder.Build(), callingSessions())
 		if err != nil {

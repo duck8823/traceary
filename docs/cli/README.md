@@ -195,14 +195,13 @@ Useful flags:
 - `--as-of` (optional, with `--handoff` / `--compact-only`): evaluate durable memory validity at the given timestamp (YYYY-MM-DD or RFC3339); defaults to "now"
 - `--compact-only` (optional): emit the short prompt-injection summary form; implicitly sets `--recent=3` unless `--recent` is given explicitly
 - `--include-candidates` (with `--handoff` / `--compact-only`)
-- `--allow-stale` / `--stale-after` (deprecated no-ops; no replacement; removal target v0.55; require `--handoff` / `--compact-only`)
 
 > **v0.14 / v0.42 migration**: The former top-level `traceary handoff` and `traceary compact-summary` aliases were removed in v0.14.0. `traceary session handoff` was removed in v0.42.0 (#2073). Running the retired names now falls back to Cobra's generic unknown-command output. Use `traceary context --handoff` (plus `--compact-only` for the compact form). See [CLI stability and deprecation policy](../cli-stability.md) for the full removal list.
 
 ### Log-only context compatibility transition
 
 Handoff and compact-only select sessions regardless of age or an end marker. The generated `STATUS` header is removed; human summaries are unchanged. Raw context JSON remains the object envelope with `resolved_session_id`, `resolved_workspace`, and `events` (`--compact-only` has no JSON output). `--handoff --json` returns `session` (`null` when nothing matches), `other_sessions`, `omitted_entries` and `host_memory`. Without a session ID, `--handoff` ends with the entries that Claude Code and Codex updated last for this repository, title and description only, in the format and with the limits described under [`traceary search`](#traceary-search-query). They only use what is left of the 16 KiB. With a session ID they are not read, and `host_memory.entries` is empty.
-`--allow-stale` and `--stale-after` remain accepted as deprecated no-ops with no replacement since v0.53, with removal target v0.55. No functionality is lost: identity selection and recorded content are preserved without lifecycle eligibility. The target does not authorize removal; a separate approved public-contract PR/checkpoint is required. Explicit use (including `--allow-stale=false` and `--stale-after=0s`) emits one aggregate `DEPRECATED:` stderr notice per invocation naming the supplied flags, no replacement, and v0.55; default invocation emits none and stdout remains clean. Boolean and duration parsing still apply, so malformed values fail. Both flags still require `--handoff` or `--compact-only`; those modes remain mutually exclusive.
+`--allow-stale` and `--stale-after` were removed in v0.55.0. They had no effect since v0.53; drop them from scripts, because they now fail as unknown flags. Session selection and output are unchanged.
 
 ## Durable memory commands
 
