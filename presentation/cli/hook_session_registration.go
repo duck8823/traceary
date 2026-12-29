@@ -33,13 +33,44 @@ func isHookSubagentCompactSessionStart(payload []byte) bool {
 }
 
 // resolveHookCompactingSubagent returns the child session of the subagent named
-// by agent_id, or no session when that subagent cannot be identified.
+// by agent_id, or no session when that subagent cannot be identified. Hosts
+// without a verified link fall back to the root's sole active child.
 func resolveHookCompactingSubagent(payload []byte, client string) (types.SessionID, error) {
 	rootSessionID, err := resolveHookParentSessionID(payload, client)
-	if err != nil {
+	if err != nil || rootSessionID == "" {
 		return "", err
 	}
-	return findClaudeSubagentSession(payload, rootSessionID)
+	if client == claudeHookClient {
+		return findClaudeSubagentSession(payload, rootSessionID)
+	}
+	active, err := findHookActiveSubagentStateForTool(client, rootSessionID, "agent-"+hookClaudeSubagentID(payload))
+	if err != nil || active.ChildSessionID != "" {
+		return active.ChildSessionID, err
+	}
+	descendants, err := readHookActiveSubagentDescendants(client, rootSessionID, 0)
+	if err != nil || len(descendants) != 1 {
+		return "", err
+	}
+	return descendants[0], nil
+}
+
+func readHookActiveSubagentDescendants(client string, parentSessionID types.SessionID, depth int) ([]types.SessionID, error) {
+	if depth >= 32 || parentSessionID == "" {
+		return nil, nil
+	}
+	children, err := readHookActiveSubagentChildren(client, parentSessionID)
+	if err != nil {
+		return nil, err
+	}
+	descendants := make([]types.SessionID, 0, len(children))
+	for _, child := range children {
+		nested, err := readHookActiveSubagentDescendants(client, child, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		descendants = append(append(descendants, child), nested...)
+	}
+	return descendants, nil
 }
 
 // resolveHookCompactSessionID returns the session whose context is compacted.

@@ -242,3 +242,17 @@ func (h *compactHookHarness) promptSessions(prompt string) []string {
 	}
 	return sessions
 }
+
+func TestRootCLI_HookSessionStart_CodexSubagentCompactRenewsItsLease(t *testing.T) {
+	h := newCompactHookHarness(t)
+	h.run(`{"session_id":"`+compactRoot+`","source":"startup"}`, "session", "codex", "start")
+	h.run(`{"session_id":"`+compactRoot+`","agent_id":"a1","agent_type":"reviewer"}`, "subagent-start", "codex")
+	child := h.leasePath(compactRoot + ":sub:agent-a1")
+	if err := os.Remove(child); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	h.run(compactPayload("a1"), "session", "codex", "start")
+	if _, err := os.Stat(child); err != nil {
+		t.Fatalf("codex child lease was not renewed: %v", err)
+	}
+}

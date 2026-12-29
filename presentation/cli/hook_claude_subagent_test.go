@@ -62,6 +62,11 @@ func (h *compactHookHarness) stopSubagent(agentID string) {
 		`","hook_event_name":"SubagentStop","stop_hook_active":false}`, "subagent-stop", "claude")
 }
 
+func (h *compactHookHarness) eventSessions() map[string]string {
+	h.t.Helper()
+	return h.queryPairs(`SELECT session_id, group_concat(kind, ',') FROM (SELECT session_id, kind FROM events ORDER BY created_at, id) GROUP BY session_id`)
+}
+
 func (h *compactHookHarness) queryPairs(query string) map[string]string {
 	h.t.Helper()
 	db, err := sql.Open("sqlite", h.dbPath)
@@ -156,6 +161,26 @@ func TestRootCLI_HookClaudeSubagent_AttributesEventsToTheirSender(t *testing.T) 
 			want: map[string]string{"from-broken": agentChild},
 		},
 		{
+			name: "agent identity cannot point outside the subagent directory",
+			act: func(h *compactHookHarness) {
+				h.startRootWith("toolu_b")
+				h.linkSubagent("a1", "toolu_b")
+				h.audit("from-traversal", "x/../agent-a1")
+			},
+			want: map[string]string{"from-traversal": compactRoot + ":sub:agent-x/../agent-a1"},
+		},
+		{
+			name: "one-shot wrapper owns the events of its root and subagents",
+			act: func(h *compactHookHarness) {
+				h.t.Setenv("TRACEARY_RUNTIME_MODE", "one_shot")
+				h.t.Setenv("TRACEARY_RUNTIME_SESSION_ID", "wrapper")
+				h.linkSubagent("a1", "toolu_a")
+				h.audit("from-root", "")
+				h.audit("from-child", "a1")
+			},
+			want: map[string]string{"from-root": "wrapper", "from-child": "wrapper:sub:toolu_a"},
+		},
+		{
 			name: "subagent keeps its child after the marker was cleared",
 			act: func(h *compactHookHarness) {
 				h.startRootWith("toolu_a")
@@ -185,7 +210,7 @@ func TestRootCLI_HookClaudeSubagentStop_EndsTheRegisteredChild(t *testing.T) {
 	h.linkSubagent("b2", "toolu_b")
 	h.stopSubagent("a1")
 
-	got := h.queryPairs(`SELECT session_id, group_concat(kind, ',') FROM (SELECT session_id, kind FROM events ORDER BY created_at, id) GROUP BY session_id`)
+	got := h.eventSessions()
 	want := map[string]string{
 		// The root also records the boundary of its subagent.
 		compactRoot:   "session_started,session_ended",
@@ -204,5 +229,59 @@ func TestRootCLI_HookClaudeSubagentStop_EndsTheRegisteredChild(t *testing.T) {
 	}
 	if got := hookSpoolRecordPaths(t, h.stateDir); len(got) != 0 {
 		t.Fatalf("spool records = %v, want none", got)
+	}
+}
+
+func TestRootCLI_HookClaudeSubagentStop_LeavesOtherSubagentsRunning(t *testing.T) {
+	h := newCompactHookHarness(t)
+	h.startRootWith("toolu_b")
+	// Workflow agents live in their own directory and name no tool use.
+	workflowTranscript := filepath.Join(filepath.Dir(h.subagentTranscriptPath("w1")), "workflows", "wf_1", "agent-w1.jsonl")
+	if err := os.MkdirAll(filepath.Dir(workflowTranscript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(strings.TrimSuffix(workflowTranscript, ".jsonl")+".meta.json", []byte(`{"agentType":"workflow-subagent"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.run(`{"session_id":"`+compactRoot+`","agent_id":"w1","agent_type":"workflow-subagent","agent_transcript_path":"`+workflowTranscript+`"}`,
+		"subagent-stop", "claude")
+
+	want := map[string]string{
+		compactRoot:                   "session_started",
+		compactRoot + ":sub:agent-w1": "session_started,session_ended",
+		compactChildB:                 "session_started",
+	}
+	if diff := cmp.Diff(want, h.eventSessions()); diff != "" {
+		t.Fatalf("session boundaries mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestRootCLI_HookClaudeSubagentStop_EndsTheChildAfterItsMarkerWasCleared(t *testing.T) {
+	h := newCompactHookHarness(t)
+	h.startRootWith("toolu_a")
+	h.linkSubagent("a1", "toolu_a")
+	if err := os.RemoveAll(filepath.Join(h.stateDir, "active-subagents")); err != nil {
+		t.Fatal(err)
+	}
+	h.stopSubagent("a1")
+
+	want := map[string]string{compactRoot: "session_started", compactChildA: "session_started,session_ended"}
+	if diff := cmp.Diff(want, h.eventSessions()); diff != "" {
+		t.Fatalf("session boundaries mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestRootCLI_HookClaudeSubagentCompact_WithoutASessionIsIgnored(t *testing.T) {
+	h := newCompactHookHarness(t)
+	h.linkSubagent("a1", "toolu_a")
+	payload := `{"transcript_path":"` + h.transcriptPath() + `","source":"compact","agent_id":"a1","agent_type":"reviewer"}`
+	h.run(payload, "session", "claude", "start")
+	h.run(payload, "compact", "claude", "post-compact")
+
+	if _, err := os.Stat(h.leasePath(":sub:toolu_a")); !os.IsNotExist(err) {
+		t.Fatalf("lease for a child without a root exists: %v", err)
+	}
+	if diff := cmp.Diff(map[string]string{}, h.eventSessions()); diff != "" {
+		t.Fatalf("session boundaries mismatch (-want +got):\n%s", diff)
 	}
 }
