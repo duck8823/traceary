@@ -7,6 +7,10 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ## [Unreleased]
 
+### Fixed
+
+- **The post-upgrade check can confirm that Codex records commands.** `verify-post-upgrade-live-capture.sh --require-command codex` always failed, because it never ran a command. It now runs one in a second read-only probe. Muse cannot run a command without an approval, so requiring one is now rejected with a clear message. Recording itself was not affected (#2611).
+
 ## [v0.55.1] - 2026-12-29
 
 v0.55.1 fixes three defects in how Claude Code sessions are recorded. Work of the main session goes to the main session again after a subagent finished, internal agents leave no empty sessions, and a session can be resumed from another directory. The store schema is unchanged, and the store grows more slowly because the empty sessions are gone (#2601).

@@ -7,6 +7,10 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 
 ## [Unreleased]
 
+### Fixed
+
+- **更新後の確認で、Codex のコマンド記録を確かめられるようになりました。** `verify-post-upgrade-live-capture.sh --require-command codex` は、コマンドを実行しないまま記録を求めていたため、必ず失敗していました。今後は 2 回目の読み取り専用 probe でコマンドを実行します。Muse は承認なしにコマンドを実行できないため、指定すると理由を示して受け付けません。記録機能そのものには影響ありません (#2611)。
+
 ## [v0.55.1] - 2026-12-29
 
 v0.55.1 は、Claude Code の session の記録に関する不具合を 3 件修正します。subagent の終了後も main session の作業が main session に記録され、内部 agent が空の session を残さず、別のディレクトリからも session を再開できます。store の schema は変わりません。空の session が作られなくなるため、store の増加は遅くなります (#2601)。

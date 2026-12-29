@@ -214,3 +214,93 @@ if grep -n 'no headless probe' "${VERIFY}" | grep -E -- '--skip claude|--skip an
   exit 1
 fi
 echo 'ok: the script no longer offers a no-headless-probe skip reason'
+
+# 17. The live Codex probe runs a command only when one is required. Fake
+# binaries stand in for the host and Traceary, so no account is needed.
+FAKE_BIN="${TMP_DIR}/bin"
+CODEX_CALLS="${TMP_DIR}/codex.calls"
+mkdir -p "${FAKE_BIN}"
+cat >"${FAKE_BIN}/codex" <<'FAKE'
+#!/usr/bin/env bash
+prompt="${*: -1}"
+printf '%s\n' "$*" >>"${CODEX_CALLS}"
+case "${prompt}" in
+  *'shell command'*)
+    [[ "${FAKE_CODEX_MODE:-}" == command-fails ]] && exit 9
+    [[ "${FAKE_CODEX_MODE:-}" == command-unrecorded ]] || printf 'command_executed\n' >>"${TRACEARY_DB_PATH}"
+    ;;
+  *)
+    [[ "${FAKE_CODEX_MODE:-}" == first-fails ]] && exit 9
+    ;;
+esac
+printf 'session_started\nprompt\n' >>"${TRACEARY_DB_PATH}"
+[[ "${TRACEARY_HOOK_STATE_DIR:-}" == "$(dirname "${TRACEARY_DB_PATH}")/state" ]]
+FAKE
+cat >"${FAKE_BIN}/traceary" <<'FAKE'
+#!/usr/bin/env bash
+if [[ "$1" == doctor ]]; then
+  printf '{"checks":[{"name":"codex-plugin-version","status":"pass"}]}\n'
+  exit 0
+fi
+python3 - "$2" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as store:
+    print(json.dumps([{"kind": line.strip()} for line in store]))
+PY
+FAKE
+chmod +x "${FAKE_BIN}/codex" "${FAKE_BIN}/traceary"
+only_codex=()
+for host in "${HOSTS[@]}"; do
+  [[ "${host}" == codex ]] || only_codex+=(--skip "${host}=not part of this probe")
+done
+run_codex_probe() {
+  local mode="$1"
+  shift
+  : >"${CODEX_CALLS}"
+  env -u TRACEARY_CAPTURE_TEST_MODE PATH="${FAKE_BIN}:${PATH}" CODEX_CALLS="${CODEX_CALLS}" FAKE_CODEX_MODE="${mode}" \
+    "${VERIFY}" --traceary "${FAKE_BIN}/traceary" "${only_codex[@]}" "$@" 2>&1
+}
+expect_codex_calls() {
+  local want="$1" got
+  got="$(wc -l <"${CODEX_CALLS}" | tr -d ' ')"
+  [[ "${got}" == "${want}" ]] || { echo "error: codex ran ${got} times, want ${want}" >&2; exit 1; }
+  if grep -v -- '-s read-only' "${CODEX_CALLS}" >&2; then
+    echo 'error: a codex probe was not read-only' >&2
+    exit 1
+  fi
+}
+expect_codex_failure() {
+  local mode="$1" want="$2" calls="$3" output
+  if output="$(run_codex_probe "${mode}" --require-command codex)"; then
+    echo "error: codex probe unexpectedly passed in mode ${mode}" >&2
+    exit 1
+  fi
+  [[ "${output}" == *"${want}"* ]] || { echo "error: want '${want}' in mode ${mode}, got: ${output}" >&2; exit 1; }
+  expect_codex_calls "${calls}"
+}
+
+codex_output="$(run_codex_probe '' --require-command codex)" || { echo "error: ${codex_output}" >&2; exit 1; }
+[[ "${codex_output}" == *'PASS codex: session_started=2 prompt=2 command_executed=1'* ]] || {
+  echo "error: expected a codex command capture, got: ${codex_output}" >&2
+  exit 1
+}
+expect_codex_calls 2
+echo 'ok: --require-command codex runs a command probe'
+run_codex_probe '' >/dev/null
+expect_codex_calls 1
+echo 'ok: codex runs once when no command is required'
+expect_codex_failure command-unrecorded 'FAIL codex: missing kinds: command_executed' 2
+expect_codex_failure command-fails 'FAIL codex: headless probe failed' 2
+expect_codex_failure first-fails 'FAIL codex: headless probe failed' 1
+echo 'ok: a failed or unrecorded codex command probe still fails'
+
+# 18. Hosts that cannot run a command headlessly are rejected at once.
+for host in claude gemini antigravity muse; do
+  status=0
+  rejected="$("${VERIFY}" --require-command "${host}" 2>&1)" || status=$?
+  [[ "${status}" == 64 && "${rejected}" == *"--require-command ${host} is not supported"* ]] || {
+    echo "error: --require-command ${host} was not rejected: ${rejected}" >&2
+    exit 1
+  }
+done
+echo 'ok: rejects --require-command for hosts without a command probe'
