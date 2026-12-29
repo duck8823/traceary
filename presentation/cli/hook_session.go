@@ -90,16 +90,16 @@ func (c *RootCLI) runHookSession(
 			sessionID = wrapperSessionID
 			runtimeMode = types.RuntimeModeOneShot
 		}
-		// A compact continues the recorded session: registering it again would
-		// compare today's cwd and agent with the identity fixed at startup.
-		continued := false
-		if runtimeMode == types.RuntimeModeInteractive && isHookCompactSessionStart(payload) {
-			continued, err = c.isRecordedHookSession(ctx, sessionID)
+		// A compact or resume continues the recorded session: registering it again
+		// would compare today's cwd and agent with the identity fixed at startup.
+		recorded := false
+		if runtimeMode == types.RuntimeModeInteractive && (isHookCompactSessionStart(payload) || isHookResumeSessionStart(payload)) {
+			recorded, err = c.isRecordedHookSession(ctx, sessionID)
 			if err != nil {
 				return err
 			}
 		}
-		if !continued {
+		if !recorded {
 			sessionID, err = c.registerHookSession(ctx, payload, client, agent, sessionID, workspace, runtimeMode)
 			if err != nil {
 				return err
@@ -112,7 +112,7 @@ func (c *RootCLI) runHookSession(
 				slog.Debug("failed to attach host-reported session model", "error", err, "session_id", sessionID.String())
 			}
 		}
-		ownsProcessState, err := ownsHookProcessState(ctx, client, sessionID, continued)
+		ownsProcessState, err := ownsHookProcessState(ctx, client, sessionID, recorded)
 		if err != nil {
 			return err
 		}
@@ -121,7 +121,9 @@ func (c *RootCLI) runHookSession(
 				return err
 			}
 		}
-		if !continued {
+		// A compact keeps the process that runs the subagents. A resume starts a
+		// new one, but its replay may arrive after that process started its own.
+		if !recorded || (isHookResumeSessionStart(payload) && !isHookSpoolReplay(ctx)) {
 			if err := clearHookActiveSubagentState(client, sessionID, ""); err != nil {
 				return err
 			}
