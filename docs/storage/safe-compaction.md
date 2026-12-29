@@ -48,7 +48,7 @@ arrived mid-run and the run aborts.
 
 This sidecar recovery is specific to `store compact`.
 
-`hook memory-extract-worker` holds a shared store lease for each Extract job.
+When automatic memory extraction is on, `hook memory-extract-worker` holds a shared store lease for each Extract job.
 Before starting a job it checks an internal compact-pending marker next to the
 store lease file. If the marker is present it finishes nothing new: the current
 job (if already running) completes, then the worker exits and leaves remaining

@@ -111,7 +111,15 @@ Use these when Traceary should infer memory candidates from existing session sig
 
 Extraction creates memory candidates only. It does not auto-accept memories.
 
-Since v0.11.0, the hook-driven session-end path (`traceary hook session <client> end`) and the CLI session-end path (`traceary session --end`) fire extraction automatically as a best-effort step after the session-end record commits, so the inbox grows without the agent having to ask. The Codex `stop` turn boundary also fires extraction best-effort (Codex has no host session-end signal, so end-only extraction would never run for it — #1170); it runs per turn and the extractor dedupes against existing candidates, so re-firing is safe. Errors there are swallowed so the boundary record is never blocked.
+Since v0.55.0, automatic extraction is **off by default**, for every host. In one large store almost all of about 91,000 memories were extracted automatically, and none of those was accepted. Existing memories and candidates are kept, and `traceary memory admin extract` works as before. To turn automatic extraction back on, set this in `~/.config/traceary/config.json`:
+
+```json
+{ "memory": { "auto_extract": true } }
+```
+
+The same setting covers "remember this:" phrases found in a prompt, because the extractor handles them. While it is off, ask the agent to remember something (the `traceary-memory-remember` skill) or run `traceary memory store propose`.
+
+When it is on, the hook-driven session-end path (`traceary hook session <client> end`) and the CLI session-end path (`traceary session --end`) fire extraction as a best-effort step after the session-end record commits. The Codex `stop` turn boundary also fires extraction best-effort (Codex has no host session-end signal, so end-only extraction would never run for it — #1170); it runs per turn and the extractor dedupes against existing candidates, so re-firing is safe. Errors there are swallowed so the boundary record is never blocked.
 
 A length-based quality filter routes short memory candidates (under 20 runes; artifact refs are exempt) to `source=extracted-hidden` instead of `source=extracted`. The hidden rows stay in the store for audit but are skipped by the default `traceary memory inbox list` view; `--include-hidden` surfaces them. Orchestration progress narration (sprint/wave status, markdown status-table rows, scratch-path lines, `ephemeralMessage` envelopes) is the same hidden class (`transient_status`); durable markers such as always/never/must still stay visible.
 

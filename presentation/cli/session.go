@@ -180,7 +180,7 @@ func (c *RootCLI) runSessionBoundary(
 	// CLI parity with the hook session-end auto-extract path (#810,
 	// follow-up #830). Best-effort: an extraction failure must not
 	// block the session-end record from being reported.
-	if input.kind == types.EventKindSessionEnded && c.memory != nil {
+	if input.kind == types.EventKindSessionEnded && c.memory != nil && autoExtractMemoryEnabled() {
 		// For session-end, an empty workspace is intentional: the
 		// application use case inherits attribution from the matching
 		// session start. Use the returned event workspace so auto-extract

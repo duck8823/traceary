@@ -1148,6 +1148,7 @@ func TestRootCLI_HookSessionCommand_EndWritesCancellationDiagnosticBeforeWorkspa
 }
 
 func TestRootCLI_HookSessionCommand_StopQueuesMemoryAutoExtract(t *testing.T) {
+	cli.EnableAutoExtractMemory(t)
 	t.Setenv("TRACEARY_HOOK_STATE_KEY", "test-key-extract")
 
 	homeDir := t.TempDir()
@@ -1249,6 +1250,7 @@ func TestRootCLI_HookSessionCommand_StopQueuesMemoryAutoExtract(t *testing.T) {
 }
 
 func TestRootCLI_HookSessionCommand_EndQueuesMemoryAutoExtractWithoutBlocking(t *testing.T) {
+	cli.EnableAutoExtractMemory(t)
 	t.Setenv("TRACEARY_HOOK_STATE_KEY", "test-key-extract-fail")
 
 	homeDir := t.TempDir()
@@ -1364,6 +1366,7 @@ func TestRootCLI_HookSessionCommand_EndQueuesMemoryAutoExtractWithoutBlocking(t 
 }
 
 func TestRootCLI_HookSessionCommand_CodexStopKeepsSessionOpen(t *testing.T) {
+	cli.EnableAutoExtractMemory(t)
 	t.Setenv("TRACEARY_HOOK_STATE_KEY", "codex-stop-key")
 
 	homeDir := t.TempDir()
@@ -1430,6 +1433,7 @@ func TestRootCLI_HookSessionCommand_CodexStopKeepsSessionOpen(t *testing.T) {
 }
 
 func TestRootCLI_HookSessionCommand_RepeatedStopsCoalesceMemoryExtractionJob(t *testing.T) {
+	cli.EnableAutoExtractMemory(t)
 	t.Setenv("TRACEARY_HOOK_STATE_KEY", "coalesce-key")
 	homeDir := t.TempDir()
 	cli.SetUserHomeDirFunc(func() (string, error) { return homeDir, nil })
@@ -1483,6 +1487,7 @@ func TestRootCLI_HookSessionCommand_RepeatedStopsCoalesceMemoryExtractionJob(t *
 }
 
 func TestRootCLI_HookMemoryExtractWorkerHandsOffRerunAtRunLimit(t *testing.T) {
+	cli.EnableAutoExtractMemory(t)
 	t.Setenv("TRACEARY_HOOK_STATE_KEY", "rerun-limit-key")
 	homeDir := t.TempDir()
 	cli.SetUserHomeDirFunc(func() (string, error) { return homeDir, nil })
@@ -1550,6 +1555,7 @@ func TestRootCLI_HookMemoryExtractWorkerHandsOffRerunAtRunLimit(t *testing.T) {
 }
 
 func TestRootCLI_HookMemoryExtractWorkerHandsOffRerunPublishedBeforeRemoval(t *testing.T) {
+	cli.EnableAutoExtractMemory(t)
 	t.Setenv("TRACEARY_HOOK_STATE_KEY", "completion-race-key")
 	homeDir := t.TempDir()
 	cli.SetUserHomeDirFunc(func() (string, error) { return homeDir, nil })
@@ -1612,6 +1618,7 @@ func TestRootCLI_HookMemoryExtractWorkerHandsOffRerunPublishedBeforeRemoval(t *t
 }
 
 func TestRootCLI_HookMemoryExtractWorkerHandsOffEnqueueAfterFinalCheck(t *testing.T) {
+	cli.EnableAutoExtractMemory(t)
 	t.Setenv("TRACEARY_HOOK_STATE_KEY", "post-check-race-key")
 	homeDir := t.TempDir()
 	cli.SetUserHomeDirFunc(func() (string, error) { return homeDir, nil })
@@ -1691,6 +1698,7 @@ func TestRootCLI_HookMemoryExtractWorkerHandsOffEnqueueAfterFinalCheck(t *testin
 }
 
 func TestRootCLI_HookMemoryExtractWorkerRejectsJobOutsideQueue(t *testing.T) {
+	cli.EnableAutoExtractMemory(t)
 	homeDir := t.TempDir()
 	cli.SetUserHomeDirFunc(func() (string, error) { return homeDir, nil })
 	t.Cleanup(cli.ResetUserHomeDirFunc)
@@ -3405,6 +3413,7 @@ func TestRootCLI_HookAuditCommand_UsesActiveSubagentSession(t *testing.T) {
 }
 
 func TestRootCLI_HookSubagentStopCommand_EndsChildAndClearsActiveState(t *testing.T) {
+	cli.EnableAutoExtractMemory(t)
 	t.Setenv("TRACEARY_HOOK_STATE_KEY", "stop-child-key")
 
 	homeDir := t.TempDir()

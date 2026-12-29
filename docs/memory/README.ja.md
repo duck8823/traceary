@@ -111,7 +111,15 @@ CLI が受け入れる `evidence_refs[].kind` は次の値だけです（実装�
 
 extract はメモリ候補だけを作ります。自動で accepted にはしません。
 
-v0.11.0 以降、hook 経由の session 終了 (`traceary hook session <client> end`) と CLI 経由 (`traceary session --end`) は、session 終了 record の commit 後に extract を best-effort で auto-fire します。Codex の `stop` turn 境界も extract を best-effort で fire します（Codex には host のセッション終了信号がなく、end のみだと Codex では extract が走らないため — #1170）。turn ごとに走りますが extractor は既存候補と重複排除するため再発火は安全です。エージェント側の明示要請なしにメモリ候補の確認キューが増え、extract のエラーは swallow されるため境界 record は決してブロックされません。
+v0.55.0 以降、自動抽出はすべてのホストで**既定で無効**です。ある大きな store では約 91,000 件の memory のほぼすべてが自動抽出で、そのうち採用されたものは 1 件もありませんでした。既存の memory と候補は残り、`traceary memory admin extract` もこれまでどおり使えます。自動抽出を再び有効にするには、`~/.config/traceary/config.json` に次を設定します。
+
+```json
+{ "memory": { "auto_extract": true } }
+```
+
+prompt 中の「remember this:」のような表現も extractor が処理するため、同じ設定に従います。無効のあいだは、エージェントに「覚えておいて」と頼む（`traceary-memory-remember` skill）か、`traceary memory store propose` を実行してください。
+
+有効にした場合、hook 経由の session 終了 (`traceary hook session <client> end`) と CLI 経由 (`traceary session --end`) は、session 終了 record の commit 後に extract を best-effort で実行します。Codex の `stop` turn 境界も extract を best-effort で fire します（Codex には host のセッション終了信号がなく、end のみだと Codex では extract が走らないため — #1170）。turn ごとに走りますが extractor は既存候補と重複排除するため再発火は安全です。extract のエラーは swallow されるため境界 record は決してブロックされません。
 
 長さベースの quality filter により、短い候補 (20 rune 未満。artifact ref は除外) は `source=extracted` ではなく `source=extracted-hidden` で保存されます。hidden 行は audit 用に store に残りますが、`traceary memory inbox list` の既定 view には出ません。`--include-hidden` で surface できます。オーケストレーションの進捗ナレーション（sprint/wave 状況、markdown の status 表、scratch パス、`ephemeralMessage` 包み）も同じ hidden クラス（`transient_status`）です。always/never/must などの durable marker は表示されたままです。
 

@@ -226,6 +226,8 @@ Host-facing hook processes also apply an internal soft deadline (default **8s**,
 
 ### Memory extraction queue
 
+Automatic extraction is off by default. Hooks then queue nothing, start no worker, and discard requests queued by an earlier version, up to 50 per hook; `hook-memory-extract` passes. A discarded request holds no memory, and its session can still be extracted with `traceary memory admin extract`. The rest of this section applies when `memory.auto_extract` is `true` in `~/.config/traceary/config.json`.
+
 Session-end, turn-boundary, and subagent-stop hooks commit their primary event first, then enqueue memory auto-extraction under `~/.config/traceary/hooks/memory-extract/`. Jobs contain extraction criteria and operational metadata only, use mode `0600`, and coalesce repeated requests for the same database, session, and workspace. A detached internal worker calls the existing extractor after the host hook returns; success removes the job, while a failed or interrupted worker leaves it available for retry. Extraction therefore no longer consumes the host hook timeout or delays the primary event commit.
 
 `traceary doctor` reports the pending count, previously failed count, terminal (attempt-cap exhausted) count, unreadable count, and oldest age through `hook-memory-extract`. It never prints extracted content or the stored criteria. Later hooks drain a bounded oldest-first batch across sessions (not only the same session key), and `traceary doctor --fix` forces a larger drain. Jobs that exhaust the total attempt ceiling become terminal and are garbage-collected after a retention window; persistent non-terminal failures should be investigated through debug logs.

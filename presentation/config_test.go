@@ -253,3 +253,36 @@ func TestLoadConfig_explicitZeroDisablesCompactWarn(t *testing.T) {
 		t.Fatalf("Compact.ReclaimWarnBytes = %d, want explicit 0", cfg.Compact.ReclaimWarnBytes)
 	}
 }
+
+func TestLoadConfig_autoExtractMemoryIsOffUnlessTurnedOn(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		body string
+		want bool
+	}{
+		{name: "no config file"},
+		{name: "config without a memory section", body: `{"read":{"fields":["id"]}}`},
+		{name: "memory section without the key", body: `{"memory":{}}`},
+		{name: "explicitly off", body: `{"memory":{"auto_extract":false}}`},
+		{name: "malformed file", body: `{"memory":{"auto_extract":true}`},
+		{name: "wrong type", body: `{"memory":{"auto_extract":"true"}}`},
+		{name: "explicitly on", body: `{"memory":{"auto_extract":true}}`, want: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			if tt.body != "" {
+				configDir := filepath.Join(home, ".config", "traceary")
+				if err := os.MkdirAll(configDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(configDir, "config.json"), []byte(tt.body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := presentation.LoadConfig().AutoExtractMemory; got != tt.want {
+				t.Fatalf("AutoExtractMemory = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
