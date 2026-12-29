@@ -18,6 +18,14 @@ import (
 // compacted the context of a session that was already running.
 const hookSessionSourceCompact = "compact"
 
+// hookSessionSourceResume is the SessionStart source hosts report when a session
+// is reopened, possibly from another working directory.
+const hookSessionSourceResume = "resume"
+
+func isHookResumeSessionStart(payload []byte) bool {
+	return strings.TrimSpace(hookPayloadString(payload, "source", "")) == hookSessionSourceResume
+}
+
 // isHookCompactSessionStart reports whether a SessionStart payload continues a
 // running session instead of registering a new one.
 func isHookCompactSessionStart(payload []byte) bool {
@@ -106,10 +114,10 @@ func (c *RootCLI) continueHookSubagentSession(payload []byte, client string) err
 
 // ownsHookProcessState reports whether a session start may set the per-process
 // session and workspace. A live delivery describes the process it runs in. A
-// replayed compact can belong to another session, so it must not take over the
+// replayed compact or resume can belong to another session, so it must not take over the
 // replaying process, not even one that has no session yet.
-func ownsHookProcessState(ctx context.Context, client string, sessionID types.SessionID, continued bool) (bool, error) {
-	if !continued || !isHookSpoolReplay(ctx) {
+func ownsHookProcessState(ctx context.Context, client string, sessionID types.SessionID, recorded bool) (bool, error) {
+	if !recorded || !isHookSpoolReplay(ctx) {
 		return true, nil
 	}
 	current, err := readHookSessionState(client)
@@ -163,7 +171,7 @@ func (c *RootCLI) registerHookSession(
 }
 
 // isRecordedHookSession reports whether sessionID is already registered, so a
-// compact can continue it under its recorded identity.
+// compact or resume can continue it under its recorded identity.
 func (c *RootCLI) isRecordedHookSession(ctx context.Context, sessionID types.SessionID) (bool, error) {
 	if sessionID == "" {
 		return false, nil
@@ -172,7 +180,7 @@ func (c *RootCLI) isRecordedHookSession(ctx context.Context, sessionID types.Ses
 		SessionID(sessionID).
 		Build())
 	if err != nil {
-		return false, xerrors.Errorf("failed to look up the compacted session: %w", err)
+		return false, xerrors.Errorf("failed to look up the continued session: %w", err)
 	}
 	return len(summaries) == 1, nil
 }

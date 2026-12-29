@@ -29,7 +29,7 @@ type hookCall struct {
 	payload string
 }
 
-func TestRootCLI_HookSessionStart_CompactContinuesRecordedSession(t *testing.T) {
+func TestRootCLI_HookSessionStart_KeepsTheRecordedIdentity(t *testing.T) {
 	const root = "019f8c18-6729-7bd1-bcfa-2e330f334de0"
 	const child = root + ":sub:agent-a1b2c3"
 	sessionStart := []string{"hook", "session", "claude", "start"}
@@ -101,6 +101,27 @@ func TestRootCLI_HookSessionStart_CompactContinuesRecordedSession(t *testing.T) 
 			},
 		},
 		{
+			name: "resume after the working directory changed",
+			calls: func(home, other string) []hookCall {
+				return []hookCall{{sessionStart, start(home, "startup")}, subagentStart(home), {sessionStart, start(other, "resume")}}
+			},
+			want: func(home string) []hookSessionIdentity {
+				return []hookSessionIdentity{
+					{SessionID: root, Agent: "claude", Workspace: home},
+					{SessionID: child, Agent: "claude/general-purpose", Workspace: home, Parent: root},
+				}
+			},
+		},
+		{
+			name: "resume of an unrecorded session registers it",
+			calls: func(home, _ string) []hookCall {
+				return []hookCall{{sessionStart, start(home, "resume")}}
+			},
+			want: func(home string) []hookSessionIdentity {
+				return []hookSessionIdentity{{SessionID: root, Agent: "claude", Workspace: home}}
+			},
+		},
+		{
 			name: "startup with a conflicting identity is still rejected",
 			calls: func(home, other string) []hookCall {
 				return []hookCall{{sessionStart, start(home, "startup")}, {sessionStart, start(other, "startup")}}
@@ -141,6 +162,13 @@ func TestRootCLI_HookSessionStart_CompactContinuesRecordedSession(t *testing.T) 
 
 			if diff := cmp.Diff(tt.want(home), readHookSessionIdentities(t, dbPath)); diff != "" {
 				t.Fatalf("recorded sessions mismatch (-want +got):\n%s", diff)
+			}
+			workspace, err := os.ReadFile(filepath.Join(stateDir, "claude-compact-key-repo"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(home, string(workspace)); diff != "" {
+				t.Fatalf("process workspace mismatch (-want +got):\n%s", diff)
 			}
 			activePath := filepath.Join(stateDir, "active-subagents", cli.HookSessionBoundStateFileName("claude", types.SessionID(root)))
 			active, err := os.ReadFile(activePath)

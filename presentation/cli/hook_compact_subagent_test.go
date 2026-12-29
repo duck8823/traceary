@@ -14,6 +14,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/duck8823/traceary/application/usecase"
+	"github.com/duck8823/traceary/domain/types"
 	sqliteinfra "github.com/duck8823/traceary/infrastructure/sqlite"
 	"github.com/duck8823/traceary/presentation/cli"
 )
@@ -155,7 +156,7 @@ func TestRootCLI_HookSessionStart_SubagentCompactRenewsOnlyItsLease(t *testing.T
 	}
 }
 
-func (h *compactHookHarness) spoolRootCompact() {
+func (h *compactHookHarness) spoolRootStart(source string) {
 	h.t.Helper()
 	spool := filepath.Join(h.stateDir, "spool")
 	if err := os.MkdirAll(spool, 0o700); err != nil {
@@ -163,7 +164,7 @@ func (h *compactHookHarness) spoolRootCompact() {
 	}
 	record, err := json.Marshal(map[string]any{
 		"schema_version": 1, "command": "session", "client": "claude", "action": "start", "db_path": h.dbPath,
-		"payload": compactPayload(""), "created_at": "2026-07-23T01:00:01Z",
+		"payload": `{"session_id":"` + compactRoot + `","source":"` + source + `"}`, "created_at": "2026-07-23T01:00:01Z",
 	})
 	if err != nil {
 		h.t.Fatal(err)
@@ -188,11 +189,16 @@ func TestRootCLI_HookSessionStart_CompactAndProcessState(t *testing.T) {
 		}},
 		{name: "replay keeps the session of the replaying process", want: []string{other}, act: func(h *compactHookHarness) {
 			h.run(`{"session_id":"`+other+`","source":"startup"}`, "session", "claude", "start")
-			h.spoolRootCompact()
+			h.spoolRootStart("compact")
+			h.run(`{"session_id":"`+other+`","prompt":"drain"}`, "prompt", "claude")
+		}},
+		{name: "resume replay keeps the session of the replaying process", want: []string{other}, act: func(h *compactHookHarness) {
+			h.run(`{"session_id":"`+other+`","source":"startup"}`, "session", "claude", "start")
+			h.spoolRootStart("resume")
 			h.run(`{"session_id":"`+other+`","prompt":"drain"}`, "prompt", "claude")
 		}},
 		{name: "replay does not claim a process without a session", act: func(h *compactHookHarness) {
-			h.spoolRootCompact()
+			h.spoolRootStart("compact")
 			h.run(`{"session_id":"`+other+`","prompt":"drain"}`, "prompt", "claude")
 		}},
 	}
@@ -214,6 +220,23 @@ func TestRootCLI_HookSessionStart_CompactAndProcessState(t *testing.T) {
 				t.Fatalf("prompt sessions mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestRootCLI_HookSessionStart_ResumeReplayKeepsRunningSubagents(t *testing.T) {
+	h := newCompactHookHarness(t)
+	h.startRootWith("toolu_a")
+	h.spoolRootStart("resume")
+	h.run(`{"session_id":"`+compactRoot+`","prompt":"drain"}`, "prompt", "claude")
+	if _, err := os.Stat(h.spooled); !os.IsNotExist(err) {
+		t.Fatalf("spooled resume was not replayed: %v", err)
+	}
+	active, err := os.ReadFile(filepath.Join(h.stateDir, "active-subagents", cli.HookSessionBoundStateFileName("claude", types.SessionID(compactRoot))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(active), compactChildA) {
+		t.Fatalf("active subagents = %s, want %s", active, compactChildA)
 	}
 }
 
