@@ -48,9 +48,11 @@ dbstat, event bodies, or store capacity — and `--fix --dry-run` opens nothing.
 A dead letter is the only copy of a delivery that was not recorded, so `--fix`
 keeps it whatever its age. It deletes only orphan `*.tmp` leftovers and dead
 letters without a recordable event (broken JSON, an empty payload, or a symlink),
-once they are older than 14 days. Recoverable failures are lock and timeout
-errors, pending data-dependent migrations, and usage load errors that newer
-versions fixed. If the store still needs a migration or is under maintenance, the
+once they are older than 14 days, and exact copies of another recoverable dead
+letter, which would be recorded twice. Recoverable failures are lock and timeout
+errors, pending data-dependent migrations, and usage load errors, session
+registration conflicts and missing replay commands that newer versions fixed.
+`doctor` offers the fix while any of them has not been tried yet. If the store still needs a migration or is under maintenance, the
 drain stops and leaves the records as they are.
 
 The whole `--fix` apply phase — the pending-record drain, the dead-letter

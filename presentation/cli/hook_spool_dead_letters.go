@@ -3,10 +3,12 @@ package cli
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -30,6 +32,10 @@ const (
 	hookSpoolDeadLetterRecoverable
 	// hookSpoolDeadLetterDisposable carries nothing that could be recorded.
 	hookSpoolDeadLetterDisposable
+	// hookSpoolDeadLetterDuplicate is an exact copy of another dead letter.
+	// Concurrent drains of older releases could leave two. Replaying both would
+	// record the delivery twice.
+	hookSpoolDeadLetterDuplicate
 )
 
 // hookSpoolDeadLetter describes one file in spool/dead/ without its payload, so
@@ -40,12 +46,32 @@ type hookSpoolDeadLetter struct {
 	createdAt    time.Time
 	modifiedAt   time.Time
 	requeueCount int
+	delivery     hookSpoolDeliveryKey
+}
+
+// hookSpoolDeliveryKey identifies a delivery by its content. The zero value
+// means that the file does not say when the delivery was received.
+type hookSpoolDeliveryKey [sha256.Size]byte
+
+func hookSpoolDeliveryKeyOf(record hookSpoolRecord) hookSpoolDeliveryKey {
+	if record.CreatedAt.IsZero() {
+		return hookSpoolDeliveryKey{}
+	}
+	hash := sha256.New()
+	for _, field := range []string{
+		record.Client, record.Command, record.Action, record.DBPath,
+		record.CreatedAt.UTC().Format(time.RFC3339Nano), record.ReceiptID, record.Payload,
+	} {
+		_, _ = fmt.Fprintf(hash, "%d:%s", len(field), field)
+	}
+	return hookSpoolDeliveryKey(hash.Sum(nil))
 }
 
 // hookSpoolDeadLetterRequeueable reports whether a dead-letter last_error is
 // safe to move back to pending. The set is conservative: store-timeout / lock /
-// ping / pending-migration classes, plus the load errors that #2050, #2051 and
-// #2557 made replayable. Matching is case-insensitive and looks at last_error
+// ping / pending-migration classes, plus the usage load errors, the session
+// registration conflicts and the missing replay commands that later releases
+// fixed. Matching is case-insensitive and looks at last_error
 // only.
 func hookSpoolDeadLetterRequeueable(lastError string) bool {
 	msg := strings.ToLower(strings.TrimSpace(lastError))
@@ -57,6 +83,13 @@ func hookSpoolDeadLetterRequeueable(lastError string) bool {
 	}
 	for _, marker := range []string{
 		"unapplied data-dependent migrations",
+		"failed to scan codex usage source",
+		"failed to scan claude usage source",
+		"registration metadata conflicts",
+		"itself as parent",
+		"parent session not found",
+		"cannot end session",
+		"unsupported hook spool command: muse",
 		"invalid kimi usage record metadata",
 		"conflicting duplicate claude assistant usage",
 		"claude usage source exceeds",
@@ -113,6 +146,8 @@ func scanHookSpoolDeadLetters(ctx context.Context) ([]hookSpoolDeadLetter, error
 		return nil, xerrors.Errorf("failed to read hook spool dead-letter directory: %w", err)
 	}
 	letters := make([]hookSpoolDeadLetter, 0, len(entries))
+	// os.ReadDir sorts by name, so concurrent scans keep the same copy.
+	seen := map[hookSpoolDeliveryKey]bool{}
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, xerrors.Errorf("hook spool dead-letter scan cancelled: %w", err)
@@ -135,6 +170,15 @@ func scanHookSpoolDeadLetters(ctx context.Context) ([]hookSpoolDeadLetter, error
 			letter.class = class
 			letter.createdAt = record.CreatedAt
 			letter.requeueCount = record.RequeueCount
+			if class == hookSpoolDeadLetterRecoverable {
+				letter.delivery = hookSpoolDeliveryKeyOf(record)
+				if letter.delivery != (hookSpoolDeliveryKey{}) {
+					if seen[letter.delivery] {
+						letter.class = hookSpoolDeadLetterDuplicate
+					}
+					seen[letter.delivery] = true
+				}
+			}
 		}
 		letters = append(letters, letter)
 	}
@@ -166,13 +210,40 @@ func hookSpoolRequeueTime(record hookSpoolRecord, now time.Time) time.Time {
 	return record.CreatedAt
 }
 
-// requeueHookSpoolDeadLetters moves letters back to the pending queue and
-// returns how many moved. Each gets one attempt: a record that fails again goes
-// back to dead/, or waits when the store was busy, instead of holding up the
-// backlog.
-func requeueHookSpoolDeadLetters(letters []hookSpoolDeadLetter, now time.Time) (int, error) {
-	requeued := 0
+// hookSpoolDeadNeedsFix reports whether doctor should offer --fix for the dead
+// letters. Below the size threshold it reads the few files to find records that
+// --fix has not tried yet, so that the rest of a run that was cut short stays
+// reachable.
+func hookSpoolDeadNeedsFix(stats hookSpoolFilesystemStats) bool {
+	if hookSpoolDeadOverThreshold(stats) {
+		return true
+	}
+	if stats.DeadCount == 0 {
+		return false
+	}
+	letters, err := scanHookSpoolDeadLetters(context.Background())
+	if err != nil {
+		slog.Debug("hook spool dead-letter scan failed", "error", err)
+		return false
+	}
+	for _, letter := range filterHookSpoolDeadLetters(letters, hookSpoolDeadLetterRecoverable) {
+		if letter.requeueCount == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// requeueHookSpoolDeadLetters moves letters back to the pending queue until the
+// deadline and returns how many it handled and how many moved. Each gets one
+// attempt: a record that fails again goes back to dead/, or waits when the store
+// was busy, instead of holding up the backlog.
+func requeueHookSpoolDeadLetters(letters []hookSpoolDeadLetter, now, deadline time.Time) (handled, requeued int, err error) {
 	for _, letter := range letters {
+		if !hookSpoolDeadRequeueNow().Before(deadline) {
+			break
+		}
+		handled++
 		data, err := readHookSpoolFile(letter.path)
 		if err != nil {
 			// Another doctor may have taken the file since the scan.
@@ -184,30 +255,40 @@ func requeueHookSpoolDeadLetters(letters []hookSpoolDeadLetter, now time.Time) (
 		}
 		random := make([]byte, 8)
 		if _, err := rand.Read(random); err != nil {
-			return requeued, xerrors.Errorf("failed to generate hook spool requeue ID: %w", err)
+			return handled, requeued, xerrors.Errorf("failed to generate hook spool requeue ID: %w", err)
 		}
 		dest := filepath.Join(filepath.Dir(filepath.Dir(letter.path)), fmt.Sprintf(
 			"zz-retry-%s-%s.json",
 			hookSpoolRequeueTime(record, now).UTC().Format("20060102T150405.000000000Z"),
 			hex.EncodeToString(random),
 		))
-		// Rename first: a crash before the rewrite leaves a record at its retry
-		// limit, which the next drain returns to dead/ with last_error intact.
-		if err := os.Rename(letter.path, dest); err != nil {
+		// Take the record under a claim name, which no drain picks up before the
+		// rewrite is complete. After a crash here, stale claim recovery restores
+		// a record at its retry limit, and the next drain returns it to dead/
+		// with last_error intact.
+		claimed := dest + hookSpoolClaimMarker + hex.EncodeToString(random)
+		touched := time.Now()
+		if err := os.Chtimes(letter.path, touched, touched); err != nil && !os.IsNotExist(err) {
+			return handled, requeued, xerrors.Errorf("failed to requeue hook spool dead-letter: %w", err)
+		}
+		if err := os.Rename(letter.path, claimed); err != nil {
 			if os.IsNotExist(err) {
 				continue
 			}
-			return requeued, xerrors.Errorf("failed to requeue hook spool dead-letter: %w", err)
+			return handled, requeued, xerrors.Errorf("failed to requeue hook spool dead-letter: %w", err)
 		}
 		record.AttemptCount = hookSpoolRetryLimit - 1
 		record.RequeueCount++
 		record.Path = ""
-		if err := writeHookSpoolRecordAtomic(dest, record); err != nil {
-			return requeued, err
+		if err := writeHookSpoolRecordAtomic(claimed, record); err != nil {
+			return handled, requeued, err
+		}
+		if err := os.Rename(claimed, dest); err != nil {
+			return handled, requeued, xerrors.Errorf("failed to publish requeued hook spool record: %w", err)
 		}
 		requeued++
 	}
-	return requeued, nil
+	return handled, requeued, nil
 }
 
 // pruneHookSpoolDeadLetters deletes disposable dead letters past the retention
@@ -230,6 +311,17 @@ func pruneHookSpoolDeadLetters(letters []hookSpoolDeadLetter, now time.Time, dry
 		pruned++
 	}
 	return pruned, nil
+}
+
+// removeHookSpoolDeadLetterDuplicates deletes the copies before anything is
+// replayed: a copy that outlived its original could no longer be recognized.
+func removeHookSpoolDeadLetterDuplicates(duplicates []hookSpoolDeadLetter) error {
+	for _, letter := range duplicates {
+		if err := os.Remove(letter.path); err != nil && !os.IsNotExist(err) {
+			return xerrors.Errorf("failed to remove duplicate dead-letter file: %w", err)
+		}
+	}
+	return nil
 }
 
 // isHookSpoolStoreUnavailable reports whether no delivery can be recorded until
@@ -267,13 +359,13 @@ func (c *RootCLI) drainHookSpoolBacklog(
 	for len(recoverable) > 0 && result.Err == nil && result.Halted == nil &&
 		ctx.Err() == nil && !policy.expired() {
 		batch := recoverable[:min(len(recoverable), hookSpoolDeadRequeueLimit)]
-		moved, err := requeueHookSpoolDeadLetters(batch, now)
+		handled, moved, err := requeueHookSpoolDeadLetters(batch, now, policy.deadline)
 		requeued += moved
+		recoverable = recoverable[handled:]
 		if err != nil {
 			result.Err = err
 			break
 		}
-		recoverable = recoverable[len(batch):]
 		result.add(c.drainHookSpoolRecordsDetailed(ctx, len(batch), policy))
 	}
 	return requeued, len(recoverable), result
@@ -284,7 +376,7 @@ func (c *RootCLI) drainHookSpoolBacklog(
 // records, move recoverable dead letters through the queue, then prune aged
 // disposable dead letters and orphan tmp files. Dry-run performs no file moves
 // and does not open SQLite. Apply may open SQLite only for spool replay, never
-// for dbstat or store capacity. Apply takes one 45s deadline up front; the drain
+// for dbstat or store capacity. Apply uses the shared 45s deadline; the drain
 // checks it before each claim and lets one in-flight replay finish. The Action
 // always reports remaining= and dead_recoverable= so a wall hit never hides
 // leftover records.
@@ -292,6 +384,9 @@ func (c *RootCLI) fixHookSpoolRequeueThenDrain(ctx context.Context, now time.Tim
 	policy := hookSpoolDrainPolicy{doctorStartedAt: time.Now()}
 	if !dryRun {
 		policy.deadline = hookSpoolDeadRequeueNow().Add(hookSpoolDeadRequeueDoctorWall)
+		if shared, ok := ctx.Value(doctorApplyDeadlineContextKey{}).(time.Time); ok {
+			policy.deadline = shared
+		}
 	}
 	pending, err := countHookSpoolPendingPaths(now)
 	if err != nil {
@@ -302,7 +397,13 @@ func (c *RootCLI) fixHookSpoolRequeueThenDrain(ctx context.Context, now time.Tim
 		return doctorFixResult{}, err
 	}
 	recoverable := filterHookSpoolDeadLetters(letters, hookSpoolDeadLetterRecoverable)
-	skipped := len(letters) - len(recoverable)
+	duplicates := filterHookSpoolDeadLetters(letters, hookSpoolDeadLetterDuplicate)
+	skipped := len(letters) - len(recoverable) - len(duplicates)
+	if !dryRun {
+		if err := removeHookSpoolDeadLetterDuplicates(duplicates); err != nil {
+			return doctorFixResult{}, err
+		}
+	}
 	pruned, err := pruneHookSpoolDeadLetters(letters, now, dryRun)
 	if err != nil {
 		return doctorFixResult{}, err
@@ -313,12 +414,13 @@ func (c *RootCLI) fixHookSpoolRequeueThenDrain(ctx context.Context, now time.Tim
 	}
 	if dryRun {
 		return doctorFixResult{Action: localizef(
-			"would requeue %d recoverable dead-letter(s), skip %d other(s), drain up to %d pending hook spool record(s), prune %d aged dead-letter file(s) without a recordable event, and prune %d orphan tmp file(s)",
-			"復旧できる dead-letter %d 件を再キューし、その他 %d 件をスキップし、未処理 hook spool record 最大 %d 件を drain し、記録できる event を持たない古い dead-letter %d 件と orphan tmp %d 件を prune します",
+			"would requeue %d recoverable dead-letter(s), skip %d other(s), drain up to %d pending hook spool record(s), prune %d aged dead-letter file(s) without a recordable event, remove %d duplicate dead-letter file(s), and prune %d orphan tmp file(s)",
+			"復旧できる dead-letter %d 件を再キューし、その他 %d 件をスキップし、未処理 hook spool record 最大 %d 件を drain し、記録できる event を持たない古い dead-letter %d 件、重複した dead-letter %d 件、orphan tmp %d 件を prune します",
 			len(recoverable),
 			skipped,
 			pending+len(recoverable),
 			pruned,
+			len(duplicates),
 			prunedTmp,
 		)}, nil
 	}
@@ -328,8 +430,8 @@ func (c *RootCLI) fixHookSpoolRequeueThenDrain(ctx context.Context, now time.Tim
 		return doctorFixResult{}, err
 	}
 	action := localizef(
-		"drained hook spool: requeued=%d skipped_nontransient=%d replayed=%d failed=%d unreadable=%d remaining=%d; pruned_dead=%d dead_remaining=%d dead_recoverable=%d pruned_tmp=%d",
-		"hook spool を drain しました: requeued=%d skipped_nontransient=%d replayed=%d failed=%d unreadable=%d remaining=%d; pruned_dead=%d dead_remaining=%d dead_recoverable=%d pruned_tmp=%d",
+		"drained hook spool: requeued=%d skipped_nontransient=%d replayed=%d failed=%d unreadable=%d remaining=%d; pruned_dead=%d duplicates=%d dead_remaining=%d dead_recoverable=%d pruned_tmp=%d",
+		"hook spool を drain しました: requeued=%d skipped_nontransient=%d replayed=%d failed=%d unreadable=%d remaining=%d; pruned_dead=%d duplicates=%d dead_remaining=%d dead_recoverable=%d pruned_tmp=%d",
 		requeued,
 		skipped,
 		result.Replayed,
@@ -337,6 +439,7 @@ func (c *RootCLI) fixHookSpoolRequeueThenDrain(ctx context.Context, now time.Tim
 		result.Unreadable,
 		result.Remaining,
 		pruned,
+		len(duplicates),
 		stats.DeadCount,
 		unreached,
 		prunedTmp,
@@ -356,6 +459,7 @@ func (c *RootCLI) fixHookSpoolRequeueThenDrain(ctx context.Context, now time.Tim
 			"remaining":            result.Remaining,
 			"unreadable":           result.Unreadable,
 			"pruned_dead":          pruned,
+			"duplicates":           len(duplicates),
 			"dead_remaining":       stats.DeadCount,
 			"dead_recoverable":     unreached,
 			"pruned_tmp":           prunedTmp,

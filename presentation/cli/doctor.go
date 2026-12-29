@@ -260,6 +260,9 @@ func validateDoctorCoverageThreshold(value float64) error {
 	return nil
 }
 
+// doctorApplyDeadlineContextKey carries the shared deadline of the apply phase.
+type doctorApplyDeadlineContextKey struct{}
+
 func (c *RootCLI) applyDoctorFixes(ctx context.Context, report *doctorReport, dryRun bool) []doctorFixLog {
 	if report == nil {
 		return nil
@@ -270,6 +273,7 @@ func (c *RootCLI) applyDoctorFixes(ctx context.Context, report *doctorReport, dr
 	// each adding its own unbounded work. Dry-run previews never consume the
 	// wall — they open no SQLite and move no files.
 	applyDeadline := hookSpoolDeadRequeueNow().Add(hookSpoolDeadRequeueDoctorWall)
+	ctx = context.WithValue(ctx, doctorApplyDeadlineContextKey{}, applyDeadline)
 	fixes := []doctorFixLog{}
 	for _, check := range report.Checks {
 		if check.Severity != doctorSeverityWarn && check.Severity != doctorSeverityFail {

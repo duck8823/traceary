@@ -46,8 +46,11 @@ replay します。spool replay は event 書き込みのためだけに SQLite 
 dead-letter は、記録できなかった delivery の唯一の控えです。そのため `--fix` は、
 古くなっても dead-letter を削除しません。削除するのは、14 日より古い orphan
 `*.tmp` と、記録できる event を持たない dead-letter（壊れた JSON、空の payload、
-symlink）だけです。復旧できる失敗は、lock と timeout、未適用の data-dependent
-migration、新しい版で修正済みの usage 読み込みエラーです。store に未適用の
+symlink）と、復旧できる別の dead-letter とまったく同じ控え（残すと二重に記録される
+もの）だけです。復旧できる失敗は、lock と timeout、未適用の data-dependent
+migration、新しい版で修正済みの usage 読み込みエラー、session 登録の衝突、未対応
+だった replay command です。未試行のものが残っている間、`doctor` は fix を提示
+します。store に未適用の
 migration が残っている場合や保守中の場合は、record をそのまま残して drain を
 止めます。
 

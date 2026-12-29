@@ -339,6 +339,7 @@ func (c *RootCLI) drainHookSpoolRecords(ctx context.Context, limit int) (replaye
 func (c *RootCLI) drainHookSpoolRecordsUntil(ctx context.Context, pending int, policy hookSpoolDrainPolicy) hookSpoolDrainResult {
 	aggregated := hookSpoolDrainResult{}
 	remaining := pending
+	tried := 0
 	for remaining > 0 {
 		if err := ctx.Err(); err != nil {
 			aggregated.Err = xerrors.Errorf("hook spool drain cancelled: %w", err)
@@ -357,12 +358,16 @@ func (c *RootCLI) drainHookSpoolRecordsUntil(ctx context.Context, pending int, p
 			aggregated.add(result)
 			return aggregated
 		}
-		if result.Replayed == 0 && aggregated.Replayed > 0 {
+		if tried >= pending && result.Replayed == 0 {
 			// The round only retried records that were already counted.
 			result.Failed, result.Unreadable = 0, 0
 		}
+		// Failed records go behind the untried ones, so every record had its
+		// turn once as many were tried as the run started with.
+		roundTried := result.Replayed + result.Failed + result.Unreadable
+		tried += roundTried
 		aggregated.add(result)
-		if result.Replayed == 0 || result.Halted != nil {
+		if result.Halted != nil || roundTried == 0 || (result.Replayed == 0 && tried >= pending) {
 			return aggregated
 		}
 		remaining = result.Remaining
@@ -726,7 +731,9 @@ func recoverStaleCurrentHookSpoolRecords(now time.Time) error {
 // (basename.json.claim-<rand>) that listHookSpoolRecordPaths must ignore.
 func isHookSpoolClaimFile(name string) bool {
 	idx := strings.LastIndex(name, hookSpoolClaimMarker)
-	if idx < 0 {
+	if idx < 0 || strings.HasSuffix(name, ".tmp") {
+		// A *.claim-*.tmp is an unfinished rewrite. The claim next to it still
+		// holds the record, so restoring both would replay it twice.
 		return false
 	}
 	return strings.HasSuffix(name[:idx], ".json")
@@ -747,18 +754,20 @@ func claimHookSpoolRecord(path string) (claimedPath string, ok bool, err error) 
 		return "", false, xerrors.Errorf("failed to generate hook spool claim ID: %w", err)
 	}
 	claimedPath = path + hookSpoolClaimMarker + hex.EncodeToString(random)
+	// Rename preserves the mtime. Bump it first, so that a long-pending record
+	// is never visible as a stale claim that another process may restore.
+	now := time.Now()
+	if err := os.Chtimes(path, now, now); err != nil {
+		if os.IsNotExist(err) {
+			return "", false, nil
+		}
+		slog.Debug("hook spool claim chtimes failed", "path", path, "error", err)
+	}
 	if err := os.Rename(path, claimedPath); err != nil {
 		if os.IsNotExist(err) {
 			return "", false, nil
 		}
 		return "", false, xerrors.Errorf("failed to claim hook spool record: %w", err)
-	}
-	// Rename preserves the original mtime. Bump claim times to now so a
-	// long-pending record is not immediately treated as a stale claim by
-	// recoverStaleClaimedHookSpoolRecords while this process still owns it.
-	now := time.Now()
-	if err := os.Chtimes(claimedPath, now, now); err != nil {
-		slog.Debug("hook spool claim chtimes failed", "path", claimedPath, "error", err)
 	}
 	return claimedPath, true, nil
 }
@@ -782,6 +791,10 @@ func recoverStaleClaimedHookSpoolRecords(now time.Time) error {
 			continue
 		}
 		info, err := entry.Info()
+		if os.IsNotExist(err) {
+			// Its owner finished after the directory was read.
+			continue
+		}
 		if err != nil {
 			return xerrors.Errorf("failed to inspect claimed hook spool record: %w", err)
 		}
@@ -1257,7 +1270,7 @@ func (c *RootCLI) inspectHookSpoolFilesystemMetadata() doctorCheck {
 		}
 	}
 	status := doctorStatusPass
-	if pendingTotal > 0 || hookSpoolDeadOverThreshold(stats) {
+	if pendingTotal > 0 || hookSpoolDeadNeedsFix(stats) {
 		status = doctorStatusWarn
 	}
 	check := doctorCheck{
@@ -1394,7 +1407,7 @@ func (c *RootCLI) inspectHookSpoolDiagnosticsFromScan(
 		latest = fmt.Sprintf("client=%s command=%s action=%s created_at=%s path=%s", emptyAsDash(records[0].Client), emptyAsDash(records[0].Command), emptyAsDash(records[0].Action), records[0].CreatedAt.Format(time.RFC3339Nano), records[0].Path)
 	}
 	status := doctorStatusPass
-	if len(records) > 0 || len(unreadable) > 0 || hookSpoolDeadOverThreshold(stats) || stats.StaleInflightCount > 0 {
+	if len(records) > 0 || len(unreadable) > 0 || hookSpoolDeadNeedsFix(stats) || stats.StaleInflightCount > 0 {
 		status = doctorStatusWarn
 	}
 	message := localizef(

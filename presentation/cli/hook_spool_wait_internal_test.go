@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -180,5 +181,24 @@ func TestFixHookSpool_RetriesWaitingRecordsOncePerRun(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFixHookSpool_ReachesWaitingRecordsBehindAFullRoundOfFailures(t *testing.T) {
+	spool := filepath.Dir(deadLetterDir(t))
+	old := time.Now().Add(-time.Hour)
+	total := hookSpoolDoctorDrainRoundLimit + 1
+	for i := range total {
+		record := promptDeadLetter(fmt.Sprint(i), busyLastError)
+		record.AttemptCount = hookSpoolRetryLimit - 1
+		writeDeadLetterFile(t, spool, waitName(old.Add(5*time.Hour), fmt.Sprintf("%04d", i)), record, old)
+	}
+	events := &spoolEventUsecaseStub{logErr: xerrors.New(busyLastError)}
+	root := NewRootCLI(WithStoreManagement(&spoolStoreManagementStub{}), WithEvent(events))
+	if _, err := root.fixHookSpoolRequeueThenDrain(context.Background(), time.Now().UTC(), false); err != nil {
+		t.Fatal(err)
+	}
+	if events.logCalls != total {
+		t.Fatalf("logCalls = %d, want each of %d records tried once", events.logCalls, total)
 	}
 }
