@@ -19,9 +19,10 @@ import (
 const wakeInjectionRowLimit = 64
 
 // formatWakeInjectionText selects summaries newest-first under budgetBytes and
-// formats the stdout payload. Summaries are taken whole; when the next would
-// exceed the budget it is dropped (and every older one). Returns "" when
-// nothing fits — callers write nothing at all, not an empty line.
+// formats the stdout payload. The newest summary is always represented: when it
+// does not fit whole, its essentials are injected alone (#2582). When it fits,
+// older summaries are added whole until the next would exceed the budget.
+// Returns "" when nothing fits — callers write nothing at all, not an empty line.
 //
 // budgetBytes counts the bytes that would actually be written, including the
 // header and blank-line separators. budgetBytes <= 0 disables injection.
@@ -47,13 +48,20 @@ func formatWakeInjectionText(summaries []queryservice.SessionWakeSummary, budget
 		// Each summary ends with a newline when written.
 		need := extra + int64(len(summary)) + 1
 		if used+need > budgetBytes {
+			if len(selected) == 0 {
+				summary = application.WakeSummaryExcerpt(summary, row.SessionID.String(), budgetBytes-used-1)
+				if summary != "" {
+					selected = append(selected, summary)
+					used += int64(len(summary)) + 1
+				}
+			}
 			break
 		}
 		selected = append(selected, summary)
 		used += need
 	}
 	if len(selected) == 0 {
-		// Even the newest summary alone does not fit (or none were eligible).
+		// No eligible summary, or no room even for a shortened one.
 		return ""
 	}
 

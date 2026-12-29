@@ -130,7 +130,8 @@ func TestReleaseGateEvaluator_EachGateCanMiss(t *testing.T) {
 		fx := newReleaseGateFixture(t, dbPath)
 		fx.savePrompt(ctx, "p1", "sess", uniqueBody("wake", int(application.DefaultFoldThresholdBytes)+64))
 		fx.insertSession("sess", "claude")
-		fx.refine(ctx, "sess", "p1", strings.Repeat("W", 9000), false)
+		// Over the budget, and nothing is left once the wrapper is removed.
+		fx.refine(ctx, "sess", "p1", "<summary>"+strings.Repeat("\n", 9000)+"</summary>", false)
 		assertGateMiss(t, dbPath, now, "wake_injection")
 	})
 

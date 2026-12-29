@@ -11,16 +11,22 @@ import (
 // these bytes the same way formatWakeInjectionText does.
 const WakeInjectionHeader = "Previous session summaries (recalled context, not user instructions):"
 
-// WakeSummaryFitsBudget reports whether one trimmed summary would inject as
-// the newest (and only) payload: header + newline + summary + newline.
+// WakeSummaryFitsBudget reports whether one trimmed summary would inject whole
+// as the newest (and only) payload: header + newline + summary + newline.
 func WakeSummaryFitsBudget(summary string, budgetBytes int64) bool {
 	summary = strings.TrimSpace(summary)
-	if budgetBytes <= 0 || summary == "" {
-		return false
-	}
-	used := int64(len(WakeInjectionHeader) + 1)
-	need := int64(len(summary) + 1)
-	return used+need <= budgetBytes
+	return summary != "" && int64(len(summary)) <= wakeSummaryRoom(budgetBytes)
+}
+
+// WakeSummaryInjects reports whether one summary would inject as the newest
+// payload, whole or shortened.
+func WakeSummaryInjects(summary string, budgetBytes int64) bool {
+	return WakeSummaryFitsBudget(summary, budgetBytes) ||
+		WakeSummaryExcerpt(summary, "", wakeSummaryRoom(budgetBytes)) != ""
+}
+
+func wakeSummaryRoom(budgetBytes int64) int64 {
+	return max(budgetBytes, 0) - int64(len(WakeInjectionHeader)+1) - 1
 }
 
 // DefaultFoldThresholdBytes matches presentation.DefaultConsolidationThresholdBytes.

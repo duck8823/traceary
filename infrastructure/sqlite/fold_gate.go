@@ -157,6 +157,9 @@ ORDER BY 1`)
 		if application.WakeSummaryFitsBudget(summary, budget) {
 			host.FitsBudgetCount++
 		}
+		if application.WakeSummaryInjects(summary, budget) {
+			host.InjectionPossible = true
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, xerrors.Errorf("failed to iterate wake hosts: %w", err)
@@ -164,7 +167,6 @@ ORDER BY 1`)
 	hosts := make([]apptypes.FoldGateWakeHost, 0, len(order))
 	for _, client := range order {
 		host := *byClient[client]
-		host.InjectionPossible = host.FitsBudgetCount > 0
 		host.Status = "no_eligible"
 		if host.EligibleCount > 0 && host.InjectionPossible {
 			host.Status = "injects"

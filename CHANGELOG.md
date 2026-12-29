@@ -7,6 +7,9 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ## [Unreleased]
 
+### Changed
+- **A new session always gets the essentials of the latest work (#2582).** A summary over the 2 KB budget used to be dropped whole, which left most large workspaces with nothing. It is now shortened to its purpose, change and remaining work, with the command that shows the full text. Sessions are ordered by latest activity instead of start time. No AI call is made and the text is not stored.
+
 ### Fixed
 - **Codex never received the refinement request (#2578).** The request starts with `[Traceary]`, and Codex parses prompt-hook output that starts with `[` or `{` as JSON, so it dropped the text while Traceary recorded it as delivered. The request is now sent as a `UserPromptSubmit` `additionalContext` envelope. `doctor` `consolidation-conversion` also warns when a host was sent at least 5 requests in 30 days and none produced a refinement.
 

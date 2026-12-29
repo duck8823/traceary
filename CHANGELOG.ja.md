@@ -7,6 +7,9 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 
 ## [Unreleased]
 
+### Changed
+- **新しい session に直近の作業の要点を必ず渡す（#2582）。** これまで 2 KB の予算を超える要約は丸ごと捨てていたため、大きな workspace の多くで何も渡っていませんでした。目的・変更点・残りの作業に短縮し、全文を表示するコマンドを添えて渡します。session は開始時刻ではなく最新の活動順に選びます。AI 呼び出しは行わず、渡した文は保存しません
+
 ### Fixed
 - **Codex に refinement の依頼が届いていなかった問題を修正 (#2578)。** 依頼文は `[Traceary]` で始まります。Codex は `[` か `{` で始まる prompt hook の出力を JSON として解釈するため、文面を捨てていました。一方 Traceary は配信済みと記録していました。依頼は `UserPromptSubmit` の `additionalContext` 形式で送ります。`doctor` の `consolidation-conversion` は、過去 30 日に 5 件以上の依頼を届けたのに refinement が 1 件も作られていないホストも警告します。
 

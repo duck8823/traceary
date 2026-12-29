@@ -107,25 +107,36 @@ VALUES (?, ?, '2026-08-02T00:00:00Z', ?, 'codex', 'ws')`, row.id, row.started, r
 
 	byClient := map[string]struct {
 		eligible int64
+		fits     int64
 		status   string
 	}{}
 	for _, host := range report.Wake {
 		byClient[host.Client] = struct {
 			eligible int64
+			fits     int64
 			status   string
-		}{host.EligibleCount, host.Status}
+		}{host.EligibleCount, host.FitsBudgetCount, host.Status}
 	}
 	if byClient["claude"].status != "injects" || byClient["claude"].eligible != 1 {
 		t.Fatalf("claude wake = %+v", byClient["claude"])
 	}
-	if byClient["gemini"].status != "over_budget" {
-		t.Fatalf("gemini wake = %+v", byClient["gemini"])
+	if byClient["gemini"].status != "injects" || byClient["gemini"].fits != 0 {
+		t.Fatalf("gemini wake = %+v, want injects through a shortened summary", byClient["gemini"])
 	}
-	if byClient["kimi"].status != "over_budget" {
+	if byClient["kimi"].status != "injects" || byClient["kimi"].fits != 0 {
 		t.Fatalf("kimi wake = %+v (header-sized envelope must not count as a raw-byte fit)", byClient["kimi"])
 	}
-	if report.WakeGate != "miss" {
-		t.Fatalf("wake_gate = %q, want miss (gemini/kimi over budget)", report.WakeGate)
+	if report.WakeGate != "pass" {
+		t.Fatalf("wake_gate = %q, want pass", report.WakeGate)
+	}
+
+	tight, err := sqlite.NewFoldGateInspector(sqlite.NewDatabase(dbPath, onDiskSQLiteMigrations(t))).
+		InspectFoldGate(ctx, application.DefaultFoldThresholdBytes, int64(len(application.WakeInjectionHeader)))
+	if err != nil {
+		t.Fatalf("InspectFoldGate(tight budget) error = %v", err)
+	}
+	if tight.WakeGate != "miss" {
+		t.Fatalf("wake_gate = %q, want miss when the budget only holds the header", tight.WakeGate)
 	}
 	if report.Content.Sampled != 3 || report.Content.ContentProxyOK != 3 || report.Content.MechanicalTemplate != 0 {
 		t.Fatalf("content = %+v", report.Content)
