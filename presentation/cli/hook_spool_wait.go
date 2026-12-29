@@ -41,7 +41,9 @@ var hookSpoolWaitDelays = [...]time.Duration{
 // not be reached in time. The delivery itself is not at fault.
 var hookSpoolStoreBusyMarkers = []string{
 	"context deadline exceeded",
+	"sqlite_busy",
 	"database is locked",
+	"database table is locked",
 	"failed to ping sqlite db",
 }
 

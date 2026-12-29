@@ -225,3 +225,18 @@ func TestFixHookSpool_ReachesWaitingRecordsBehindOrdinaryFailures(t *testing.T) 
 		t.Fatalf("logCalls = %d, want each of %d records tried once", events.logCalls, total+1)
 	}
 }
+
+func TestIsHookSpoolStoreBusy(t *testing.T) {
+	t.Parallel()
+	for lastError, want := range map[string]bool{
+		busyLastError: true,
+		"failed to save event: database table is locked":      true,
+		"failed to save event: SQLITE_BUSY":                   true,
+		"failed to ping SQLite DB: context deadline exceeded": true,
+		"prompt is empty": false,
+	} {
+		if got := isHookSpoolStoreBusy(lastError); got != want {
+			t.Fatalf("isHookSpoolStoreBusy(%q) = %t, want %t", lastError, got, want)
+		}
+	}
+}

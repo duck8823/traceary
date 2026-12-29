@@ -79,12 +79,14 @@ func jsonNames(t *testing.T, dir string) []string {
 func TestHookSpoolDeadLetterRequeueable(t *testing.T) {
 	t.Parallel()
 	cases := map[string]bool{
-		"failed to ping SQLite DB: context deadline exceeded":                true,
-		"Kimi usage session index scan cancelled: context deadline exceeded": true,
-		"failed to insert hook delivery ledger row: database is locked":      true,
-		migrationLastError:                             true,
-		"invalid Kimi usage record metadata":           true,
-		"conflicting duplicate Claude assistant usage": true,
+		"failed to ping SQLite DB: context deadline exceeded":                                  true,
+		"Kimi usage session index scan cancelled: context deadline exceeded":                   true,
+		"failed to insert hook delivery ledger row: database is locked":                        true,
+		"failed to save event: database table is locked":                                       true,
+		"failed to save event: SQLITE_BUSY":                                                    true,
+		migrationLastError:                                                                     true,
+		"invalid Kimi usage record metadata":                                                   true,
+		"conflicting duplicate Claude assistant usage":                                         true,
 		"failed to load Claude usage source: Claude usage source exceeds 104857600-byte limit": true,
 		"failed to load Codex usage source: Codex usage source exceeds 104857600-byte limit":   true,
 		"failed to load Codex usage source: failed to scan Codex usage source":                 true,
@@ -493,5 +495,24 @@ func TestFixHookSpool_RestoresAnAbandonedClaim(t *testing.T) {
 	}
 	if events.logCalls != 1 {
 		t.Fatalf("logCalls = %d, want the claim replayed", events.logCalls)
+	}
+}
+
+func TestHookSpoolDeliveryKeyOf_DiffersByWorkspace(t *testing.T) {
+	t.Parallel()
+	workspace, unknown := "github.com/example/repo", ""
+	keys := map[hookSpoolDeliveryKey]bool{}
+	for _, change := range []func(*hookSpoolRecord){
+		func(*hookSpoolRecord) {},
+		func(r *hookSpoolRecord) { r.ResolvedWorkspace = &unknown },
+		func(r *hookSpoolRecord) { r.ResolvedWorkspace = &workspace },
+		func(r *hookSpoolRecord) { r.WorkspaceCaptureFailed = true },
+	} {
+		record := promptDeadLetter("same", "")
+		change(&record)
+		keys[hookSpoolDeliveryKeyOf(record)] = true
+	}
+	if len(keys) != 4 {
+		t.Fatalf("distinct keys = %d, want 4", len(keys))
 	}
 }
