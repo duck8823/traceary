@@ -7,6 +7,10 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ## [Unreleased]
 
+## [v0.55.4] - 2026-12-30
+
+v0.55.4 fixes how failed hook records are kept and saved. Records that could not be saved are no longer deleted, can be restored with their original time, and are retried when the store was busy. Recording is also much faster on a large store. The store schema does not change (#2622).
+
 ### Fixed
 
 - **Records saved by a later retry keep their original time.** When a hook could not save a record, the retry stored it with the time of the retry, so old work appeared in today's history. It now uses the time the hook received the record. A retry also no longer changes which session the running process belongs to, and a retried Claude reply is the reply from that turn, not the newest one in the transcript file (#2623).
