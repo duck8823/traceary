@@ -14,7 +14,7 @@ code/fmt: ## Format source code
 	@go fmt ./...
 
 code/lint: ## Run static analysis
-	@go tool golangci-lint run --timeout=5m
+	@go tool -modfile=tools/golangci-lint/go.mod golangci-lint run --timeout=5m
 
 code/test: ## Run all tests
 	@go test ./...

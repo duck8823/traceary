@@ -71,7 +71,7 @@ commit 前に fixture diff を必ずレビューしてください。生成さ�
 ```sh
 go build ./...
 go test ./...
-go tool golangci-lint run
+make code/lint
 ```
 
 golden fixture を更新する PR では、contract が変わった理由と downstream impact の有無を説明してください。

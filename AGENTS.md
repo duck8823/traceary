@@ -31,7 +31,7 @@ Local-first CLI for recording AI agent work logs, session boundaries, and shell 
 ```sh
 go build ./...
 go test ./...
-go tool golangci-lint run
+make code/lint
 ```
 
 Validation scheduling, affected scope, immutable-input parallelism, and evidence reuse follow [the shared validation policy](https://github.com/duck8823/dotfiles/blob/main/conventions/ai/autonomous-preflight.md#validation-evidence-reuse). Project checkpoints and the staged selector are defined in [CONTRIBUTING.md](CONTRIBUTING.md#staged-test-strategy); required fresh CI and wave/release gates remain mandatory.

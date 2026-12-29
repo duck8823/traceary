@@ -21,7 +21,7 @@ Use [the shared validation schedule](https://github.com/duck8823/dotfiles/blob/m
 
 ```sh
 go test ./...
-go tool golangci-lint run --timeout=5m
+make code/lint
 go run ./cmd/repo-tooling docs verify-i18n
 git diff --check
 ```
