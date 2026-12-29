@@ -99,6 +99,10 @@ func (c *RootCLI) runHookSession(
 				return err
 			}
 		}
+		ownsProcessState, err := c.ownsHookProcessState(ctx, client, sessionID)
+		if err != nil {
+			return err
+		}
 		if !recorded {
 			sessionID, err = c.registerHookSession(ctx, payload, client, agent, sessionID, workspace, runtimeMode)
 			if err != nil {
@@ -112,18 +116,15 @@ func (c *RootCLI) runHookSession(
 				slog.Debug("failed to attach host-reported session model", "error", err, "session_id", sessionID.String())
 			}
 		}
-		ownsProcessState, err := ownsHookProcessState(ctx, client, sessionID, recorded)
-		if err != nil {
-			return err
-		}
 		if ownsProcessState {
 			if err := writeHookSessionState(client, sessionID); err != nil {
 				return err
 			}
 		}
-		// A compact keeps the process that runs the subagents. A resume starts a
-		// new one, but its replay may arrive after that process started its own.
-		if !recorded || (isHookResumeSessionStart(payload) && !isHookSpoolReplay(ctx)) {
+		// A compact keeps the process that runs the subagents. Any other start
+		// opens a new one, but its replay may arrive after that process started
+		// its own subagents.
+		if !isHookSpoolReplay(ctx) && (!recorded || isHookResumeSessionStart(payload)) {
 			if err := clearHookActiveSubagentState(client, sessionID, ""); err != nil {
 				return err
 			}
@@ -229,10 +230,7 @@ func (c *RootCLI) runHookSession(
 				_ = clearHookCancellationDiagnostic(hookCancellationDiagnosticPath)
 			}
 		}
-		if err := clearHookSessionState(client); err != nil {
-			return err
-		}
-		if err := clearHookWorkspaceState(client); err != nil {
+		if err := releaseHookProcessState(ctx, client, sessionID); err != nil {
 			return err
 		}
 		if err := clearHookActiveSubagentState(client, sessionID, ""); err != nil {

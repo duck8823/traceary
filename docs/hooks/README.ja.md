@@ -222,6 +222,8 @@ traceary hooks install --client codex --upgrade
 
 各 hook は、現在の delivery を in-flight filename で公開し、実行後にその file を削除または replay queue へ移してから、残りの host timeout で backlog を replay します。並行する drain は実行中の delivery を選択しません。失敗または cancellation では原子的に replay queue へ移し、host に kill されて残った in-flight file は1分後に replay 可能になります。現在の処理が成功した後に限り、filename 順の bounded batch を選択して payload を decode します。replay に失敗した v1 spool record は保持したまま、未試行 record の後ろへ原子的に移動します。このため、恒常的に失敗する最古 record が後続の正常な delivery の再生を妨げ続けません。`traceary doctor` は残存 record と読めない record を `hook-spool` check で報告します。`traceary doctor --fix` は 1 round あたり最大 200 件の選択 record を drain し、queue が空になるか共有の 45 秒 fix wall に達するまで round を繰り返して、replayed・failed・正確な remaining 件数を表示します。手動削除前に spool ディレクトリの payload を確認してください。経過時間だけでは自動削除しません。
 
+replay は、元の delivery の事実を記録します。event、session の開始と終了、取得元に時刻がない usage には、replay した時刻ではなく delivery を受け取った時刻が入ります。実行中のプロセスがどの session に属するかは変わりません。ただし、プロセスにまだ session がなく、replay が新しい session を登録した場合は、その session を使います。Claude の `Stop` を replay するときは、transcript file に新しい turn が追加されている場合があるため、payload の返答を保存します。payload に返答がない host では、これまでどおり host の transcript file の最後の turn を読みます。
+
 SQLite が writer 競合を待つのは最大1秒です。packaged host hook の budget は必ずこの待機時間を上回る必要があります。Gemini の生成・同梱 hook timeout は10秒で、DB attempt が失敗して spool record を保持したまま host deadline より前に制御を戻せます。この関係は意図的です: `SQLite busy_timeout < host hook timeout`。
 
 host 向け hook プロセスは、パッケージ済み 10s budget より少し短い内部 soft deadline（既定 **8s**、`TRACEARY_HOOK_SOFT_DEADLINE` で上書き、`0`/`off` で無効）も適用します。multi-GB ストアの cold open が数秒かかる場合でも、先に自分で cancel することで spool 保持を決定的にします。detached worker（`memory-extract-worker` / `grok-transcript-worker`）は soft deadline の対象外です。live SQLite がおおよそ 1 GiB を超えると `traceary doctor` は `store-size` を WARN します。

@@ -86,9 +86,9 @@ func readHookActiveSubagentDescendants(client string, parentSessionID types.Sess
 // a surviving subagent must neither receive the root's digest nor stand in for
 // the root. An unidentifiable subagent yields no session.
 // Other hosts do not make that distinction and keep the shared attribution.
-func resolveHookCompactSessionID(payload []byte, client string) (types.SessionID, error) {
+func resolveHookCompactSessionID(ctx context.Context, payload []byte, client string) (types.SessionID, error) {
 	if client != "claude" {
-		return resolveHookSessionID(payload, client)
+		return resolveHookSessionID(ctx, payload, client)
 	}
 	if strings.TrimSpace(hookPayloadString(payload, "agent_id", "")) == "" {
 		return resolveHookParentSessionID(payload, client)
@@ -114,17 +114,40 @@ func (c *RootCLI) continueHookSubagentSession(payload []byte, client string) err
 
 // ownsHookProcessState reports whether a session start may set the per-process
 // session and workspace. A live delivery describes the process it runs in. A
-// replayed compact or resume can belong to another session, so it must not take over the
-// replaying process, not even one that has no session yet.
-func ownsHookProcessState(ctx context.Context, client string, sessionID types.SessionID, recorded bool) (bool, error) {
-	if !recorded || !isHookSpoolReplay(ctx) {
+// replayed one can belong to another session, so it must not take over a process
+// that already has one. A process without a session accepts only the start of a
+// session that is not registered yet, so call this before registering it.
+func (c *RootCLI) ownsHookProcessState(ctx context.Context, client string, sessionID types.SessionID) (bool, error) {
+	if !isHookSpoolReplay(ctx) {
 		return true, nil
 	}
 	current, err := readHookSessionState(client)
 	if err != nil {
 		return false, err
 	}
-	return current == sessionID, nil
+	if current != "" {
+		return current == sessionID, nil
+	}
+	recorded, err := c.isRecordedHookSession(ctx, sessionID)
+	return !recorded, err
+}
+
+// releaseHookProcessState clears the per-process session and workspace when a
+// session ends. The replayed end of another session leaves them in place.
+func releaseHookProcessState(ctx context.Context, client string, sessionID types.SessionID) error {
+	if isHookSpoolReplay(ctx) {
+		current, err := readHookSessionState(client)
+		if err != nil {
+			return err
+		}
+		if current != sessionID {
+			return nil
+		}
+	}
+	if err := clearHookSessionState(client); err != nil {
+		return err
+	}
+	return clearHookWorkspaceState(client)
 }
 
 func syncHookWorkspaceState(client string, workspace types.Workspace) error {

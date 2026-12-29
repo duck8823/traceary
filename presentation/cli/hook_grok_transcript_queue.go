@@ -19,6 +19,8 @@ import (
 	"github.com/gofrs/flock"
 	"github.com/spf13/cobra"
 	"golang.org/x/xerrors"
+
+	apptypes "github.com/duck8823/traceary/application/types"
 )
 
 const (
@@ -53,6 +55,9 @@ type hookGrokTranscriptJob struct {
 	Payload       string    `json:"payload"`
 	DBPath        string    `json:"db_path,omitempty"`
 	RequestedAt   time.Time `json:"requested_at"`
+	// OccurredAt is when the Stop was received. RequestedAt can be later: it
+	// starts the retry and expiry windows when the Stop is replayed.
+	OccurredAt    time.Time `json:"occurred_at,omitzero"`
 	Attempts      int       `json:"attempts,omitempty"`
 	LastAttemptAt time.Time `json:"last_attempt_at,omitempty"`
 	LastError     string    `json:"last_error,omitempty"`
@@ -355,9 +360,9 @@ func (c *RootCLI) newHookGrokTranscriptWorkerCommand() *cobra.Command {
 	return cmd
 }
 
-func (c *RootCLI) scheduleHookGrokTranscript(payload []byte, dbPath string) error {
+func (c *RootCLI) scheduleHookGrokTranscript(ctx context.Context, payload []byte, dbPath string) error {
 	now := time.Now().UTC()
-	jobPath, shouldLaunch, err := enqueueHookGrokTranscript(payload, dbPath, now)
+	jobPath, shouldLaunch, err := enqueueHookGrokTranscript(payload, dbPath, now, apptypes.OccurrenceClock(ctx).Now().UTC())
 	if err != nil {
 		return err
 	}
@@ -399,7 +404,7 @@ func hookGrokTranscriptTerminalDir() (string, error) {
 // durable job nor a terminal receipt. The boolean is false for either
 // idempotent case, so callers do not launch another detached worker for a
 // redelivered Stop.
-func enqueueHookGrokTranscript(payload []byte, dbPath string, requestedAt time.Time) (string, bool, error) {
+func enqueueHookGrokTranscript(payload []byte, dbPath string, requestedAt, occurredAt time.Time) (string, bool, error) {
 	sessionID := strings.TrimSpace(hookPayloadString(payload, "session_id", ""))
 	transcriptPath := strings.TrimSpace(hookPayloadString(payload, "transcript_path", ""))
 	if sessionID == "" || transcriptPath == "" {
@@ -441,6 +446,7 @@ func enqueueHookGrokTranscript(payload []byte, dbPath string, requestedAt time.T
 		Payload:       string(payload),
 		DBPath:        strings.TrimSpace(dbPath),
 		RequestedAt:   requestedAt,
+		OccurredAt:    occurredAt,
 	}
 	if _, readErr := readHookGrokTranscriptJob(jobPath); readErr == nil {
 		return jobPath, false, nil
@@ -479,6 +485,7 @@ func (c *RootCLI) runHookGrokTranscriptWorker(ctx context.Context, jobPath strin
 	if err != nil {
 		return err
 	}
+	ctx = apptypes.WithOccurredAt(ctx, job.OccurredAt)
 	payload := []byte(job.Payload)
 	for attempt := 0; attempt < hookGrokTranscriptRetryCount; attempt++ {
 		blocks, disposition := inspectGrokTranscript(payload)

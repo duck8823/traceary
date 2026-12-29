@@ -170,7 +170,7 @@ func AntigravityPendingCommandPath(conversationID, stepIdx string) (string, erro
 // isolation from any particular caller's own upstream preconditions — e.g.
 // Kimi's idempotency guard (#1681), whose own turn-resolution check would
 // otherwise make that skip unreachable through payload manipulation alone.
-func SetResolveHookTranscriptSessionIDFunc(f func([]byte, string) (types.SessionID, error)) {
+func SetResolveHookTranscriptSessionIDFunc(f func(context.Context, []byte, string) (types.SessionID, error)) {
 	storeResolveHookTranscriptSessionIDFunc(f)
 }
 

@@ -16,7 +16,7 @@ func TestInspectHookGrokTranscriptDiagnosticsReportsPendingFailureMetadata(t *te
 	t.Setenv(hookStateDirEnvKey, stateDir)
 	now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
 	payload := []byte(`{"session_id":"private-session","prompt_id":"prompt-1","transcript_path":"/private/transcript/updates.jsonl"}`)
-	path, shouldLaunch, err := enqueueHookGrokTranscript(payload, filepath.Join(t.TempDir(), "traceary.db"), now.Add(-3*time.Minute))
+	path, shouldLaunch, err := enqueueHookGrokTranscript(payload, filepath.Join(t.TempDir(), "traceary.db"), now.Add(-3*time.Minute), time.Time{})
 	if err != nil {
 		t.Fatalf("enqueueHookGrokTranscript() error = %v", err)
 	}
@@ -142,7 +142,7 @@ func TestRequeueHookGrokTranscriptJobRequeuesBeforeMaxAttempts(t *testing.T) {
 	t.Setenv(hookStateDirEnvKey, stateDir)
 	now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
 	payload := []byte(`{"session_id":"session-a","prompt_id":"prompt-1","transcript_path":"/private/transcript/updates.jsonl"}`)
-	path, _, err := enqueueHookGrokTranscript(payload, "", now)
+	path, _, err := enqueueHookGrokTranscript(payload, "", now, time.Time{})
 	if err != nil {
 		t.Fatalf("enqueueHookGrokTranscript() error = %v", err)
 	}
@@ -177,7 +177,7 @@ func TestRequeueHookGrokTranscriptJobFinalizesAtMaxAttempts(t *testing.T) {
 	t.Setenv(hookStateDirEnvKey, stateDir)
 	now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
 	payload := []byte(`{"session_id":"session-b","prompt_id":"prompt-1","transcript_path":"/private/transcript/updates.jsonl"}`)
-	path, _, err := enqueueHookGrokTranscript(payload, "", now)
+	path, _, err := enqueueHookGrokTranscript(payload, "", now, time.Time{})
 	if err != nil {
 		t.Fatalf("enqueueHookGrokTranscript() error = %v", err)
 	}
@@ -250,19 +250,19 @@ func TestDrainHookGrokTranscriptQueueRelaunchesDueJobsAndSkipsBackoffAndSkipPath
 	now := time.Date(2026, 7, 25, 12, 0, 0, 0, time.UTC)
 
 	dueJobPayload := []byte(`{"session_id":"due-session","prompt_id":"prompt-1","transcript_path":"/private/transcript/updates.jsonl"}`)
-	duePath, _, err := enqueueHookGrokTranscript(dueJobPayload, "", now.Add(-time.Minute))
+	duePath, _, err := enqueueHookGrokTranscript(dueJobPayload, "", now.Add(-time.Minute), time.Time{})
 	if err != nil {
 		t.Fatalf("enqueueHookGrokTranscript(due) error = %v", err)
 	}
 
 	skippedPayload := []byte(`{"session_id":"skipped-session","prompt_id":"prompt-1","transcript_path":"/private/transcript/updates.jsonl"}`)
-	skippedPath, _, err := enqueueHookGrokTranscript(skippedPayload, "", now.Add(-time.Minute))
+	skippedPath, _, err := enqueueHookGrokTranscript(skippedPayload, "", now.Add(-time.Minute), time.Time{})
 	if err != nil {
 		t.Fatalf("enqueueHookGrokTranscript(skipped) error = %v", err)
 	}
 
 	backedOffPayload := []byte(`{"session_id":"backed-off-session","prompt_id":"prompt-1","transcript_path":"/private/transcript/updates.jsonl"}`)
-	backedOffPath, _, err := enqueueHookGrokTranscript(backedOffPayload, "", now.Add(-time.Minute))
+	backedOffPath, _, err := enqueueHookGrokTranscript(backedOffPayload, "", now.Add(-time.Minute), time.Time{})
 	if err != nil {
 		t.Fatalf("enqueueHookGrokTranscript(backed off) error = %v", err)
 	}
@@ -301,7 +301,7 @@ func TestInspectHookGrokTranscriptDiagnosticsFixFuncDrainsAndGCs(t *testing.T) {
 	now := time.Now().UTC()
 
 	payload := []byte(`{"session_id":"fix-session","prompt_id":"prompt-1","transcript_path":"/private/transcript/updates.jsonl"}`)
-	if _, _, err := enqueueHookGrokTranscript(payload, "", now.Add(-time.Minute)); err != nil {
+	if _, _, err := enqueueHookGrokTranscript(payload, "", now.Add(-time.Minute), time.Time{}); err != nil {
 		t.Fatalf("enqueueHookGrokTranscript() error = %v", err)
 	}
 
@@ -365,7 +365,7 @@ func TestInspectHookGrokTranscriptDiagnosticsFixFuncReportsFailedRemainingJobs(t
 	var paths []string
 	for _, sessionID := range []string{"refail-session-a", "refail-session-b"} {
 		payload := []byte(`{"session_id":"` + sessionID + `","prompt_id":"prompt-1","transcript_path":"/private/transcript/updates.jsonl"}`)
-		path, _, err := enqueueHookGrokTranscript(payload, "", now.Add(-time.Minute))
+		path, _, err := enqueueHookGrokTranscript(payload, "", now.Add(-time.Minute), time.Time{})
 		if err != nil {
 			t.Fatalf("enqueueHookGrokTranscript(%s) error = %v", sessionID, err)
 		}
@@ -416,7 +416,7 @@ func TestInspectHookGrokTranscriptDiagnosticsFixFuncPassesWhenDrainEmptiesQueue(
 	now := time.Now().UTC()
 
 	payload := []byte(`{"session_id":"drain-session","prompt_id":"prompt-1","transcript_path":"/private/transcript/updates.jsonl"}`)
-	if _, _, err := enqueueHookGrokTranscript(payload, "", now.Add(-time.Minute)); err != nil {
+	if _, _, err := enqueueHookGrokTranscript(payload, "", now.Add(-time.Minute), time.Time{}); err != nil {
 		t.Fatalf("enqueueHookGrokTranscript() error = %v", err)
 	}
 
@@ -451,7 +451,7 @@ func TestExpireHookGrokTranscriptJobsFinalizesAgedPendingJobs(t *testing.T) {
 	t.Setenv(hookStateDirEnvKey, stateDir)
 	requestedAt := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
 	payload := []byte(`{"session_id":"session-old","prompt_id":"prompt-1","transcript_path":"/private/transcript/updates.jsonl"}`)
-	path, _, err := enqueueHookGrokTranscript(payload, "", requestedAt)
+	path, _, err := enqueueHookGrokTranscript(payload, "", requestedAt, time.Time{})
 	if err != nil {
 		t.Fatalf("enqueueHookGrokTranscript() error = %v", err)
 	}

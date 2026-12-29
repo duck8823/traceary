@@ -9,6 +9,7 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ### Fixed
 
+- **Records saved by a later retry keep their original time.** When a hook could not save a record, the retry stored it with the time of the retry, so old work appeared in today's history. It now uses the time the hook received the record. A retry also no longer changes which session the running process belongs to, and a retried Claude reply is the reply from that turn, not the newest one in the transcript file (#2623).
 - **Recording no longer gets slower as the store grows.** For every recorded prompt and command, Traceary read the whole attestation file (`traceary.db.attest`), which gains a line per event. It now reads only the end of it. With 1.1 million events the step took about 1.2 seconds per event and now takes about 5 milliseconds. `traceary doctor` still checks the whole file, and its format does not change (#2627).
 
 ## [v0.55.3] - 2026-12-29

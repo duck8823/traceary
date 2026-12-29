@@ -69,6 +69,23 @@ func extractClaudeTranscript(payload []byte) ([]apptypes.EventBodyBlock, bool) {
 	return []apptypes.EventBodyBlock{{Type: apptypes.EventBodyBlockTypeText, Text: text}}, true
 }
 
+// extractReplayedClaudeTranscript resolves the turn of a delivery that is
+// replayed later. The host file has usually moved on to newer turns by then, so
+// its last turn counts only while it is still the reply in the payload.
+func extractReplayedClaudeTranscript(payload []byte) ([]apptypes.EventBodyBlock, bool) {
+	blocks, ok := extractClaudeTranscript(payload)
+	reply := strings.TrimSpace(hookPayloadString(payload, "last_assistant_message", ""))
+	if reply == "" {
+		return blocks, ok
+	}
+	for _, block := range blocks {
+		if block.Type == apptypes.EventBodyBlockTypeText && strings.TrimSpace(block.Text) == reply {
+			return blocks, ok
+		}
+	}
+	return []apptypes.EventBodyBlock{{Type: apptypes.EventBodyBlockTypeText, Text: reply}}, true
+}
+
 // extractCodexTranscript reads Codex CLI's `last_assistant_message`
 // field from the Stop-hook payload. Codex delivers the final turn
 // as a single pre-rendered string (no thinking/text distinction on

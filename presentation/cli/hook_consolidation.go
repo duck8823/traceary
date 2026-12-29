@@ -177,7 +177,7 @@ func (c *RootCLI) consolidationRequestIfDue(
 		return consolidationRequest{}, false
 	}
 
-	sessionID, err := resolveHookTranscriptSessionIDFunc(payload, client)
+	sessionID, err := resolveHookTranscriptSessionIDFunc(ctx, payload, client)
 	if err != nil {
 		slog.Debug("consolidation pressure check skipped: session resolve failed", "error", err)
 		return consolidationRequest{}, false

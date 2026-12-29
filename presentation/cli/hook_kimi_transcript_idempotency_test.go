@@ -288,7 +288,7 @@ func TestRootCLI_HookKimiStop_TranscriptTurnIdempotency(t *testing.T) {
 		})
 
 		var resolveCalls int
-		cli.SetResolveHookTranscriptSessionIDFunc(func(_ []byte, _ string) (types.SessionID, error) {
+		cli.SetResolveHookTranscriptSessionIDFunc(func(_ context.Context, _ []byte, _ string) (types.SessionID, error) {
 			resolveCalls++
 			if resolveCalls == 1 {
 				return "", nil

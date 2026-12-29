@@ -107,7 +107,7 @@ func (u *eventUsecase) Log(ctx context.Context, message string, kind types.Event
 		return apptypes.EventWriteResult{}, xerrors.Errorf("failed to generate event ID: %w", err)
 	}
 
-	event, err := model.NewEvent(
+	event, err := model.NewEventWithClock(
 		eventID,
 		resolvedKind,
 		client,
@@ -115,6 +115,7 @@ func (u *eventUsecase) Log(ctx context.Context, message string, kind types.Event
 		sessionID,
 		workspace,
 		message,
+		apptypes.OccurrenceClock(ctx),
 	)
 	if err != nil {
 		return apptypes.EventWriteResult{}, xerrors.Errorf("failed to build log event: %w", err)
@@ -234,7 +235,7 @@ func (u *eventUsecase) Audit(ctx context.Context, in apptypes.AuditInput, auditC
 	// command_executed no longer persists a composed body; command_audits is
 	// the retained execution record (#1675). Search indexes audit columns
 	// independently of events.body.
-	event, err := model.NewEvent(
+	event, err := model.NewEventWithClock(
 		eventID,
 		types.EventKindCommandExecuted,
 		in.Client,
@@ -242,6 +243,7 @@ func (u *eventUsecase) Audit(ctx context.Context, in apptypes.AuditInput, auditC
 		in.SessionID,
 		in.Workspace,
 		"",
+		apptypes.OccurrenceClock(ctx),
 	)
 	if err != nil {
 		return apptypes.EventWriteResult{}, nil, xerrors.Errorf("failed to build audit event: %w", err)
