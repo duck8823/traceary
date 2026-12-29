@@ -12,6 +12,7 @@ type handoffOutput struct {
 	Session        *handoffSessionOutput    `json:"session"`
 	OtherSessions  []handoffCandidateOutput `json:"other_sessions"`
 	OmittedEntries int                      `json:"omitted_entries"`
+	HostMemory     hostMemoryOutput         `json:"host_memory"`
 }
 
 type handoffSessionOutput struct {
@@ -54,10 +55,11 @@ type handoffCandidateOutput struct {
 	Description    string `json:"description"`
 }
 
-func writeHandoffJSON(output io.Writer, latest apptypes.LatestHandoff, omitted int) error {
+func writeHandoffJSON(output io.Writer, latest apptypes.LatestHandoff, hostMemory apptypes.HostMemoryPage, omitted int) error {
 	out := handoffOutput{
 		OtherSessions:  make([]handoffCandidateOutput, 0, len(latest.Candidates)),
 		OmittedEntries: omitted,
+		HostMemory:     newHostMemoryOutput(hostMemory),
 	}
 	if pack, ok := latest.Pack.Value(); ok {
 		out.Session = newHandoffSessionOutput(pack)

@@ -187,8 +187,9 @@ func (c *RootCLI) runSearch(ctx context.Context, warnWriter io.Writer, output io
 	if err != nil {
 		return err
 	}
+	hostMemory := c.searchHostMemory(ctx, warnWriter, input)
 	if c.twoTierSearch != nil && strings.TrimSpace(input.query) != "" {
-		return c.runTwoTierSearch(ctx, warnWriter, output, input, criteria, resolvedFields)
+		return c.runTwoTierSearch(ctx, warnWriter, output, input, criteria, resolvedFields, hostMemory)
 	}
 
 	if input.asJSON && input.fieldsSet && !readFieldsContain(resolvedFields, readFieldMessage) {
@@ -199,7 +200,7 @@ func (c *RootCLI) runSearch(ctx context.Context, warnWriter io.Writer, output io
 		if err != nil {
 			return xerrors.Errorf("%s: %w", Localize("failed to search event metadata", "イベントメタデータの検索に失敗しました"), err)
 		}
-		if err := writeSearchMetadataJSON(output, metadata, nil, resolvedFields, ""); err != nil {
+		if err := writeSearchMetadataJSON(output, metadata, nil, hostMemory, resolvedFields, ""); err != nil {
 			return xerrors.Errorf("%s: %w", Localize("failed to print search results", "検索結果の出力に失敗しました"), err)
 		}
 		return nil
@@ -232,7 +233,7 @@ func (c *RootCLI) runSearch(ctx context.Context, warnWriter io.Writer, output io
 		targetWidth:  terminalWidthOf(output),
 	}
 	extrasFor := c.makeCompactExtrasResolver(ctx, resolvedFields, colorEnabled)
-	if err := writeSearchByFormat(output, events, nil, input.asJSON, input.fieldsSet, textOpts, extrasFor, ""); err != nil {
+	if err := writeSearchByFormat(output, events, nil, hostMemory, input.asJSON, input.fieldsSet, textOpts, extrasFor, ""); err != nil {
 		return xerrors.Errorf("%s: %w", Localize("failed to print search results", "検索結果の出力に失敗しました"), err)
 	}
 
@@ -246,6 +247,7 @@ func (c *RootCLI) runTwoTierSearch(
 	input searchCommandInput,
 	criteria apptypes.EventSearchCriteria,
 	resolvedFields []readFieldID,
+	hostMemory apptypes.HostMemoryPage,
 ) error {
 	page, err := c.twoTierSearch.SearchTwoTier(ctx, criteria)
 	if err != nil {
@@ -279,14 +281,14 @@ func (c *RootCLI) runTwoTierSearch(
 	}
 	extrasFor := c.makeCompactExtrasResolver(ctx, resolvedFields, colorEnabled)
 	if input.asJSON && input.fieldsSet && !readFieldsContain(resolvedFields, readFieldMessage) {
-		if err := writeSearchEventHitsMetadataJSON(output, page.Events(), page.Sessions(), resolvedFields); err != nil {
+		if err := writeSearchEventHitsMetadataJSON(output, page.Events(), page.Sessions(), hostMemory, resolvedFields); err != nil {
 			return xerrors.Errorf("%s: %w", Localize("failed to print search results", "検索結果の出力に失敗しました"), err)
 		}
 		twoTierNotices(page).write(warnWriter)
 		return nil
 	}
 	if err := writeSearchByFormat(
-		output, events, page.Sessions(), input.asJSON, input.fieldsSet, textOpts, extrasFor,
+		output, events, page.Sessions(), hostMemory, input.asJSON, input.fieldsSet, textOpts, extrasFor,
 		apptypes.SearchHitTierFallback,
 	); err != nil {
 		return xerrors.Errorf("%s: %w", Localize("failed to print search results", "検索結果の出力に失敗しました"), err)

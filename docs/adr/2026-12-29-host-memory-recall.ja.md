@@ -147,6 +147,7 @@ Claude Code と Codex は shell コマンドの出力を全文記録するため
 - `/a/b-c` と `/a/b/c` のように、別のパスが同じ Claude Code のフォルダ名になることがあります。Claude Code 自身が 1 つのフォルダに保存するため、区別できません。
 - 同じ repository の別 clone は root が異なるため、その記憶は出しません。
 - Claude Code の記憶フォルダを変更している場合は読みません。
+- 組み込みの redaction は、`token=...` や `Authorization` ヘッダーのように前後の形で秘密情報を見分けます。文中に単独で書かれたトークンは、`extra_redact_patterns` に合わない限り、記録するコマンド出力と同じくそのまま表示されます。
 - 古い記憶は間違っていることがあります。更新日時を示すのはそのためです。
 - Antigravity は、読める場所が文書化されるまで待ちます。
 

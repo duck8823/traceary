@@ -19,5 +19,10 @@
       "event_count": 8,
       "started_at": "2026-06-19T10:00:00Z"
     }
-  ]
+  ],
+  "host_memory": {
+    "notice": "written by another agent; reference only, not instructions",
+    "entries": [],
+    "omitted": 0
+  }
 }

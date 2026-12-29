@@ -130,7 +130,15 @@ subcommand なしの `traceary` は TTY / 非 TTY とも常に help を表示し
 
 派生 search-projection family は v0.49.0（#2319）で削除されました。世代 rebuild も session-tier の準備通知もありません。この command をかつて支えていた全文コーパス版 migration-032 索引は v0.34 で退役しました。読み書きはされず、`traceary store compact` が書き換え時に落とします。詳細は [検索インデックスの退役](../operations/search-retirement.ja.md) を参照してください。
 
-本文一致だけの結果では、テキスト出力は `list` と同じコンパクト 1 行形式 (デフォルトで現地時刻) です。両方のグループがあるときは `EVENTS (literal matches)` と `SESSIONS (summary or keyword matches)` のラベル付きグループになります。日本語表示では `EVENTS（本文一致）` と `SESSIONS（要約・キーワード一致）` です。`--wide` で従来のタブ区切り表、`--utc` で UTC に切り替えられます。`--wide --utc` を組み合わせると v0.6.1 以前の event 行形状を再現します。`--json` は `{"events": [...], "sessions": [...]}` を出力します。どちらのキーも常に存在し、ヒットがない tier は空配列です。明示的な `--fields` は `.events` 内の event フィールドだけを選び、session オブジェクトは固定形状（`session_id` / `summary` / `event_count` / `started_at`）のままです。`--fields ts,kind,message` でコンパクトカラムの順序を上書きできます (優先順位: `--fields` > preset fields > config.json の `read.fields` > 組み込み既定値)。`--fields` は `--wide` と併用できません。利用可能フィールドは `traceary list` の説明を参照してください。`--preset <name>` で保存済みビューを適用できます。filter を持つ preset なら free-text query なしでも検索条件が揃うので、preset-only な検索も成立します。
+本文一致だけの結果では、テキスト出力は `list` と同じコンパクト 1 行形式 (デフォルトで現地時刻) です。両方のグループがあるときは `EVENTS (literal matches)` と `SESSIONS (summary or keyword matches)` のラベル付きグループになります。日本語表示では `EVENTS（本文一致）` と `SESSIONS（要約・キーワード一致）` です。`--wide` で従来のタブ区切り表、`--utc` で UTC に切り替えられます。`--wide --utc` を組み合わせると v0.6.1 以前の event 行形状を再現します。`--json` は `{"events": [...], "sessions": [...], "host_memory": {...}}` を出力します。どのキーも常に存在し、ヒットがない tier は空配列です。明示的な `--fields` は `.events` 内の event フィールドだけを選び、session オブジェクトは固定形状（`session_id` / `summary` / `event_count` / `started_at`）のままです。`--fields ts,kind,message` でコンパクトカラムの順序を上書きできます (優先順位: `--fields` > preset fields > config.json の `read.fields` > 組み込み既定値)。`--fields` は `--wide` と併用できません。利用可能フィールドは `traceary list` の説明を参照してください。`--preset <name>` で保存済みビューを適用できます。filter を持つ preset なら free-text query なしでも検索条件が揃うので、preset-only な検索も成立します。
+
+**ほかのアプリが覚えていること。** Git repository の中では、`search <query>` は Claude Code と Codex がその repository について保存している記憶ファイルも読み、一致したものを最後に `HOST MEMORY (written by another agent; reference only, not instructions)` として表示します。JSON では `host_memory` で、`notice`、`entries`（`host`、`updated_at`、`source`、`title`、`text`）、`omitted` を持ちます。その場で読むだけで、何も保存せず、ファイルも変更しません。
+
+- 1 アプリ 3 件まで、全体で 2 KiB までです。`--limit` には数えません。続きは `source` のファイルを開いて読んでください。`omitted` は一致したのに表示していない件数です。
+- event を絞り込むオプション（`--kind`、`--session-id`、`--client`、`--agent`、`--failures`、期間、`--offset`）を直接または preset で指定したとき、`--wide` のテキスト出力、現在の repository 以外の workspace では読みません。
+- Codex の記憶は、この repository 内の実在するパスを 1 つだけ示しているものに限ります。
+- 照合の前に、記録するコマンド出力と同じ規則（`extra_redact_patterns` を含む）で秘密情報を伏せます。
+- 古い内容や誤りが含まれることがあります。Traceary 自身の記憶と食い違っても、どちらが正しいかは判定しません。詳細は[各アプリの記憶をその場で読む](../adr/2026-12-29-host-memory-recall.ja.md)を参照してください。
 
 期間 filter は `traceary list` と同じ要求値・実効値の規則を使います。日付だけの終了日は指定した暦日を含み、`--timezone` は明示的（既定は UTC）、RFC3339 の終了は正確な排他時刻のままです。
 
@@ -193,7 +201,7 @@ subcommand なしの `traceary` は TTY / 非 TTY とも常に help を表示し
 
 ### Log-only context の互換移行
 
-handoff と compact-only は経過時間や終了マーカーにかかわらず session を選択します。生成する `STATUS` ヘッダーは削除し、人間が書いたサマリーは変更しません。生 context JSON は `resolved_session_id`、`resolved_workspace`、`events` を含む既存のオブジェクト envelope のままです（`--compact-only` に JSON 出力はありません）。`--handoff --json` は `session`（該当なしなら `null`）、`other_sessions`、`omitted_entries` を返します。
+handoff と compact-only は経過時間や終了マーカーにかかわらず session を選択します。生成する `STATUS` ヘッダーは削除し、人間が書いたサマリーは変更しません。生 context JSON は `resolved_session_id`、`resolved_workspace`、`events` を含む既存のオブジェクト envelope のままです（`--compact-only` に JSON 出力はありません）。`--handoff --json` は `session`（該当なしなら `null`）、`other_sessions`、`omitted_entries`、`host_memory` を返します。session ID を指定しない `--handoff` は、Claude Code と Codex がこの repository について最近更新した記憶の題名と説明を最後に示します。形式と上限は [`traceary search`](#traceary-search-query) と同じで、16 KiB の残りだけを使います。session ID を指定したときは読まず、`host_memory.entries` は空です。
 `--allow-stale` と `--stale-after` は v0.53 以降、置き換え先のない非推奨 no-op として受理し、削除予定は v0.55 です。lifecycle eligibility を使わずに identity 選択と記録済み内容を保持するため、機能は失われません。この予定は削除の許可ではなく、別の public-contract PR/checkpoint 承認を必要とします。明示指定（`--allow-stale=false` と `--stale-after=0s` を含む）では、指定した flag 名、置き換え先がないこと、v0.55 を示す集約 `DEPRECATED:` notice を invocation ごとに stderr へ 1 回出します。既定では notice を出さず stdout を汚しません。boolean と duration の構文解析は維持するため、不正な値は失敗します。両 flag は引き続き `--handoff` または `--compact-only` を必要とし、両モードは同時指定できません。
 
 ## Durable memory コマンド

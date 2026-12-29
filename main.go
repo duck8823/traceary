@@ -269,6 +269,9 @@ func run() error {
 		cli.WithEvent(eventUsecase),
 		cli.WithEventMetadata(eventMetadataUsecase),
 		cli.WithTwoTierSearch(eventDatasource),
+		cli.WithHostMemoryRecall(usecase.NewHostMemoryRecall(
+			filesystem.NewHostMemorySource(), extraRedactPatterns, structuredRedactRules,
+		)),
 		cli.WithReport(reportUsecase),
 		cli.WithCodexCaptureDiagnostic(codexCaptureDiagnosticUsecase),
 		cli.WithSession(sessionUsecase),

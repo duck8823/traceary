@@ -27,7 +27,7 @@ type handoffCommandInput struct {
 	asJSON            bool
 }
 
-func (c *RootCLI) runHandoff(ctx context.Context, output io.Writer, input handoffCommandInput) error {
+func (c *RootCLI) runHandoff(ctx context.Context, warnWriter io.Writer, output io.Writer, input handoffCommandInput) error {
 	if c.storeManagement == nil {
 		return xerrors.New(Localize("initialize store usecase is not configured", "ストア初期化ユースケースが設定されていません"))
 	}
@@ -69,7 +69,8 @@ func (c *RootCLI) runHandoff(ctx context.Context, output io.Writer, input handof
 		if err != nil {
 			return xerrors.Errorf("%s: %w", Localize("failed to build handoff summary", "handoff サマリーの構築に失敗しました"), err)
 		}
-		return writeLatestHandoff(output, latest, input.asJSON)
+		hostMemory := c.latestHostMemory(ctx, warnWriter, resolvedWorkspace)
+		return writeLatestHandoff(output, latest, hostMemory, input.asJSON)
 	}
 
 	// A named session is shown in full and exactly as before: this is the
@@ -79,7 +80,7 @@ func (c *RootCLI) runHandoff(ctx context.Context, output io.Writer, input handof
 		return xerrors.Errorf("%s: %w", Localize("failed to build handoff summary", "handoff サマリーの構築に失敗しました"), err)
 	}
 	if input.asJSON {
-		return writeHandoffJSON(output, apptypes.LatestHandoff{Pack: result}, 0)
+		return writeHandoffJSON(output, apptypes.LatestHandoff{Pack: result}, apptypes.HostMemoryPage{}, 0)
 	}
 	return writeHandoffText(output, result)
 }

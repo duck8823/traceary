@@ -147,6 +147,7 @@ A missing directory is normal and prints nothing. An unreadable file is counted 
 - Two different paths can give the same Claude Code directory name, for example `/a/b-c` and `/a/b/c`. Claude Code keeps them in one directory itself, so they cannot be told apart.
 - Another clone of the same repository is another set of roots, so its memory is not shown.
 - A custom Claude Code memory directory is not read.
+- The built-in redaction rules recognize a secret by its surroundings, such as `token=...` or an `Authorization` header. A bare token in the middle of a sentence is shown, as it is in recorded command output, unless `extra_redact_patterns` covers it.
 - An old memory can be wrong. The update time is shown for that reason.
 - Antigravity waits until it documents a readable location.
 
