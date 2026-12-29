@@ -24,6 +24,18 @@ type MemoryUsecase interface {
 		artifactRefs []domtypes.ArtifactRef,
 	) (apptypes.MemoryDetails, error)
 
+	// RememberConfirmed records a fact the user said yes to. The same fact in the
+	// same scope is reused: an accepted one is returned, a waiting candidate is
+	// accepted. Evidence must name the session in which the user confirmed it.
+	RememberConfirmed(
+		ctx context.Context,
+		memoryType domtypes.MemoryType,
+		scope domtypes.MemoryScope,
+		fact string,
+		evidenceRefs []domtypes.EvidenceRef,
+		artifactRefs []domtypes.ArtifactRef,
+	) (apptypes.MemoryDetails, error)
+
 	// Propose records a candidate memory that still requires review.
 	Propose(
 		ctx context.Context,

@@ -23,6 +23,7 @@ func (c *RootCLI) newSessionRefineCommand() *cobra.Command {
 		coversTo   string
 		keywords   string
 		producedBy string
+		askFacts   []string
 		asJSON     bool
 	)
 
@@ -30,8 +31,8 @@ func (c *RootCLI) newSessionRefineCommand() *cobra.Command {
 		Use:   "refine <session-id>",
 		Short: Localize("Store a session refinement summary", "セッション要約（refinement）を保存する"),
 		Long: Localize(
-			"Store an agent-authored session refinement (L2 summary).\n\nTraceary never composes the summary text: it stores what you hand it and owns generation / coverage bookkeeping only. Replaying the same covers-to range is a no-op.\n\ncovers-from is always derived (session earliest event on first write; kept on supersede).",
-			"エージェントが書いたセッション要約（L2 refinement）を保存します。\n\nTraceary は要約テキストを合成しません。渡された内容を保存し、generation / coverage の管理だけを所有します。同じ covers-to 範囲の再実行は no-op です。\n\ncovers-from は常に導出されます（初回はセッション最古イベント、supersede 時は既存の earlier を保持）。",
+			"Store an agent-authored session refinement (L2 summary).\n\nTraceary never composes the summary text: it stores what you hand it and owns generation / coverage bookkeeping only. Replaying the same covers-to range is a no-op.\n\nWith --ask it prints the facts you may ask the user to remember and records them as \"Asked to remember:\" lines at the end of the summary, so they are not asked again. It prints none when nobody can answer.\n\ncovers-from is always derived (session earliest event on first write; kept on supersede).",
+			"エージェントが書いたセッション要約（L2 refinement）を保存します。\n\nTraceary は要約テキストを合成しません。渡された内容を保存し、generation / coverage の管理だけを所有します。同じ covers-to 範囲の再実行は no-op です。\n\n--ask を付けると、覚えておくかユーザーに聞いてよい事実を出力し、要約の末尾に「Asked to remember:」の行として記録します。同じことは二度聞きません。答える人がいない実行では何も出力しません。\n\ncovers-from は常に導出されます（初回はセッション最古イベント、supersede 時は既存の earlier を保持）。",
 		),
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -42,6 +43,7 @@ func (c *RootCLI) newSessionRefineCommand() *cobra.Command {
 				coversTo:   strings.TrimSpace(coversTo),
 				keywords:   keywords,
 				producedBy: strings.TrimSpace(producedBy),
+				askFacts:   askFacts,
 				asJSON:     asJSON,
 			})
 		},
@@ -52,6 +54,9 @@ func (c *RootCLI) newSessionRefineCommand() *cobra.Command {
 	refineCmd.Flags().StringVar(&coversTo, "covers-to", "", Localize("latest event id covered by this summary (required)", "この要約が被覆する最新イベント ID（必須）"))
 	refineCmd.Flags().StringVar(&keywords, "keywords", "", Localize("comma-separated keywords", "カンマ区切りのキーワード"))
 	refineCmd.Flags().StringVar(&producedBy, "produced-by", "cli", Localize("who authored the summary (default: cli)", "要約の作成者（既定: cli）"))
+	refineCmd.Flags().StringArrayVar(&askFacts, "ask", nil, Localize(
+		"fact to ask the user to remember (repeatable, at most 3); prints the ones to ask",
+		"覚えておくかユーザーに聞きたい事実（複数指定可、最大 3 件）。聞いてよいものだけを出力する"))
 	refineCmd.Flags().BoolVar(&asJSON, "json", false, Localize("print JSON output", "JSON 形式で出力する"))
 	_ = refineCmd.MarkFlagRequired("summary")
 	_ = refineCmd.MarkFlagRequired("covers-to")
@@ -66,6 +71,7 @@ type sessionRefineCommandInput struct {
 	coversTo   string
 	keywords   string
 	producedBy string
+	askFacts   []string
 	asJSON     bool
 }
 
@@ -109,6 +115,7 @@ func (c *RootCLI) runSessionRefine(cmd *cobra.Command, output io.Writer, input s
 		CoversTo:          coversTo,
 		Degraded:          false,
 		HasAgentReasoning: true,
+		AskFacts:          input.askFacts,
 	})
 	if err != nil {
 		c.stampConsolidationRefineOutcome(cmd.Context(), sessionID,
@@ -157,6 +164,8 @@ type sessionRefineJSON struct {
 	ProducedBy        string `json:"produced_by"`
 	ProducedAt        string `json:"produced_at"`
 	Degraded          bool   `json:"degraded"`
+	// Ask holds the facts to ask the user about, once; absent when there are none.
+	Ask []string `json:"ask,omitempty"`
 }
 
 func printSessionRefineResult(output io.Writer, result model.SessionRefineResult, asJSON bool) error {
@@ -173,6 +182,7 @@ func printSessionRefineResult(output io.Writer, result model.SessionRefineResult
 			ProducedBy:        refinement.ProducedBy(),
 			ProducedAt:        formatJSONTime(refinement.ProducedAt()),
 			Degraded:          refinement.Degraded(),
+			Ask:               result.AskFacts(),
 		}
 		encoder := json.NewEncoder(output)
 		encoder.SetEscapeHTML(false)
@@ -203,6 +213,27 @@ func printSessionRefineResult(output io.Writer, result model.SessionRefineResult
 		refinement.CoversToEventID(),
 	); err != nil {
 		return xerrors.Errorf("failed to print session refine result: %w", err)
+	}
+	return printAskFacts(output, result.AskFacts())
+}
+
+// printAskFacts tells the agent what to ask the user, and how to store a yes.
+func printAskFacts(output io.Writer, facts []string) error {
+	if len(facts) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	b.WriteString(Localize(
+		"\nAsk the user once, at the end of your reply, whether to remember:\n",
+		"\n返答の最後に一度だけ、次を覚えておくかユーザーに聞いてください:\n"))
+	for _, fact := range facts {
+		b.WriteString("- " + fact + "\n")
+	}
+	b.WriteString(Localize(
+		"Store a fact only after a clear yes: traceary memory store propose --user-confirmed. Do not ask again.\n",
+		"明確な「はい」があったものだけを traceary memory store propose --user-confirmed で保存します。聞き直しはしません。\n"))
+	if _, err := io.WriteString(output, b.String()); err != nil {
+		return xerrors.Errorf("failed to print the facts to ask: %w", err)
 	}
 	return nil
 }

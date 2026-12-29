@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -175,6 +176,7 @@ const (
 type SessionRefineResult struct {
 	outcome    SessionRefineOutcome
 	refinement *SessionRefinement
+	askFacts   []string
 }
 
 // SessionRefineResultOf builds a result value.
@@ -195,6 +197,15 @@ func (r SessionRefineResult) Outcome() SessionRefineOutcome { return r.outcome }
 
 // Refinement returns the row state after the operation (existing state on no-op).
 func (r SessionRefineResult) Refinement() *SessionRefinement { return r.refinement }
+
+// AskFacts returns the facts to ask the user about, once, after this write.
+func (r SessionRefineResult) AskFacts() []string { return slices.Clone(r.askFacts) }
+
+// WithAskFacts returns the result with the facts to ask the user about.
+func (r SessionRefineResult) WithAskFacts(facts []string) SessionRefineResult {
+	r.askFacts = slices.Clone(facts)
+	return r
+}
 
 // ErrInvalidSessionRefinement indicates a refinement invariant was violated.
 var ErrInvalidSessionRefinement = xerrors.New("invalid session refinement")

@@ -147,3 +147,11 @@ func TestWakeSummaryExcerpt_NeverExceedsRoomOrCutsACharacter(t *testing.T) {
 		})
 	}
 }
+
+func TestWakeSummaryExcerpt_LeavesOutAskedFacts(t *testing.T) {
+	t.Parallel()
+	got := application.WakeSummaryExcerpt("<summary>\nShip it.\n</summary>\n\nAsked to remember: Use tabs", "sess-1", 600)
+	if diff := cmp.Diff("Ship it.", got); diff != "" {
+		t.Fatalf("WakeSummaryExcerpt() mismatch (-want +got):\n%s", diff)
+	}
+}

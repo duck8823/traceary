@@ -884,3 +884,7 @@ func (s *sessionUsecaseStub) CaptureOneShotStart(_ context.Context, sessionID, p
 	s.startCall.parentSessionID = parent
 	return s.startEvent, s.startErr
 }
+
+func (*memoryUsecaseStub) RememberConfirmed(context.Context, types.MemoryType, types.MemoryScope, string, []types.EvidenceRef, []types.ArtifactRef) (apptypes.MemoryDetails, error) {
+	return apptypes.MemoryDetails{}, nil
+}

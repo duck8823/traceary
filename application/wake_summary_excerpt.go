@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/duck8823/traceary/domain/model"
 )
 
 const (
@@ -75,6 +77,7 @@ type wakeSection struct {
 // the command that shows the full text. It never cuts a character in half and
 // returns "" when nothing useful fits.
 func WakeSummaryExcerpt(summary, sessionID string, maxBytes int64) string {
+	summary, _ = model.SplitAskedFacts(summary)
 	summary = trimSummaryWrapper(summary)
 	if summary == "" || maxBytes <= 0 {
 		return ""

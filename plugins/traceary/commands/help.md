@@ -33,7 +33,7 @@ the `traceary-session-history` skill instead of direct SQLite access.
 - `traceary-session-history` — prior sessions, events, audits
 - `traceary-session-refine` — write a session refinement (Motivation + The change)
 - `traceary-memory-review` — inbox curate / session recap
-- `traceary-memory-remember` — explicit durable-memory proposes (`memory store propose`)
+- `traceary-memory-remember` — store a fact the user asked for or confirmed (`memory store propose --user-confirmed`)
 
 ## Verification
 

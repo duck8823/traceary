@@ -346,10 +346,11 @@ memory
 
 #### `traceary memory store propose`
 
-candidate 状態の durable memory を記録します。あとで review できます。
+candidate 状態の durable memory を記録します。あとで review できます。`--user-confirmed` を付けると `accepted` で保存します。ユーザーがその事実を「覚えておいて」と頼んだか「はい」と答えた場合だけ使います。`--evidence session:<id>` が必要で、未記録・subagent・無人の session は拒否します。同じ事実がすでにあれば、その記憶を返します。
 
 主な flag:
 
+- `--user-confirmed` — `--source` / `--confidence` とは併用できません
 - `--type`
 - `--fact`
 - `--workspace` / `--agent` / `--session-family`
@@ -735,9 +736,10 @@ Traceary は要約テキストを合成しません。渡された内容を保�
 
 主な flag:
 
+- `--ask` — 覚えておくかユーザーに聞きたい事実（複数指定可、最大 3 件、各 200 文字）。聞いてよいものだけを出力し、要約の末尾に `Asked to remember:` の行として記録するため、同じことは二度聞きません。refinement が変わらない場合、すでに決着した事実、答える人がいない実行（subagent、`claude -p`、`codex exec`）では出力しません
 - `--keywords` — カンマ区切りのキーワード（自由形式）
 - `--produced-by` — 要約の作成者（既定: `cli`）
-- `--json` — 機械可読な outcome（`created` / `superseded` / `unchanged`）と generation / coverage
+- `--json` — 機械可読な outcome（`created` / `superseded` / `unchanged`）と generation / coverage。聞く事実があれば `ask`
 - `--db-path`
 
 ### Session status の値

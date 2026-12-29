@@ -89,6 +89,11 @@ func (c *RootCLI) newMemoryProposeCommand() *cobra.Command {
 		},
 	}
 	configureMemoryWriteFlags(cmd, &input)
+	cmd.Flags().BoolVar(&input.userConfirmed, "user-confirmed", false, Localize(
+		"store as accepted; only after the user said yes to this exact fact (needs --evidence session:<id>)",
+		"accepted として保存する。ユーザーがこの内容に「はい」と答えた場合だけ使う（--evidence session:<id> が必要）"))
+	cmd.MarkFlagsMutuallyExclusive("user-confirmed", "source")
+	cmd.MarkFlagsMutuallyExclusive("user-confirmed", "confidence")
 	return cmd
 }
 
@@ -416,6 +421,13 @@ func (c *RootCLI) runMemoryPropose(ctx context.Context, output io.Writer, input 
 	memoryType, scope, _, source, evidenceRefs, artifactRefs, err := c.resolveMemoryWriteParameters(ctx, input)
 	if err != nil {
 		return err
+	}
+	if input.userConfirmed {
+		details, err := c.memory.RememberConfirmed(ctx, memoryType, scope, input.fact, evidenceRefs, artifactRefs)
+		if err != nil {
+			return xerrors.Errorf("%s: %w", Localize("failed to record the confirmed memory", "確認済みメモリの記録に失敗しました"), err)
+		}
+		return writeMemoryMutationResult(output, details, input.idOnly, input.asJSON)
 	}
 	details, err := c.memory.Propose(ctx, memoryType, scope, input.fact, source, evidenceRefs, artifactRefs)
 	if err != nil {

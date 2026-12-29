@@ -12,15 +12,20 @@ observable.
 | `traceary-session-history` | Read prior sessions, events, and audits | `list`, `search`, `context`, `show`, `report` |
 | `traceary-session-refine` | Write a session refinement so bodies can later be discarded | `session refine` |
 | `traceary-memory-review` | Curate the memory inbox; optional inline session recap | `memory inbox list` / `accept` / `reject` (+ interactive `review`) |
-| `traceary-memory-remember` | Propose durable memory only on an explicit user ask | `memory store propose` (never `memory store remember`) |
+| `traceary-memory-remember` | Store a fact the user asked to remember, or said yes to | `memory store propose --user-confirmed` |
 
 ## Content contracts
 
 - **session-history** follows Discovery → Inspection → Detail: small metadata
   reads first, bounded `context`, then `show` for one event.
 - **session-refine** requires **Motivation** and **The change**. **How it went**
-  is optional. Merge with any previous summary instead of rewriting it.
-- **memory-remember** always lands as `status=candidate` for later review.
+  is optional. Merge with any previous summary instead of rewriting it. It may
+  pass at most three facts with `--ask`, and asks the user once about the ones
+  the command prints. It never asks in a subagent or a headless run.
+- **memory-remember** stores a fact as `status=accepted` only when the user asked
+  for it or gave a clear yes. Anything else is `status=candidate` for later
+  review. A no, or no answer, stores nothing. See
+  [the design note](../adr/2026-12-29-user-confirmed-memory.md).
 - **memory-review** never auto-accepts candidates without a per-id operator
   decision.
 

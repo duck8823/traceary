@@ -2456,3 +2456,7 @@ func TestMemoryUsecase_ExplainExtraction_ReportsLowQualityReasons(t *testing.T) 
 		t.Fatalf("clean low_quality_reasons = %v, want empty", clean.LowQualityReasons)
 	}
 }
+
+func (*memoryExtractionMemoryUsecaseStub) RememberConfirmed(context.Context, domtypes.MemoryType, domtypes.MemoryScope, string, []domtypes.EvidenceRef, []domtypes.ArtifactRef) (apptypes.MemoryDetails, error) {
+	return apptypes.MemoryDetails{}, nil
+}

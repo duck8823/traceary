@@ -8,6 +8,7 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 ## [Unreleased]
 
 ### Added
+- **覚えておくかをエージェントが一度だけ聞けるように（#2583）。** session の要約を書くとき、`session refine --ask` で最大 3 件の事実を挙げ、返答の最後にユーザーへ聞けます。「はい」なら accepted で保存します。「いいえ」と無回答では何も保存せず、同じ事実は二度聞きません。「覚えておいて」と頼んだ事実も、`memory store propose --user-confirmed` で accepted になります。subagent、`claude -p`、`codex exec` では聞きません。質問の記録は既存の要約の中の短い行だけで、テーブル・索引・行は増えません。
 - **`context --handoff --json`（#2577）。** session、ほかの最近の session、省いた項目の件数を返します
 
 ### Changed

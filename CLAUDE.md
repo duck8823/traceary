@@ -94,7 +94,7 @@ Four skills ship across host packages (CLI-backed; see `docs/integrations/skills
 - `traceary-session-history` — read prior sessions, events, and audits via the CLI.
 - `traceary-session-refine` — write a session refinement (Motivation + The change; optional How it went) with `traceary session refine`.
 - `traceary-memory-review` — list and curate inbox candidates, write a short session recap. Trigger phrases are review-intent only ("Traceary inbox", "review memory candidates", "session recap").
-- `traceary-memory-remember` — write durable memory **only** when the user explicitly asks ("remember that", "覚えておいて"). Lands in `status=candidate` via `traceary memory store propose`, never auto-accepted.
+- `traceary-memory-remember` — write durable memory **only** when the user explicitly asks ("remember that", "覚えておいて") or says yes to a fact that `session refine --ask` printed. Stored as `status=accepted` via `traceary memory store propose --user-confirmed`; anything unconfirmed stays `status=candidate`.
 
 Hooks do not extract memories by default (`memory.auto_extract` in config.json turns it back on).
 

@@ -22,6 +22,7 @@ type memoryUsecase struct {
 	sessionQuery        queryservice.SessionQueryService
 	eventQuery          queryservice.EventQueryService
 	codexSource         application.CodexMemorySource
+	audience            SessionAudience
 	extraRedactPatterns []string
 	nowFunc             func() time.Time
 }
@@ -35,7 +36,9 @@ type MemoryUsecaseDependencies struct {
 	SessionQuery queryservice.SessionQueryService
 	EventQuery   queryservice.EventQueryService
 	CodexSource  application.CodexMemorySource
-	NowFunc      func() time.Time
+	// Audience is needed by RememberConfirmed only.
+	Audience SessionAudience
+	NowFunc  func() time.Time
 }
 
 // NewMemoryUsecase creates a consolidated MemoryUsecase facade.
@@ -56,6 +59,7 @@ func NewMemoryUsecase(
 		usecase.sessionQuery = deps.SessionQuery
 		usecase.eventQuery = deps.EventQuery
 		usecase.codexSource = deps.CodexSource
+		usecase.audience = deps.Audience
 		if deps.NowFunc != nil {
 			usecase.nowFunc = deps.NowFunc
 		}

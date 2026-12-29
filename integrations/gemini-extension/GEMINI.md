@@ -16,4 +16,4 @@ Skill surface (one skill per job):
 - `traceary-session-history` — read prior sessions, events, and audits via the CLI.
 - `traceary-session-refine` — write a session refinement (Motivation + The change; optional How it went) with `traceary session refine`.
 - `traceary-memory-review` — list / accept / reject the inbox; triggered by review-intent phrases ("Traceary inbox", "review memory candidates", "session recap").
-- `traceary-memory-remember` — write durable memory only when the user explicitly asks ("remember that", "覚えておいて"). Lands as `status=candidate` for review via `traceary memory store propose`.
+- `traceary-memory-remember` — write durable memory only when the user explicitly asks ("remember that", "覚えておいて") or says yes to a fact you asked about. Stored with `traceary memory store propose --user-confirmed`; without a confirmation it stays `status=candidate`.

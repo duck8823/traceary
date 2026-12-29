@@ -778,3 +778,98 @@ func TestSessionRefinementUsecase_Refine_AgentSupersedeUpgradesMechanicalOnly(t 
 		t.Fatal("HasAgentReasoning() = false after agent fold over mechanical-only, want true")
 	}
 }
+
+type settledFactsStub struct {
+	answers [][]string
+	calls   int
+}
+
+func (s *settledFactsStub) ListSettledFacts(context.Context, types.Workspace) ([]string, error) {
+	answer := s.answers[min(s.calls, len(s.answers)-1)]
+	s.calls++
+	return answer, nil
+}
+
+type attendedStub struct{}
+
+func (attendedStub) IsUnattended(context.Context, types.SessionID) bool { return false }
+
+func TestSessionRefinementUsecase_Refine_AskFacts(t *testing.T) {
+	t.Parallel()
+	const sessionID = types.SessionID("sess-ask")
+	evt1, evt2, evt3, evt4 := types.EventID("evt-1"), types.EventID("evt-2"), types.EventID("evt-3"), types.EventID("evt-4")
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	newSUT := func(repo *sessionRefinementRepositoryStub, settled *settledFactsStub) usecase.SessionRefinementUsecase {
+		repo.eventOrder = &sessionEventOrderRepositoryStub{
+			eventSessions: map[types.EventID]types.SessionID{evt4: sessionID},
+			after: map[types.EventID]map[types.EventID]bool{
+				evt3: {evt2: true},
+				evt4: {evt2: true, evt3: true},
+			},
+		}
+		repo.bySession = map[types.SessionID]*model.SessionRefinement{
+			sessionID: mustRefinement(t, sessionID, 1, evt1, evt2, "first"),
+		}
+		return usecase.NewSessionRefinementUsecase(
+			&sessionRepositoryStub{session: model.NewSession(sessionID, now, "cli", "codex", "ws")},
+			repo, repo.eventOrder, fixedRefineClock{at: now},
+			usecase.SessionRefinementDependencies{
+				Audience:     usecase.NewSessionAudience(&sessionKindStub{main: types.Some(true)}, attendedStub{}),
+				SettledFacts: settled,
+			})
+	}
+
+	t.Run("a fact asked by the race winner is not asked again", func(t *testing.T) {
+		t.Parallel()
+		repo := &sessionRefinementRepositoryStub{
+			saveResults: []bool{false, true},
+			raceWinnersOnLose: []*model.SessionRefinement{
+				mustRefinement(t, sessionID, 2, evt1, evt3, "winner\n\nAsked to remember: Use tabs"),
+			},
+		}
+		settled := &settledFactsStub{answers: [][]string{nil, {"Use tabs"}}}
+		result, err := newSUT(repo, settled).Refine(context.Background(), usecase.SessionRefineInput{
+			SessionID: sessionID, Summary: "mine", ProducedBy: "agent", CoversTo: evt4,
+			AskFacts: []string{"Use tabs", "Ship on Friday"},
+		})
+		if err != nil {
+			t.Fatalf("Refine() error = %v", err)
+		}
+		if diff := cmp.Diff([]string{"Ship on Friday"}, result.AskFacts()); diff != "" {
+			t.Fatalf("AskFacts() mismatch (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff("mine\n\nAsked to remember: Use tabs\nAsked to remember: Ship on Friday", result.Refinement().Summary()); diff != "" {
+			t.Fatalf("Summary() mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("a coverage-only update does not ask", func(t *testing.T) {
+		t.Parallel()
+		repo := &sessionRefinementRepositoryStub{}
+		result, err := newSUT(repo, &settledFactsStub{answers: [][]string{nil}}).Refine(context.Background(), usecase.SessionRefineInput{
+			SessionID: sessionID, Summary: "fallback", ProducedBy: "agent", CoversTo: evt4,
+			CoverageOnly: true, AskFacts: []string{"Use tabs"},
+		})
+		if err != nil {
+			t.Fatalf("Refine() error = %v", err)
+		}
+		if len(result.AskFacts()) != 0 || result.Refinement().Summary() != "first" {
+			t.Fatalf("AskFacts() = %v, Summary() = %q", result.AskFacts(), result.Refinement().Summary())
+		}
+	})
+
+	t.Run("invalid facts store nothing", func(t *testing.T) {
+		t.Parallel()
+		repo := &sessionRefinementRepositoryStub{}
+		_, err := newSUT(repo, &settledFactsStub{answers: [][]string{nil}}).Refine(context.Background(), usecase.SessionRefineInput{
+			SessionID: sessionID, Summary: "mine", ProducedBy: "agent", CoversTo: evt4,
+			AskFacts: []string{"a", "b", "c", "d"},
+		})
+		if !errors.Is(err, model.ErrInvalidAskFacts) {
+			t.Fatalf("Refine() error = %v, want ErrInvalidAskFacts", err)
+		}
+		if repo.saveCalls != 0 {
+			t.Fatalf("SaveIfAdvances calls = %d, want 0", repo.saveCalls)
+		}
+	})
+}

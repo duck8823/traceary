@@ -325,6 +325,7 @@ type memoryWriteCommandInput struct {
 	source        string
 	evidenceRefs  []string
 	artifactRefs  []string
+	userConfirmed bool
 	idOnly        bool
 	asJSON        bool
 }

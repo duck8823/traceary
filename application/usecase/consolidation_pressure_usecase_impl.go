@@ -81,7 +81,9 @@ func (u *consolidationPressureUsecase) Check(
 	}
 	if row, ok := existing.Value(); ok && row != nil {
 		coversTo = types.Some(row.CoversToEventID())
-		previousSummary = types.Some(row.Summary())
+		// Asked lines are bookkeeping, not text to merge.
+		body, _ := model.SplitAskedFacts(row.Summary())
+		previousSummary = types.Some(body)
 		previousCoversTo = types.Some(row.CoversToEventID())
 	}
 

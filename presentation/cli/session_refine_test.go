@@ -171,3 +171,52 @@ func TestRootCLI_SessionRefineCommand_RequiresFlags(t *testing.T) {
 		t.Fatal("Execute() error = nil, want required-flag error")
 	}
 }
+
+func TestRootCLI_SessionRefineCommand_PrintsFactsToAsk(t *testing.T) {
+	t.Setenv("TRACEARY_LANG", "en")
+	refinement, err := model.NewSessionRefinement("sess-1", 1, "evt-from", "evt-to", "summary", "", "agent",
+		time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := model.SessionRefineResultOf(model.SessionRefineOutcomeCreated, refinement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(result model.SessionRefineResult, extra ...string) string {
+		stub := &sessionRefinementUsecaseStub{result: result}
+		stdout := &bytes.Buffer{}
+		rootCmd := cli.NewRootCLI(
+			cli.WithStoreManagement(&storeManagementUsecaseStub{}),
+			cli.WithSessionRefinement(stub),
+		).Command()
+		rootCmd.SetOut(stdout)
+		rootCmd.SetErr(&bytes.Buffer{})
+		rootCmd.SetArgs(append([]string{
+			"session", "refine", "sess-1", "--summary", "summary", "--covers-to", "evt-to",
+			"--ask", "Use tabs, not spaces", "--ask", "Ship on Friday",
+			"--db-path", t.TempDir() + "/traceary.db",
+		}, extra...))
+		if err := rootCmd.Execute(); err != nil {
+			t.Fatalf("Execute() error = %v", err)
+		}
+		if diff := cmp.Diff([]string{"Use tabs, not spaces", "Ship on Friday"}, stub.input.AskFacts); diff != "" {
+			t.Fatalf("AskFacts mismatch (-want +got):\n%s", diff)
+		}
+		return stdout.String()
+	}
+
+	asking := result.WithAskFacts([]string{"Ship on Friday"})
+	if got := run(asking); !strings.Contains(got, "\n- Ship on Friday\n") || !strings.Contains(got, "--user-confirmed") {
+		t.Fatalf("output = %q", got)
+	}
+	if got := run(asking, "--json"); !strings.Contains(got, `"ask":["Ship on Friday"]`) {
+		t.Fatalf("JSON output = %q", got)
+	}
+	if got := run(result); strings.Contains(got, "Ask the user") {
+		t.Fatalf("output without facts = %q", got)
+	}
+	if got := run(result, "--json"); strings.Contains(got, `"ask"`) {
+		t.Fatalf("JSON output without facts = %q", got)
+	}
+}
