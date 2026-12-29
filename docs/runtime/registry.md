@@ -3,9 +3,8 @@
 [日本語](registry.ja.md)
 
 The backend implements [R0](../adr/2026-11-03-headless-runtime-r0.md) for issue
-#2472. It is shared application infrastructure, not a Desktop dependency or a
-new public CLI command. Daemon wiring and operator commands follow in their own
-implementation issues. No agent process, native hook, model request, core SQLite
+#2472. It is shared application infrastructure, not a new public CLI command.
+Daemon wiring and operator commands follow in their own implementation issues. No agent process, native hook, model request, core SQLite
 migration, or host configuration is changed by registering metadata.
 
 ## Ownership and usage

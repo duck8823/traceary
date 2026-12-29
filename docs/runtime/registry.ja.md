@@ -3,7 +3,7 @@
 [English](registry.md)
 
 Issue #2472として[R0](../adr/2026-11-03-headless-runtime-r0.ja.md)のregistry backendを実装する。
-共有application基盤であり、Desktop依存や新public CLI commandではない。
+共有application基盤であり、新public CLI commandではない。
 Daemon wiringとoperator commandは各実装Issueで接続する。
 metadata登録ではagent process、native hook、model request、core SQLite migration、host設定を変更しない。
 

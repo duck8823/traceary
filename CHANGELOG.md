@@ -20,6 +20,9 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 - **`context --handoff` is fast on a large store (#2577).** Reading one session's recent commands and latest compact summary went through every such event in the store. On an 18 GB store the first run went from about 19 seconds to 2.
 - **Codex never received the refinement request (#2578).** The request starts with `[Traceary]`, and Codex parses prompt-hook output that starts with `[` or `{` as JSON, so it dropped the text while Traceary recorded it as delivered. The request is now sent as a `UserPromptSubmit` `additionalContext` envelope. `doctor` `consolidation-conversion` also warns when a host was sent at least 5 requests in 30 days and none produced a refinement.
 
+### Removed
+- **macOS Desktop (#2584).** The read-only SwiftUI app, its `make desktop/test` and `make desktop/app` targets, and the plan to measure an interactive app are gone. The app was source only and never part of a release. `traceary daemon` and `traceary runtime` stay as experimental commands, and their default directory is unchanged. `traceary report quota` and the details in `doctor --json` stay too.
+
 ## [v0.54.0] - 2026-12-28
 
 v0.54.0 records usage for sessions of any size, keeps images and whole-file copies out of audits, shows host quota windows, and accepts new host versions by contract instead of an exact version list. It also introduces an **experimental**, opt-in local daemon that can launch, stream and stop agent CLIs, and explicitly resume Claude Code conversations. Nothing starts the daemon for you, and recording works the same without it. The interactive Desktop moved to v0.55.0 (#2567).
