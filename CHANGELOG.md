@@ -7,9 +7,13 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ## [Unreleased]
 
+## [v0.55.2] - 2026-12-29
+
+v0.55.2 fixes the script that checks recording after an upgrade. It can now confirm that Codex records commands. The recorder, the store schema and the stored data do not change (#2610).
+
 ### Fixed
 
-- **The post-upgrade check can confirm that Codex records commands.** `verify-post-upgrade-live-capture.sh --require-command codex` always failed, because it never ran a command. It now runs one in a second read-only probe. Muse cannot run a command without an approval, so requiring one is now rejected with a clear message. Recording itself was not affected (#2611).
+- **The post-upgrade check can confirm that Codex records commands.** `verify-post-upgrade-live-capture.sh --require-command codex` always failed, because it never ran a command. It now runs one in a second read-only probe. This check cannot run a command in Muse or Gemini, so requiring one there is now rejected with a clear message. Recording itself was not affected (#2611).
 
 ## [v0.55.1] - 2026-12-29
 
