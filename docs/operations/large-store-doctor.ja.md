@@ -38,7 +38,7 @@ hook route）は引き続き bounded report から除外されます。
 
 この mode の既定コマンドは data を変更しません。`--fix` は report を
 metadata-only のまま保ちつつ hook spool に作用します。spool replay で未処理
-record を drain したあと、復旧できる dead-letter を 200 件ずつ再キューして
+record（store の混雑で待機中のものを含む）を drain したあと、復旧できる dead-letter を 200 件ずつ再キューして
 replay します。spool replay は event 書き込みのためだけに SQLite を開くことが
 あります。dbstat、event body、store 容量は読みません。`--fix --dry-run` は何も
 開きません。

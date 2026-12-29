@@ -40,8 +40,8 @@ excluded from the bounded report.
   reports.
 
 The default command never changes data in this mode. `--fix` keeps the report
-metadata-only but acts on the hook spool: it drains pending records through
-spool replay, then requeues recoverable dead letters and replays them in batches
+metadata-only but acts on the hook spool: it drains pending records, also
+those waiting for a busy store, through spool replay, then requeues recoverable dead letters and replays them in batches
 of 200. Spool replay may open SQLite for event writes only — it never walks
 dbstat, event bodies, or store capacity — and `--fix --dry-run` opens nothing.
 

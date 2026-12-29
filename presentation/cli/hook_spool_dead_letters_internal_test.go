@@ -201,7 +201,7 @@ func TestFixHookSpool_FailedRecoveryReturnsBehindUntriedDeadLetters(t *testing.T
 	dir := deadLetterDir(t)
 	now := time.Now().UTC()
 	writeDeadLetterFile(t, dir, "first.json", promptDeadLetter("first", migrationLastError), now)
-	events := &spoolEventUsecaseStub{logErr: xerrors.New("database is locked")}
+	events := &spoolEventUsecaseStub{logErr: xerrors.New("invalid Kimi usage record metadata")}
 	root := NewRootCLI(WithStoreManagement(&spoolStoreManagementStub{}), WithEvent(events))
 
 	result, err := root.fixHookSpoolRequeueThenDrain(context.Background(), now, false)
@@ -419,7 +419,7 @@ func TestDrainHookSpoolRecordsUntil_TriesEveryRecordWhenAFullRoundFails(t *testi
 	}
 	events := &spoolEventUsecaseStub{logErr: xerrors.New("prompt is empty")}
 	root := NewRootCLI(WithStoreManagement(&spoolStoreManagementStub{}), WithEvent(events))
-	result := root.drainHookSpoolRecordsUntil(context.Background(), total, time.Now().Add(time.Hour))
+	result := root.drainHookSpoolRecordsUntil(context.Background(), total, hookSpoolDrainPolicy{deadline: time.Now().Add(time.Hour)})
 	if events.logCalls < total || result.Failed < total || result.Remaining != total {
 		t.Fatalf("logCalls = %d result = %+v, want all %d tried", events.logCalls, result, total)
 	}

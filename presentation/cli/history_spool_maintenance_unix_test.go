@@ -49,7 +49,7 @@ func TestOwnedHistorySpoolReplayProcessHelper(t *testing.T) {
 	root := newHistorySpoolReplayRoot(t, os.Getenv("TRACEARY_TEST_HISTORY_STORE"))
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	defer cancel()
-	result := root.drainHookSpoolRecordsDetailed(ctx, 5, time.Time{})
+	result := root.drainHookSpoolRecordsDetailed(ctx, 5, hookSpoolDrainPolicy{})
 	halted := ""
 	if result.Halted != nil {
 		halted = result.Halted.Error()
