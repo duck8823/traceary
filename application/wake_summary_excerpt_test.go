@@ -86,6 +86,13 @@ func TestWakeSummaryExcerpt(t *testing.T) {
 			want:      "Motivation: Why.\nPending Tasks: None." + excerptFooter,
 		},
 		{
+			name:      "a comment in a code block does not end the section",
+			summary:   "## Motivation\n```sh\n# build\nmake\n```\nWhy.\n## Background\n" + filler,
+			sessionID: "sess-1",
+			maxBytes:  400,
+			want:      "Motivation: ```sh\n# build\nmake\n```\nWhy." + excerptFooter,
+		},
+		{
 			name:      "bold numbered titles",
 			summary:   "**1. Primary Request and Intent:**\nShip it.\n**2. Key Technical Concepts:**\n" + filler,
 			sessionID: "sess-1",
@@ -99,7 +106,7 @@ func TestWakeSummaryExcerpt(t *testing.T) {
 			maxBytes:  400,
 			want:      "目的: 取り込みを出す。\n変更点: 解析を追加。\n残り: 移行メモ。" + excerptFooter,
 		},
-		{name: "text that fits without its wrapper is whole", summary: "<summary>fits</summary>", sessionID: "sess-1", maxBytes: 10, want: "fits"},
+		{name: "text that fits without its wrapper is whole", summary: "<summary>\n    \n fits </summary>", sessionID: "sess-1", maxBytes: 4, want: "fits"},
 		{name: "wrapper without text", summary: "<summary>   </summary>", sessionID: "sess-1", maxBytes: 10, want: ""},
 		{name: "blank summary", summary: " \n", sessionID: "sess-1", maxBytes: 300, want: ""},
 		{name: "no room", summary: strings.Repeat("b", 900), sessionID: "sess-1", maxBytes: 3, want: ""},

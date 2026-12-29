@@ -56,6 +56,7 @@ var (
 	// and "Title: text". Group 1 is the heading mark, group 2 the title, group
 	// 3 the text after the colon.
 	wakeSectionTitle = regexp.MustCompile(`^ {0,3}(?:(#{1,6})\s+)?(?:\*\*)?(?:\d{1,2}\.\s+)?(?:\*\*)?([^:：*]+?)(?:\*\*)?\s*(?:[:：](?:\*\*)?\s*(.*))?$`)
+	wakeCodeFence    = regexp.MustCompile("^ {0,3}(?:```|~~~)")
 	wakeHeadingMark  = regexp.MustCompile(`^ {0,3}(#{1,6})\s`)
 	// wakeShellSafeID limits the printed command to IDs that need no quoting.
 	wakeShellSafeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]*$`)
@@ -76,8 +77,8 @@ type wakeSection struct {
 func WakeSummaryExcerpt(summary, sessionID string, maxBytes int64) string {
 	summary = strings.TrimSpace(strings.ToValidUTF8(summary, ""))
 	summary = strings.TrimSuffix(strings.TrimPrefix(summary, "<summary>"), "</summary>")
-	summary = strings.Trim(summary, "\r\n")
-	if strings.TrimSpace(summary) == "" || maxBytes <= 0 {
+	summary = strings.TrimSpace(summary)
+	if summary == "" || maxBytes <= 0 {
 		return ""
 	}
 	if int64(len(summary)) <= maxBytes {
@@ -112,20 +113,26 @@ func wakeExcerptFooter(sessionID string) string {
 func wakeEssentialSections(summary string) []wakeSection {
 	var sections []wakeSection
 	var lines []string
+	inFence := false
 	flush := func() {
 		if len(sections) > 0 {
 			last := &sections[len(sections)-1]
 			last.body = strings.TrimSpace(strings.Join(append([]string{last.body}, lines...), "\n"))
 		}
 		lines = nil
+		inFence = false
 	}
 	for line := range strings.Lines(summary) {
 		line = strings.TrimRight(line, "\r\n")
 		section, ok := parseWakeSectionTitle(line)
 		if !ok {
-			// An unknown heading ends the section unless it is a subheading.
+			if wakeCodeFence.MatchString(line) {
+				inFence = !inFence
+			}
+			// An unknown heading ends the section unless it is a subheading. In
+			// a code block "# ..." is a comment, not a heading.
 			level := wakeHeadingLevel(line)
-			if level == 0 || len(sections) == 0 || sections[len(sections)-1].level < level {
+			if inFence || level == 0 || len(sections) == 0 || sections[len(sections)-1].level < level {
 				lines = append(lines, line)
 				continue
 			}
