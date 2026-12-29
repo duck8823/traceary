@@ -635,3 +635,7 @@ func TestMemoryUsecase_ImportCodex_PropagatesSourceError(t *testing.T) {
 		t.Fatalf("expected error from source failure")
 	}
 }
+
+func (*stubImportMemoryUsecase) RememberConfirmed(context.Context, domtypes.MemoryType, domtypes.MemoryScope, string, []domtypes.EvidenceRef, []domtypes.ArtifactRef) (apptypes.MemoryDetails, error) {
+	return apptypes.MemoryDetails{}, nil
+}

@@ -1,0 +1,130 @@
+package filesystem
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/xerrors"
+
+	"github.com/duck8823/traceary/application/usecase"
+	"github.com/duck8823/traceary/domain/types"
+)
+
+const (
+	claudeEntrypointEnv = "CLAUDE_CODE_ENTRYPOINT"
+	// claudeSDKEntrypointPrefix covers `claude -p` and the Agent SDK.
+	claudeSDKEntrypointPrefix = "sdk"
+)
+
+type hostAttendance struct {
+	codex *codexUsageSource
+}
+
+// NewHostAttendance reads the host signals that say nobody can answer. They are
+// observed host details, not documented contracts, so anything unknown counts
+// as attended.
+func NewHostAttendance() usecase.HostAttendance {
+	return newHostAttendanceWithHomeDir(osUserHomeDir)
+}
+
+func newHostAttendanceWithHomeDir(userHomeDir func() (string, error)) *hostAttendance {
+	return &hostAttendance{codex: newCodexUsageSourceWithHomeDir(userHomeDir)}
+}
+
+// IsUnattended reports a clear unattended signal for the session.
+func (h *hostAttendance) IsUnattended(_ context.Context, sessionID types.SessionID) bool {
+	if strings.HasPrefix(strings.TrimSpace(os.Getenv(claudeEntrypointEnv)), claudeSDKEntrypointPrefix) {
+		return true
+	}
+	unattended, err := h.isUnattendedCodexRollout(sessionID.String())
+	if err != nil {
+		slog.Debug("codex session source not read", "error", err)
+		return false
+	}
+	return unattended
+}
+
+func (h *hostAttendance) isUnattendedCodexRollout(sessionID string) (bool, error) {
+	if sessionID == "" || filepath.Base(sessionID) != sessionID {
+		return false, nil
+	}
+	root, err := h.codex.resolveSessionsRoot()
+	if err != nil {
+		return false, err
+	}
+	rollouts, err := findCodexRollouts(root, sessionID)
+	if err != nil {
+		return false, err
+	}
+	for _, rollout := range rollouts {
+		source, err := readCodexSessionSource(rollout)
+		if err != nil {
+			return false, err
+		}
+		if isUnattendedCodexSource(source) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// readCodexSessionSource reads session_meta.source from the first rollout line.
+func readCodexSessionSource(path string) (json.RawMessage, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, xerrors.Errorf("failed to inspect Codex rollout: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, xerrors.Errorf("codex rollout is not a regular file")
+	}
+	file, err := os.Open(path) // #nosec G304 -- the path was listed under the Codex sessions root.
+	if err != nil {
+		return nil, xerrors.Errorf("failed to open Codex rollout: %w", err)
+	}
+	defer func() {
+		if err := file.Close(); err != nil {
+			slog.Debug("failed to close resource", "error", err)
+		}
+	}()
+
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 0, 64*1024), defaultCodexUsageMaxLineBytes)
+	if !scanner.Scan() {
+		if err := scanner.Err(); err != nil {
+			return nil, xerrors.Errorf("failed to read Codex rollout: %w", err)
+		}
+		return nil, nil
+	}
+	var line struct {
+		Type    string `json:"type"`
+		Payload struct {
+			Source json.RawMessage `json:"source"`
+		} `json:"payload"`
+	}
+	if err := json.Unmarshal(scanner.Bytes(), &line); err != nil {
+		return nil, xerrors.Errorf("failed to parse Codex session meta: %w", err)
+	}
+	if line.Type != "session_meta" {
+		return nil, nil
+	}
+	return line.Payload.Source, nil
+}
+
+// isUnattendedCodexSource recognizes "exec" and {"subagent": ...}.
+func isUnattendedCodexSource(source json.RawMessage) bool {
+	var name string
+	if err := json.Unmarshal(source, &name); err == nil {
+		return name == "exec"
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(source, &object); err != nil {
+		return false
+	}
+	_, subagent := object["subagent"]
+	return subagent
+}

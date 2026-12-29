@@ -23,7 +23,7 @@ prompt・transcript・import 文書・tool 出力には、引用された悪意�
 
 1. 抽出・import は candidate を作ります。悪意ある引用が candidate に残る場合があり、完全な抑制は保証しません。正常なコード例もレビュー可能に保ちます。
 2. **redaction 後に表示された fact** と source・evidence・workspace・validity を合わせて確認します。memory show で元 ref を参照できます。Accept は evidence を要求しますが、参照先の内容取得やユーザー意思の認証はしません。
-3. Distill は操作者が記述した文、指定 scope、元候補の置換方針による明示的な accepted 書込みです。元 evidence を保持しても、その主張に権限を与えません。生成文を未確認で採用しません。
+3. Distill は操作者が記述した文、指定 scope、元候補の置換方針による明示的な accepted 書込みです。元 evidence を保持しても、その主張に権限を与えません。生成文を未確認で採用しません。`memory store propose --user-confirmed` も accepted を直接書き込みます。記録済みの有人 session を示す evidence が必要ですが、ユーザーが「はい」と答えたことは証明できません。ファイル・ページ・tool 出力の文は確認になりません。
 4. 指定した scope・status・現在の validity による取得は、別 scope や古い・終端状態の Memory を除外します。明示的な履歴・別 scope の参照は可能であり、任意のクライアントに対する強制境界の保証ではありません。
 5. Export は既定で accepted/current のみです。Markdown は fact・memory ID・scope を含みますが、**source/evidence/validity の全情報は含みません**。来歴の確認には store/detail が必要です。host activation は別の明示操作であり、抽出・Accept・Distill・Export の副作用ではありません。
 6. レビュー後に fact/evidence が変わったら、再確認前に停止して対象内容を開き直します。file/URL ref は可変な参照先であり、content receipt ではありません。既存 API は immutable review snapshot や古い evidence の拒否を強制しません。scope 変更や古い方針の再 import は再レビュー対象であり、以前の操作許可を復元しません。

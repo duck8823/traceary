@@ -346,10 +346,11 @@ Every command under `memory store` writes a durable-memory row, regardless of wh
 
 #### `traceary memory store propose`
 
-Record a memory candidate that still needs review.
+Record a memory candidate that still needs review. With `--user-confirmed` the fact is stored as `accepted` instead; use it only when the user asked to remember this fact or said yes to it. It needs `--evidence session:<id>`, refuses a session that is unrecorded, a subagent or unattended, and returns the existing memory when the same fact is already stored.
 
 Useful flags:
 
+- `--user-confirmed` — cannot be combined with `--source`
 - `--type`
 - `--fact`
 - `--workspace` / `--agent` / `--session-family`
@@ -735,9 +736,10 @@ Required flags:
 
 Useful flags:
 
+- `--ask` — a fact to ask the user to remember (repeatable, at most three, 200 characters each). The command prints the ones to ask and records them as `Asked to remember:` lines at the end of the summary, so they are not asked again. It prints none when the refinement is unchanged, when they were settled before, or when nobody can answer (a subagent, `claude -p`, `codex exec`)
 - `--keywords` — free-form comma-separated keywords
 - `--produced-by` — who authored the summary (default: `cli`)
-- `--json` — machine-readable outcome (`created` / `superseded` / `unchanged`) with generation and coverage
+- `--json` — machine-readable outcome (`created` / `superseded` / `unchanged`) with generation and coverage, and `ask` when there are facts to ask
 - `--db-path`
 
 ### Session status values

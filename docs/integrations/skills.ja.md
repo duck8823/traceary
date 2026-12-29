@@ -11,13 +11,13 @@ skill は **Traceary CLI** 経由（MCP ではない）で案内し、shell 呼�
 | `traceary-session-history` | 過去 session / event / audit の参照 | `list`, `search`, `context`, `show`, `report` |
 | `traceary-session-refine` | session refinement を書き、後から body を discard できるようにする | `session refine` |
 | `traceary-memory-review` | memory inbox の curate。任意で inline の session recap | `memory inbox list` / `accept` / `reject`（+ 対話 `review`） |
-| `traceary-memory-remember` | 明示的な user ask のときだけ durable memory を propose | `memory store propose`（`memory store remember` は使わない） |
+| `traceary-memory-remember` | ユーザーが「覚えておいて」と頼んだか「はい」と答えた事実を保存 | `memory store propose --user-confirmed` |
 
 ## 内容の契約
 
 - **session-history** は Discovery → Inspection → Detail: まず小さな metadata 読み、bounded な `context`、最後に 1 件の `show`。
-- **session-refine** は **Motivation** と **The change** が必須。**How it went** は任意。以前の summary がある場合は書き直しではなく merge。
-- **memory-remember** は常に `status=candidate` で inbox に載せ、後から review する。
+- **session-refine** は **Motivation** と **The change** が必須。**How it went** は任意。以前の summary がある場合は書き直しではなく merge。最大 3 件の事実を `--ask` で渡し、コマンドが出力したものだけを一度ユーザーに聞く。subagent と headless 実行では聞かない。
+- **memory-remember** は、ユーザーが頼んだか明確に「はい」と答えた事実だけを `status=accepted` で保存する。それ以外は `status=candidate` として後から review する。「いいえ」と無回答では何も保存しない。[設計文書](../adr/2026-12-29-user-confirmed-memory.ja.md)を参照。
 - **memory-review** は operator の id 単位の指示なしに candidate を auto-accept しない。
 
 ## package 配置

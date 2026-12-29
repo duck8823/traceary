@@ -21,6 +21,7 @@ type sessionRefinementUsecase struct {
 	refinementRepo model.SessionRefinementRepository
 	eventOrder     model.SessionEventOrderRepository
 	clock          types.Clock
+	deps           SessionRefinementDependencies
 }
 
 // NewSessionRefinementUsecase creates the L2 refinement write port.
@@ -30,16 +31,21 @@ func NewSessionRefinementUsecase(
 	refinementRepo model.SessionRefinementRepository,
 	eventOrder model.SessionEventOrderRepository,
 	clock types.Clock,
+	optionalDeps ...SessionRefinementDependencies,
 ) SessionRefinementUsecase {
 	if clock == nil {
 		clock = types.SystemClock{}
 	}
-	return &sessionRefinementUsecase{
+	refinement := &sessionRefinementUsecase{
 		sessionRepo:    sessionRepo,
 		refinementRepo: refinementRepo,
 		eventOrder:     eventOrder,
 		clock:          clock,
 	}
+	if len(optionalDeps) > 0 {
+		refinement.deps = optionalDeps[0]
+	}
+	return refinement
 }
 
 func (u *sessionRefinementUsecase) Refine(ctx context.Context, input SessionRefineInput) (model.SessionRefineResult, error) {
@@ -70,7 +76,8 @@ func (u *sessionRefinementUsecase) Refine(ctx context.Context, input SessionRefi
 	if err != nil {
 		return model.SessionRefineResult{}, xerrors.Errorf("failed to look up session: %w", err)
 	}
-	if _, ok := existingSession.Value(); !ok {
+	session, ok := existingSession.Value()
+	if !ok {
 		return model.SessionRefineResult{}, xerrors.Errorf("session %s not found: %w", sessionID, model.ErrInvalidSessionState)
 	}
 
@@ -89,12 +96,25 @@ func (u *sessionRefinementUsecase) Refine(ctx context.Context, input SessionRefi
 		)
 	}
 
+	proposedFacts := input.AskFacts
+	if input.CoverageOnly {
+		proposedFacts = nil
+	}
 	for attempt := 0; attempt < sessionRefineMaxAttempts; attempt++ {
+		// Decide again after a lost race: the other writer may have asked.
+		askable, err := u.askableFacts(ctx, session, proposedFacts)
+		if err != nil {
+			return model.SessionRefineResult{}, err
+		}
+		input.AskFacts = askable
 		result, written, err := u.decideAndWrite(ctx, input, sessionID, coversTo, producedBy)
 		if err != nil {
 			return model.SessionRefineResult{}, err
 		}
 		if written {
+			if result.Outcome() != model.SessionRefineOutcomeUnchanged {
+				result = result.WithAskFacts(askable)
+			}
 			return result, nil
 		}
 		// Lost the compare-and-swap race: re-read and decide again.
@@ -125,6 +145,11 @@ func (u *sessionRefinementUsecase) decideAndWrite(
 		return u.advanceCoverageOnly(ctx, current, sessionID, coversTo)
 	}
 	summary, keywords := input.Summary, input.Keywords
+	previousSummary := ""
+	if existing, present := current.Value(); present {
+		previousSummary = existing.Summary()
+	}
+	summary = model.CarryAskedFacts(summary, previousSummary, input.AskFacts)
 	if existing, present := current.Value(); present {
 		// Idempotency: only advance when covers_to is strictly after the stored
 		// bound. Equal or earlier ranges must not bump generation or rewrite text.
@@ -273,4 +298,45 @@ func refineHasAgentReasoning(input SessionRefineInput, current types.Optional[*m
 		return true
 	}
 	return input.HasAgentReasoning
+}
+
+// askableFacts returns the facts the user may be asked about now: none when
+// nobody can answer, and none that were already asked or decided.
+func (u *sessionRefinementUsecase) askableFacts(
+	ctx context.Context,
+	session *model.Session,
+	facts []string,
+) ([]string, error) {
+	facts, err := model.NormalizeAskFacts(facts)
+	if err != nil {
+		return nil, xerrors.Errorf("failed to prepare the facts to ask: %w", err)
+	}
+	if len(facts) == 0 {
+		return nil, nil
+	}
+	if u.deps.SettledFacts == nil {
+		return nil, xerrors.Errorf("asking the user is not configured")
+	}
+	hasUser, err := u.deps.Audience.HasUser(ctx, session.SessionID())
+	if err != nil {
+		return nil, xerrors.Errorf("failed to check for a user to ask: %w", err)
+	}
+	if !hasUser {
+		return nil, nil
+	}
+	settled, err := u.deps.SettledFacts.ListSettledFacts(ctx, session.Workspace())
+	if err != nil {
+		return nil, xerrors.Errorf("failed to list settled facts: %w", err)
+	}
+	known := make(map[string]struct{}, len(settled))
+	for _, fact := range settled {
+		known[model.AskedFactKey(fact)] = struct{}{}
+	}
+	askable := make([]string, 0, len(facts))
+	for _, fact := range facts {
+		if _, ok := known[model.AskedFactKey(fact)]; !ok {
+			askable = append(askable, fact)
+		}
+	}
+	return askable, nil
 }

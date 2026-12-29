@@ -24,9 +24,9 @@ const (
 	// MemorySourceRememberIntent indicates a candidate produced from an
 	// explicit user remember-intent prompt (e.g. "remember this:", "覚えて
 	// おいて") or from the immediately adjacent context of a short
-	// remember-intent confirmation. The candidate stays reviewable
-	// (status=candidate) and is prioritized above generic extracted
-	// candidates in the default inbox view.
+	// remember-intent confirmation. As a candidate it stays reviewable and is
+	// prioritized above generic extracted candidates in the default inbox
+	// view. With status=accepted it is a fact the user confirmed (#2583).
 	MemorySourceRememberIntent MemorySource = "remember-intent"
 	// MemorySourceCompactSummary indicates a candidate produced from a
 	// meaningful compact_summary event, especially a post_compact digest.

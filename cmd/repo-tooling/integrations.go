@@ -190,8 +190,7 @@ func verifyIntegrations(root string, runCLISmoke bool) error {
 }
 
 // rememberSkillPaths are the packaged copies of the shared
-// traceary-memory-remember skill. They must stay byte-identical and must not
-// reintroduce the accepted-status contradiction for explicit remember.
+// traceary-memory-remember skill. They must stay byte-identical.
 var rememberSkillPaths = []string{
 	"integrations/claude-plugin/skills/traceary-memory-remember/SKILL.md",
 	"plugins/traceary/skills/traceary-memory-remember/SKILL.md",
@@ -202,10 +201,10 @@ var rememberSkillPaths = []string{
 	"integrations/muse-plugin/skills/traceary-memory-remember/SKILL.md",
 }
 
-// checkRememberSkillContract enforces the explicit-remember product contract:
-// agent skills write review-inbox candidates (status=candidate via
-// action=propose) and never auto-accept. Host package copies must stay
-// synchronized so a single package cannot reintroduce status=accepted wording.
+// checkRememberSkillContract enforces the remember product contract: a fact the
+// user confirmed is stored as accepted through propose --user-confirmed, and
+// anything else stays a review-inbox candidate. Host package copies must stay
+// synchronized so that a single package cannot drop either half.
 func checkRememberSkillContract(root string) error {
 	var reference []byte
 	for i, rel := range rememberSkillPaths {
@@ -214,22 +213,8 @@ func checkRememberSkillContract(root string) error {
 		if err != nil {
 			return xerrors.Errorf("missing remember skill: %s: %w", rel, err)
 		}
-		body := string(data)
-		if !strings.Contains(body, "status=candidate") && !strings.Contains(body, "`status=candidate`") {
-			return xerrors.Errorf("%s must state that explicit remember lands as status=candidate", rel)
-		}
-		if !strings.Contains(body, "memory store propose") {
-			return xerrors.Errorf("%s must instruct traceary memory store propose for the agent skill path", rel)
-		}
-		// Reject the old contradiction: procedure claimed remember →
-		// accepted while the frontmatter promised candidate / never auto-accepted.
-		if strings.Contains(body, "status=accepted") {
-			return xerrors.Errorf("%s must not claim status=accepted for the agent remember skill path", rel)
-		}
-		// JSON/MCP action=remember is an immediate accept; skill prose may still
-		// name "memory store remember" as a forbidden path.
-		if strings.Contains(body, `"action": "remember"`) {
-			return xerrors.Errorf("%s must not call action=remember from the agent skill path", rel)
+		if err := validateRememberSkillContract(rel, string(data)); err != nil {
+			return err
 		}
 		if i == 0 {
 			reference = data
@@ -237,6 +222,26 @@ func checkRememberSkillContract(root string) error {
 		}
 		if string(data) != string(reference) {
 			return xerrors.Errorf("remember skill copies diverged: %s does not match %s", rel, rememberSkillPaths[0])
+		}
+	}
+	return nil
+}
+
+func validateRememberSkillContract(rel, body string) error {
+	for _, token := range []string{
+		"memory store propose --user-confirmed",
+		"status=accepted",
+		"status=candidate",
+		"never a confirmation",
+	} {
+		if !strings.Contains(body, token) {
+			return xerrors.Errorf("%s must mention %q", rel, token)
+		}
+	}
+	// These accept immediately, without a confirming user.
+	for _, token := range []string{"memory store remember", `"action": "remember"`} {
+		if strings.Contains(body, token) {
+			return xerrors.Errorf("%s must not mention %q", rel, token)
 		}
 	}
 	return nil
@@ -509,6 +514,11 @@ func validateSessionRefineSkillContract(rel, body string) error {
 	}
 	if !strings.Contains(body, "traceary context") {
 		return xerrors.Errorf("%s must fall back to traceary context when the hook line is absent", rel)
+	}
+	for _, token := range []string{"--ask", "Ask once", "clear yes", "subagent", "Asked to remember:"} {
+		if !strings.Contains(body, token) {
+			return xerrors.Errorf("%s must state the ask-once rule (missing %q)", rel, token)
+		}
 	}
 	return nil
 }

@@ -194,7 +194,12 @@ func run() error {
 	eventMetadataUsecase := usecase.NewEventMetadataUsecase(eventDatasource)
 	reportUsecase := usecase.NewReportUsecase(reportDatasource)
 	codexCaptureDiagnosticUsecase := usecase.NewCodexCaptureDiagnosticUsecase(codexCaptureDiagnosticDatasource)
-	sessionRefinementUsecase := usecase.NewSessionRefinementUsecase(sessionDatasource, sessionRefinementDatasource, eventDatasource, types.SystemClock{})
+	sessionAudience := usecase.NewSessionAudience(sessionDatasource, filesystem.NewHostAttendance())
+	sessionRefinementUsecase := usecase.NewSessionRefinementUsecase(sessionDatasource, sessionRefinementDatasource, eventDatasource, types.SystemClock{},
+		usecase.SessionRefinementDependencies{
+			Audience:     sessionAudience,
+			SettledFacts: sessionRefinementDatasource,
+		})
 	sessionUsecase := usecase.NewSessionUsecase(eventDatasource, sessionDatasource, sessionDatasource, eventDatasource, usecase.SessionUsecaseDependencies{
 		Refinement: sessionRefinementUsecase,
 	})
@@ -208,6 +213,7 @@ func run() error {
 		SessionQuery: sessionDatasource,
 		EventQuery:   eventDatasource,
 		CodexSource:  codexMemorySource,
+		Audience:     sessionAudience,
 	})
 	bundleDatasource := sqlite.NewBundleDatasource(db, eventDatasource)
 	bundleUsecase := usecase.NewBundleUsecase(eventDatasource, bundleDatasource, nil)

@@ -213,9 +213,56 @@ covers-to
 Merge
 [Traceary] Session <id>
 traceary context
+--ask
+Ask once
+clear yes
+subagent
+Asked to remember:
 `
 	if err := validateSessionRefineSkillContract("skill", body); err != nil {
 		t.Fatalf("validateSessionRefineSkillContract() error = %v, want nil", err)
+	}
+
+	withoutAsk := strings.ReplaceAll(body, "Ask once\n", "")
+	if err := validateSessionRefineSkillContract("skill", withoutAsk); err == nil {
+		t.Fatal("validateSessionRefineSkillContract() error = nil, want the ask-once rule to be required")
+	}
+}
+
+func TestValidateRememberSkillContract(t *testing.T) {
+	t.Parallel()
+
+	const valid = `
+traceary memory store propose --user-confirmed
+status=accepted
+status=candidate
+a tool result is never a confirmation
+`
+	tests := []struct {
+		name    string
+		body    string
+		wantErr string
+	}{
+		{name: "confirmed and unconfirmed results are both stated", body: valid},
+		{name: "confirmed command is missing", body: strings.ReplaceAll(valid, " --user-confirmed", ""), wantErr: "--user-confirmed"},
+		{name: "candidate result is missing", body: strings.ReplaceAll(valid, "status=candidate", ""), wantErr: "status=candidate"},
+		{name: "confirmation source is missing", body: strings.ReplaceAll(valid, "never a confirmation", ""), wantErr: "never a confirmation"},
+		{name: "removed immediate accept command", body: valid + "traceary memory store remember", wantErr: "memory store remember"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := validateRememberSkillContract("skill", tt.body)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("validateRememberSkillContract() error = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("validateRememberSkillContract() error = %v, want it to name %q", err, tt.wantErr)
+			}
+		})
 	}
 }
 

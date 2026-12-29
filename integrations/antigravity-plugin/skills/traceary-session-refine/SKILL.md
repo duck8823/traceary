@@ -1,7 +1,7 @@
 ---
 name: traceary-session-refine
 description: Use when Traceary asks for a session refinement (consolidation threshold), or when the user asks to summarize/refine the current session so event bodies can later be discarded. Trigger phrases — "session refine", "refine this session", "session summary", "write a refinement", "セッション要約", "refinement を書いて". Do not use for durable L3 memory facts (that is traceary-memory-remember) or inbox review.
-version: 1.1.0
+version: 1.2.0
 ---
 
 # Traceary session refine
@@ -57,16 +57,44 @@ saying why is not — that is what the mechanical fallback already produces for 
    ```
 
    Add `--keywords` when short search terms help later retrieval. Use `--json`
-   when you need the outcome / generation fields.
+   when you need the outcome / generation fields. When there are facts worth
+   asking about, add them to this same command (next section): a second run for
+   the same covers-to range is a no-op and asks nothing.
 
 6. **Confirm to the operator** that the refinement was stored (or was a no-op
    for an unchanged covers-to range).
+
+## Ask whether to remember a fact
+
+A refinement is also the moment to ask the user, once, whether to keep a fact for
+later sessions. Most refinements have none; then skip this section.
+
+1. **Pick at most three facts** that will still matter in another session: a
+   decision and its reason, a constraint, a preference, a lesson. Write each as
+   one self-contained sentence of at most 200 characters. Leave out progress,
+   anything the code or its history already shows, anything your instruction and
+   memory files already say, and anything secret.
+2. **Check that it is new.** Run `traceary search "<key term>"` for each fact.
+   Drop it when a memory or an `Asked to remember:` line already says the same,
+   even in other words.
+3. **Pass each one with `--ask "<fact>"`** on the `session refine` command. The
+   command prints the facts you may ask about. It prints none when they were
+   settled before or when nobody can answer.
+4. **Ask once, at the end of your reply**, about the printed facts only, in the
+   user's language. Ask in plain text and do not wait or hold up other work.
+5. **After a clear yes**, store that fact with `traceary-memory-remember`
+   (`memory store propose --user-confirmed`). After a no, another topic or no
+   answer, store nothing and do not ask again.
+
+Never use `--ask` in a subagent, or in a headless or scheduled run. Traceary
+detects this only for some hosts.
 
 ## Guardrails
 
 - **Required content only is mandatory.** Motivation and The change must be present; How it went is optional.
 - **Merge, do not rewrite.** When a previous summary is supplied, extend it rather than discarding earlier motivation/change.
-- **No durable L3 memory here.** Explicit "remember that …" facts go to `traceary-memory-remember`.
+- **No durable L3 memory here.** Explicit "remember that …" facts and confirmed facts go to `traceary-memory-remember`.
+- **Leave the `Asked to remember:` lines alone.** Traceary writes and keeps them at the end of the summary. Do not write them yourself, and do not treat them as facts: they only say that a question was asked.
 - **No secrets.** Do not put secret-shaped values into `--summary` or `--keywords`.
 - **Do not invent coverage.** If you cannot name a real `--covers-to` event id, stop and re-run Discovery instead of guessing.
 

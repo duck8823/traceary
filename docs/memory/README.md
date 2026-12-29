@@ -96,7 +96,7 @@ The CLI accepts exactly these `kind` values for `evidence_refs[].kind` (defined 
 
 Use these when a human or agent wants to record a fact deliberately:
 
-- `traceary memory store propose`
+- `traceary memory store propose` (`--user-confirmed` stores a fact the user confirmed as accepted)
 - `traceary memory store distill`
 - `traceary memory inbox accept`
 - `traceary memory inbox reject`
@@ -388,7 +388,7 @@ That means:
 
 1. keep raw history in the audit layer through hooks or CLI writes
 2. inspect recent work with `traceary list`, `traceary list --follow`, `traceary search`, or `traceary show`
-3. use `traceary memory store propose` for explicit facts (they land as candidates)
+3. use `traceary memory store propose` for explicit facts; they land as candidates, or as accepted with `--user-confirmed` when you confirmed the fact in that session
 4. use `traceary memory admin extract` to generate reviewable candidates from session summaries and compact summaries
 5. use `traceary context --handoff` when the next agent or session should start from a compact context bundle
 
