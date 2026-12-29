@@ -523,9 +523,27 @@ func TestConsolidationRequestDatasource_CodexPromptLifecycle(t *testing.T) {
 	if !ok {
 		t.Fatal("released request was not retryable")
 	}
+	assertDelivered := func(want int) {
+		t.Helper()
+		rows, err := fx.ledger.ConversionSince(ctx, now.Add(-time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 || rows[0].Requests != 1 || rows[0].RequestsDelivered != want {
+			t.Fatalf("conversion rows = %+v, want 1 request / %d delivered", rows, want)
+		}
+	}
+	assertDelivered(0)
 	if err := fx.ledger.ConfirmCodexPrompt(ctx, retryClaim.RequestID(), retryClaim.Token(), now.Add(3*time.Second)); err != nil {
 		t.Fatal(err)
 	}
+	assertDelivered(1)
+	if _, err := fx.ledger.MarkRefineOutcome(ctx, model.ConsolidationRefineStamp{
+		SessionID: "sess-prompt", Outcome: types.ConsolidationRefineAccepted, Reason: "created", ProducedBy: "agent", Generation: types.Some(1), At: now.Add(4 * time.Second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertDelivered(1) // a fulfilled request stays counted as delivered
 	none, err := fx.ledger.ClaimCodexPrompt(ctx, "sess-prompt", mustPromptToken(t, "token-three"), now.Add(4*time.Second), now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)

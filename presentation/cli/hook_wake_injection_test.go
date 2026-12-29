@@ -58,6 +58,14 @@ func TestHookSessionStart_WakeInjection(t *testing.T) {
 			wantAbsent: []string{"event body must never appear"},
 		},
 		{
+			name: "a summary that looks like JSON is preceded by the plain header",
+			seed: func(ctx context.Context, t *testing.T, fx *wakeInjectionFixture) {
+				// Codex drops SessionStart stdout that starts with "[" or "{" and is not valid JSON.
+				fx.seedSummary(ctx, t, "sess-json", workspace, time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC), "[Traceary] {looks like JSON", false, "")
+			},
+			wantSubstrings: []string{"[Traceary] {looks like JSON"},
+		},
+		{
 			name:      "zero eligible summaries yield empty stdout",
 			seed:      func(context.Context, *testing.T, *wakeInjectionFixture) {},
 			wantEmpty: true,
@@ -161,6 +169,9 @@ func TestHookSessionStart_WakeInjection(t *testing.T) {
 			stdout, err := runHookSessionStart(t, fx, wakingSession, workspace)
 			if err != nil {
 				t.Fatalf("first SessionStart error = %v", err)
+			}
+			if strings.HasPrefix(strings.TrimSpace(stdout), "[") || strings.HasPrefix(strings.TrimSpace(stdout), "{") {
+				t.Fatalf("SessionStart stdout looks like JSON and would be dropped by Codex: %q", stdout)
 			}
 			assertWakeStdout(t, stdout, tt.wantSubstrings, tt.wantAbsent, tt.wantEmpty, tt.wantLenAtMost)
 

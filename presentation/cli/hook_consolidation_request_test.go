@@ -266,7 +266,7 @@ func TestCodexPromptOnlyConsolidationDelivery(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("prompt error = %v", err)
 	}
-	got := out.String()
+	got := decodeContextEnvelope(t, out.String(), "UserPromptSubmit")
 	if !strings.Contains(got, "traceary session refine") || strings.Contains(got, "ordinary prompt body") || strings.Contains(got, "terminal artifact") {
 		t.Fatalf("prompt output must be bounded action only: %q", got)
 	}

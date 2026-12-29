@@ -70,8 +70,8 @@ func TestDoctorLargeStoreReportsConsolidationConversion(t *testing.T) {
 	if !strings.Contains(check.Message, "no consolidation requests in the last 7 days") {
 		t.Fatalf("consolidation-conversion message = %q", check.Message)
 	}
-	if ledger.calls != 1 {
-		t.Fatalf("ConversionSince calls = %d, want 1 (must not scale with store size)", ledger.calls)
+	if ledger.calls != 2 {
+		t.Fatalf("ConversionSince calls = %d, want 2 (must not scale with store size)", ledger.calls)
 	}
 	for _, name := range []string{
 		"memory-inbox-saturation",

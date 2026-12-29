@@ -301,7 +301,7 @@ func (d *ConsolidationRequestDatasource) ConversionSince(ctx context.Context, si
 	var out []queryservice.ConsolidationConversionRow
 	for rows.Next() {
 		var row queryservice.ConsolidationConversionRow
-		if err := rows.Scan(&row.Client, &row.Requests, &row.SessionsRequested, &row.RequestsAccepted, &row.SessionsRefined); err != nil {
+		if err := rows.Scan(&row.Client, &row.Requests, &row.RequestsDelivered, &row.SessionsRequested, &row.RequestsAccepted, &row.SessionsRefined); err != nil {
 			return nil, xerrors.Errorf("failed to scan consolidation conversion: %w", err)
 		}
 		out = append(out, row)

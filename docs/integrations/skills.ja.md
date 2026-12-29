@@ -48,7 +48,7 @@ skill の step 1 が成立します。
 | Host | Channel | Delivery token |
 | --- | --- | --- |
 | Claude | `Stop` exit 2 + stderr | `stop_exit_2` |
-| Codex | `Stop` exit 2 + stderr（主経路）。次の `UserPromptSubmit` の plain-text stdout（非割り込みの第二経路） | `stop_exit_2` / `additional_context` |
+| Codex | `Stop` exit 2 + stderr（主経路）。次の `UserPromptSubmit` の `additionalContext`（非割り込みの第二経路） | `stop_exit_2` / `additional_context` |
 | Kimi | `Stop` exit 2 + stderr | `stop_exit_2` |
 | Gemini | `BeforeAgent` `hookSpecificOutput.additionalContext` | `additional_context` |
 | Antigravity | `Stop` `{decision:continue,reason}` | `additional_context` |

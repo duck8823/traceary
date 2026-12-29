@@ -7,8 +7,10 @@ import (
 
 // ConsolidationConversionRow is one host's conversion over a doctor window.
 type ConsolidationConversionRow struct {
-	Client            string
-	Requests          int
+	Client   string
+	Requests int
+	// RequestsDelivered excludes requests still waiting for a next prompt.
+	RequestsDelivered int
 	SessionsRequested int
 	RequestsAccepted  int
 	SessionsRefined   int
