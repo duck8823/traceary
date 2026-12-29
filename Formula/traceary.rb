@@ -5,21 +5,21 @@
 class Traceary < Formula
   desc "Local-first CLI for AI agent work history"
   homepage "https://github.com/duck8823/traceary"
-  version "0.55.0"
+  version "0.55.1"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.intel?
-      url "https://github.com/duck8823/traceary/releases/download/v0.55.0/traceary_0.55.0_darwin_amd64.tar.gz"
-      sha256 "610d3dc81f57c46945f40042c6e42f9e3c606f19ee1b2fff7fc37d9ce2f378c9"
+      url "https://github.com/duck8823/traceary/releases/download/v0.55.1/traceary_0.55.1_darwin_amd64.tar.gz"
+      sha256 "4221f72ee19750d756bf6bb1c6068a01ffe709c6dc9b425d72562378d56a7dec"
 
       define_method(:install) do
         bin.install "traceary"
       end
     end
     if Hardware::CPU.arm?
-      url "https://github.com/duck8823/traceary/releases/download/v0.55.0/traceary_0.55.0_darwin_arm64.tar.gz"
-      sha256 "3634b90d272d3c0d26b4198161b5cd9166a083ff5f20e7d5de38c42e23841560"
+      url "https://github.com/duck8823/traceary/releases/download/v0.55.1/traceary_0.55.1_darwin_arm64.tar.gz"
+      sha256 "a543408cacbda3475aad710f4d6500dbcd7ce15b5f6ec2eb653eaad764e858f0"
 
       define_method(:install) do
         bin.install "traceary"
@@ -29,15 +29,15 @@ class Traceary < Formula
 
   on_linux do
     if Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
-      url "https://github.com/duck8823/traceary/releases/download/v0.55.0/traceary_0.55.0_linux_amd64.tar.gz"
-      sha256 "ca7411b5f4f73cf3af943c44c57d662f6cd183dd12ee63d75e84da9fcca10540"
+      url "https://github.com/duck8823/traceary/releases/download/v0.55.1/traceary_0.55.1_linux_amd64.tar.gz"
+      sha256 "5445abb132f7241df2968d3c46c798721e5a4590eb0e054f31b0ddfdf5d65c55"
       define_method(:install) do
         bin.install "traceary"
       end
     end
     if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-      url "https://github.com/duck8823/traceary/releases/download/v0.55.0/traceary_0.55.0_linux_arm64.tar.gz"
-      sha256 "81ebd434b2ff587b607437a10d1da2212890949b063a3e063df7fb228307f55e"
+      url "https://github.com/duck8823/traceary/releases/download/v0.55.1/traceary_0.55.1_linux_arm64.tar.gz"
+      sha256 "d4c4f6c124602fb89c9dbb6d527c48d556c21889ed3f1f03aec3dbaee9db6142"
       define_method(:install) do
         bin.install "traceary"
       end
