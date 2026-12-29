@@ -112,6 +112,9 @@ func resolveHookSessionID(payload []byte, client string) (types.SessionID, error
 	if parentSessionID == "" {
 		return "", nil
 	}
+	if client == claudeHookClient {
+		return resolveClaudeHookSessionID(payload, parentSessionID)
+	}
 	active, err := findHookDeepestLatestActiveSubagentState(client, parentSessionID)
 	if err != nil {
 		return "", err

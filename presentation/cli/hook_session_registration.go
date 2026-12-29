@@ -32,51 +32,14 @@ func isHookSubagentCompactSessionStart(payload []byte) bool {
 		strings.TrimSpace(hookPayloadString(payload, "agent_id", "")) != ""
 }
 
-// resolveHookCompactingSubagent returns the active child session of the
-// subagent named by agent_id. Claude registers a child from PreToolUse, which
-// only knows tool_use_id, so an agent_id without its own entry is matched to
-// the root's sole active child: the child every other event of that subagent is
-// already attributed to. Several candidates are ambiguous and yield no session.
+// resolveHookCompactingSubagent returns the child session of the subagent named
+// by agent_id, or no session when that subagent cannot be identified.
 func resolveHookCompactingSubagent(payload []byte, client string) (types.SessionID, error) {
 	rootSessionID, err := resolveHookParentSessionID(payload, client)
 	if err != nil {
 		return "", err
 	}
-	toolUseID := "agent-" + strings.TrimSpace(hookPayloadString(payload, "agent_id", ""))
-	active, err := findHookActiveSubagentStateForTool(client, rootSessionID, toolUseID)
-	if err != nil {
-		return "", err
-	}
-	if active.ChildSessionID != "" {
-		return active.ChildSessionID, nil
-	}
-	descendants, err := readHookActiveSubagentDescendants(client, rootSessionID, 0)
-	if err != nil {
-		return "", err
-	}
-	if len(descendants) != 1 {
-		return "", nil
-	}
-	return descendants[0], nil
-}
-
-func readHookActiveSubagentDescendants(client string, parentSessionID types.SessionID, depth int) ([]types.SessionID, error) {
-	if depth >= 32 || parentSessionID == "" {
-		return nil, nil
-	}
-	children, err := readHookActiveSubagentChildren(client, parentSessionID)
-	if err != nil {
-		return nil, err
-	}
-	descendants := make([]types.SessionID, 0, len(children))
-	for _, child := range children {
-		nested, err := readHookActiveSubagentDescendants(client, child, depth+1)
-		if err != nil {
-			return nil, err
-		}
-		descendants = append(append(descendants, child), nested...)
-	}
-	return descendants, nil
+	return findClaudeSubagentSession(payload, rootSessionID)
 }
 
 // resolveHookCompactSessionID returns the session whose context is compacted.

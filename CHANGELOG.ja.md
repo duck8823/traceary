@@ -7,6 +7,10 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 
 ## [Unreleased]
 
+### Fixed
+
+- **Claude Code の main session の記録が、終了した subagent に入らなくなりました。** これまで prompt・コマンド・transcript は、session が終わるか 24 時間たつまで、直近の subagent に記録されていました。今後は、並列の subagent がある場合も、送信元の session に記録します。subagent の終了通知は、その subagent の子セッションを終了させます。記録済みのデータは書き換えません (#2600)。
+
 ## [v0.55.0] - 2026-12-29
 
 v0.55.0 では、別のアプリで作業を続けやすくしました。新しい session には直近の作業の要点が必ず渡り、引き継ぎでは直近の実作業とほかの候補を表示し、検索では Claude Code と Codex がその repository について覚えていることも読みます。Codex には要約の依頼が再び届きます。memory の自動抽出は既定で行わず、代わりに、覚えておくかをエージェントが一度だけ聞けます。macOS Desktop と非推奨の flag 2 つは削除しました。store の schema は変わりません。記録済みの 12 session を再生した比較で、store は v0.54.0 より大きくなりませんでした（#2567）。

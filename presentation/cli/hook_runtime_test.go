@@ -3014,10 +3014,10 @@ func TestRootCLI_HookSubagentState_TracksOverlappingTaskChildren(t *testing.T) {
 	if err := os.MkdirAll(stateDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(stateDir, "claude-overlap-key"), []byte("parent-session"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stateDir, "codex-overlap-key"), []byte("parent-session"), 0o600); err != nil {
 		t.Fatalf("WriteFile(session state) error = %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(stateDir, "claude-overlap-key-repo"), []byte("github.com/duck8823/traceary"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stateDir, "codex-overlap-key-repo"), []byte("github.com/duck8823/traceary"), 0o600); err != nil {
 		t.Fatalf("WriteFile(workspace state) error = %v", err)
 	}
 
@@ -3033,7 +3033,7 @@ func TestRootCLI_HookSubagentState_TracksOverlappingTaskChildren(t *testing.T) {
 	if err := storeUC.Initialize(ctx); err != nil {
 		t.Fatalf("Initialize() error = %v", err)
 	}
-	if _, err := sessionUC.Start(ctx, types.Client("hook"), types.Agent("claude"), types.SessionID("parent-session"), types.Workspace("github.com/duck8823/traceary"), ""); err != nil {
+	if _, err := sessionUC.Start(ctx, types.Client("hook"), types.Agent("codex"), types.SessionID("parent-session"), types.Workspace("github.com/duck8823/traceary"), ""); err != nil {
 		t.Fatalf("Start(parent) error = %v", err)
 	}
 	runHook := func(args []string, payload string, eventOverride *eventUsecaseStub) {
@@ -3058,11 +3058,11 @@ func TestRootCLI_HookSubagentState_TracksOverlappingTaskChildren(t *testing.T) {
 		}
 	}
 
-	runHook([]string{"hook", "subagent-start", "claude"}, `{"session_id":"parent-session","tool_use_id":"toolu_1","tool_input":{"subagent_type":"worker"}}`, nil)
+	runHook([]string{"hook", "subagent-start", "codex"}, `{"session_id":"parent-session","tool_use_id":"toolu_1","tool_input":{"subagent_type":"worker"}}`, nil)
 	time.Sleep(time.Millisecond)
-	runHook([]string{"hook", "subagent-start", "claude"}, `{"session_id":"parent-session","tool_use_id":"toolu_2","tool_input":{"subagent_type":"qa"}}`, nil)
+	runHook([]string{"hook", "subagent-start", "codex"}, `{"session_id":"parent-session","tool_use_id":"toolu_2","tool_input":{"subagent_type":"qa"}}`, nil)
 	time.Sleep(time.Millisecond)
-	runHook([]string{"hook", "subagent-start", "claude"}, `{"session_id":"parent-session","tool_use_id":"toolu_3","tool_input":{"subagent_type":"planner"}}`, nil)
+	runHook([]string{"hook", "subagent-start", "codex"}, `{"session_id":"parent-session","tool_use_id":"toolu_3","tool_input":{"subagent_type":"planner"}}`, nil)
 
 	sqlDB, err := sql.Open("sqlite", dbPath)
 	if err != nil {
@@ -3107,12 +3107,12 @@ func TestRootCLI_HookSubagentState_TracksOverlappingTaskChildren(t *testing.T) {
 	}
 
 	auditStub := &eventUsecaseStub{}
-	runHook([]string{"hook", "audit", "claude"}, `{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`, auditStub)
+	runHook([]string{"hook", "audit", "codex"}, `{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`, auditStub)
 	if got, want := auditStub.auditCall.sessionID, types.SessionID("parent-session:sub:toolu_3"); got != want {
 		t.Fatalf("audit sessionID with overlapping children = %q, want %q", got, want)
 	}
 
-	runHook([]string{"hook", "subagent-stop", "claude"}, `{"tool_use_id":"toolu_1","subagent_type":"worker"}`, nil)
+	runHook([]string{"hook", "subagent-stop", "codex"}, `{"tool_use_id":"toolu_1","subagent_type":"worker"}`, nil)
 	var child1Ended, child2Ended, child3Ended bool
 	if err := sqlDB.QueryRow(`SELECT ended_at IS NOT NULL FROM sessions WHERE session_id = ?`, "parent-session:sub:toolu_1").Scan(&child1Ended); err != nil {
 		t.Fatalf("query child1 ended error = %v", err)
@@ -3126,7 +3126,7 @@ func TestRootCLI_HookSubagentState_TracksOverlappingTaskChildren(t *testing.T) {
 	if child1Ended || child2Ended || child3Ended {
 		t.Fatalf("after stopping toolu_1: child1 ended=%v child2 ended=%v child3 ended=%v, want true/false/false", child1Ended, child2Ended, child3Ended)
 	}
-	activeState, err := os.ReadFile(filepath.Join(stateDir, "active-subagents", cli.HookSessionBoundStateFileName("claude", types.SessionID("parent-session"))))
+	activeState, err := os.ReadFile(filepath.Join(stateDir, "active-subagents", cli.HookSessionBoundStateFileName("codex", types.SessionID("parent-session"))))
 	if err != nil {
 		t.Fatalf("ReadFile(active state after first stop) error = %v", err)
 	}
@@ -3135,21 +3135,21 @@ func TestRootCLI_HookSubagentState_TracksOverlappingTaskChildren(t *testing.T) {
 	}
 
 	auditStub = &eventUsecaseStub{}
-	runHook([]string{"hook", "audit", "claude"}, `{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`, auditStub)
+	runHook([]string{"hook", "audit", "codex"}, `{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`, auditStub)
 	if got, want := auditStub.auditCall.sessionID, types.SessionID("parent-session:sub:toolu_3"); got != want {
 		t.Fatalf("audit sessionID after stopping toolu_1 = %q, want %q", got, want)
 	}
 
-	runHook([]string{"hook", "subagent-stop", "claude"}, `{"tool_use_id":"toolu_2","subagent_type":"qa"}`, nil)
+	runHook([]string{"hook", "subagent-stop", "codex"}, `{"tool_use_id":"toolu_2","subagent_type":"qa"}`, nil)
 	auditStub = &eventUsecaseStub{}
-	runHook([]string{"hook", "audit", "claude"}, `{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`, auditStub)
+	runHook([]string{"hook", "audit", "codex"}, `{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`, auditStub)
 	if got, want := auditStub.auditCall.sessionID, types.SessionID("parent-session:sub:toolu_3"); got != want {
 		t.Fatalf("audit sessionID after stopping toolu_2 = %q, want %q", got, want)
 	}
 
-	runHook([]string{"hook", "subagent-stop", "claude"}, `{"tool_use_id":"toolu_3","subagent_type":"planner"}`, nil)
+	runHook([]string{"hook", "subagent-stop", "codex"}, `{"tool_use_id":"toolu_3","subagent_type":"planner"}`, nil)
 	auditStub = &eventUsecaseStub{}
-	runHook([]string{"hook", "audit", "claude"}, `{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`, auditStub)
+	runHook([]string{"hook", "audit", "codex"}, `{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`, auditStub)
 	if got, want := auditStub.auditCall.sessionID, types.SessionID("parent-session"); got != want {
 		t.Fatalf("audit sessionID after both children stop = %q, want %q", got, want)
 	}
@@ -3166,10 +3166,10 @@ func TestRootCLI_HookSubagentState_TracksNestedTaskChildren(t *testing.T) {
 	if err := os.MkdirAll(stateDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(stateDir, "claude-nested-key"), []byte("parent-session"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stateDir, "codex-nested-key"), []byte("parent-session"), 0o600); err != nil {
 		t.Fatalf("WriteFile(session state) error = %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(stateDir, "claude-nested-key-repo"), []byte("github.com/duck8823/traceary"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stateDir, "codex-nested-key-repo"), []byte("github.com/duck8823/traceary"), 0o600); err != nil {
 		t.Fatalf("WriteFile(workspace state) error = %v", err)
 	}
 
@@ -3185,7 +3185,7 @@ func TestRootCLI_HookSubagentState_TracksNestedTaskChildren(t *testing.T) {
 	if err := storeUC.Initialize(ctx); err != nil {
 		t.Fatalf("Initialize() error = %v", err)
 	}
-	if _, err := sessionUC.Start(ctx, types.Client("hook"), types.Agent("claude"), types.SessionID("parent-session"), types.Workspace("github.com/duck8823/traceary"), ""); err != nil {
+	if _, err := sessionUC.Start(ctx, types.Client("hook"), types.Agent("codex"), types.SessionID("parent-session"), types.Workspace("github.com/duck8823/traceary"), ""); err != nil {
 		t.Fatalf("Start(parent) error = %v", err)
 	}
 	runHook := func(args []string, payload string, eventOverride *eventUsecaseStub) {
@@ -3210,8 +3210,8 @@ func TestRootCLI_HookSubagentState_TracksNestedTaskChildren(t *testing.T) {
 		}
 	}
 
-	runHook([]string{"hook", "subagent-start", "claude"}, `{"session_id":"parent-session","tool_use_id":"toolu_child","tool_input":{"subagent_type":"worker"}}`, nil)
-	runHook([]string{"hook", "subagent-start", "claude"}, `{"session_id":"parent-session:sub:toolu_child","tool_use_id":"toolu_grandchild","tool_input":{"subagent_type":"qa"}}`, nil)
+	runHook([]string{"hook", "subagent-start", "codex"}, `{"session_id":"parent-session","tool_use_id":"toolu_child","tool_input":{"subagent_type":"worker"}}`, nil)
+	runHook([]string{"hook", "subagent-start", "codex"}, `{"session_id":"parent-session:sub:toolu_child","tool_use_id":"toolu_grandchild","tool_input":{"subagent_type":"qa"}}`, nil)
 
 	sqlDB, err := sql.Open("sqlite", dbPath)
 	if err != nil {
@@ -3234,14 +3234,14 @@ func TestRootCLI_HookSubagentState_TracksNestedTaskChildren(t *testing.T) {
 	}
 
 	auditStub := &eventUsecaseStub{}
-	runHook([]string{"hook", "audit", "claude"}, `{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`, auditStub)
+	runHook([]string{"hook", "audit", "codex"}, `{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`, auditStub)
 	if got, want := auditStub.auditCall.sessionID, types.SessionID("parent-session:sub:toolu_child:sub:toolu_grandchild"); got != want {
 		t.Fatalf("nested audit sessionID = %q, want %q", got, want)
 	}
 
-	runHook([]string{"hook", "subagent-stop", "claude"}, `{"session_id":"parent-session","tool_use_id":"toolu_grandchild","subagent_type":"qa"}`, nil)
+	runHook([]string{"hook", "subagent-stop", "codex"}, `{"session_id":"parent-session","tool_use_id":"toolu_grandchild","subagent_type":"qa"}`, nil)
 	auditStub = &eventUsecaseStub{}
-	runHook([]string{"hook", "audit", "claude"}, `{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`, auditStub)
+	runHook([]string{"hook", "audit", "codex"}, `{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`, auditStub)
 	if got, want := auditStub.auditCall.sessionID, types.SessionID("parent-session:sub:toolu_child"); got != want {
 		t.Fatalf("nested audit after grandchild stop sessionID = %q, want %q", got, want)
 	}
@@ -3259,12 +3259,12 @@ func TestRootCLI_HookSubagentState_PrunesOrphanedActiveChild(t *testing.T) {
 	if err := os.MkdirAll(activeDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(stateDir, "claude-orphan-key"), []byte("parent-session"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stateDir, "codex-orphan-key"), []byte("parent-session"), 0o600); err != nil {
 		t.Fatalf("WriteFile(session state) error = %v", err)
 	}
 	staleStartedAt := time.Now().Add(-25 * time.Hour).UTC().Format(time.RFC3339)
 	activeJSON := `{"children":{"toolu_stale":{"child_session_id":"parent-session:sub:toolu_stale","started_at":"` + staleStartedAt + `"}}}`
-	if err := os.WriteFile(filepath.Join(activeDir, cli.HookSessionBoundStateFileName("claude", types.SessionID("parent-session"))), []byte(activeJSON), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(activeDir, cli.HookSessionBoundStateFileName("codex", types.SessionID("parent-session"))), []byte(activeJSON), 0o600); err != nil {
 		t.Fatalf("WriteFile(active state) error = %v", err)
 	}
 
@@ -3276,7 +3276,7 @@ func TestRootCLI_HookSubagentState_PrunesOrphanedActiveChild(t *testing.T) {
 	rootCmd.SetOut(&bytes.Buffer{})
 	rootCmd.SetErr(&bytes.Buffer{})
 	rootCmd.SetIn(strings.NewReader(`{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`))
-	rootCmd.SetArgs([]string{"hook", "audit", "claude"})
+	rootCmd.SetArgs([]string{"hook", "audit", "codex"})
 
 	if err := rootCmd.Execute(); err != nil {
 		t.Fatalf("Execute(audit) error = %v", err)
@@ -3284,7 +3284,7 @@ func TestRootCLI_HookSubagentState_PrunesOrphanedActiveChild(t *testing.T) {
 	if got, want := eventStub.auditCall.sessionID, types.SessionID("parent-session"); got != want {
 		t.Fatalf("audit sessionID after orphan pruning = %q, want %q", got, want)
 	}
-	if _, err := os.Stat(filepath.Join(activeDir, cli.HookSessionBoundStateFileName("claude", types.SessionID("parent-session")))); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(activeDir, cli.HookSessionBoundStateFileName("codex", types.SessionID("parent-session")))); !os.IsNotExist(err) {
 		t.Fatalf("stale active state should be removed; stat err=%v", err)
 	}
 }
@@ -3386,11 +3386,11 @@ func TestRootCLI_HookAuditCommand_UsesActiveSubagentSession(t *testing.T) {
 	if err := os.MkdirAll(activeDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(stateDir, "claude-audit-child-key"), []byte("parent-session"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stateDir, "codex-audit-child-key"), []byte("parent-session"), 0o600); err != nil {
 		t.Fatalf("WriteFile(session state) error = %v", err)
 	}
 	startedAt := time.Now().UTC().Format(time.RFC3339)
-	if err := os.WriteFile(filepath.Join(activeDir, cli.HookSessionBoundStateFileName("claude", types.SessionID("parent-session"))), []byte(`{"children":{"toolu_1":{"child_session_id":"parent-session:sub:toolu_1","started_at":"`+startedAt+`"}}}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(activeDir, cli.HookSessionBoundStateFileName("codex", types.SessionID("parent-session"))), []byte(`{"children":{"toolu_1":{"child_session_id":"parent-session:sub:toolu_1","started_at":"`+startedAt+`"}}}`), 0o600); err != nil {
 		t.Fatalf("WriteFile(active state) error = %v", err)
 	}
 
@@ -3402,7 +3402,7 @@ func TestRootCLI_HookAuditCommand_UsesActiveSubagentSession(t *testing.T) {
 	rootCmd.SetOut(&bytes.Buffer{})
 	rootCmd.SetErr(&bytes.Buffer{})
 	rootCmd.SetIn(strings.NewReader(`{"session_id":"parent-session","tool_name":"Read","tool_input":{"file_path":"README.md"},"tool_response":{"content":"ok"}}`))
-	rootCmd.SetArgs([]string{"hook", "audit", "claude"})
+	rootCmd.SetArgs([]string{"hook", "audit", "codex"})
 
 	if err := rootCmd.Execute(); err != nil {
 		t.Fatalf("Execute(audit) error = %v", err)

@@ -88,25 +88,31 @@ func compactPayload(agentID string) string {
 	return `{"session_id":"` + compactRoot + `","source":"compact","agent_id":"` + agentID + `","agent_type":"reviewer"}`
 }
 
+func (h *compactHookHarness) subagentCompactPayload(agentID string) string {
+	return strings.Replace(compactPayload(agentID), `"source"`, `"transcript_path":"`+h.transcriptPath()+`","source"`, 1)
+}
+
 func TestRootCLI_HookCompactResume_DescribesTheCompactedSession(t *testing.T) {
 	tests := []struct {
 		name        string
 		children    []string
 		agentID     string
+		linkedTo    string
 		wantSession string
 	}{
 		{name: "root compact ignores a surviving subagent", children: []string{"toolu_a"}, wantSession: compactRoot},
-		{name: "sole active subagent receives its own summary", children: []string{"toolu_a"}, agentID: "a1b2c3", wantSession: compactChildA},
-		{name: "ambiguous subagent receives no other agent's summary", children: []string{"toolu_a", "toolu_b"}, agentID: "a1b2c3"},
+		{name: "subagent receives its own summary while another runs", children: []string{"toolu_a", "toolu_b"}, agentID: "a1b2c3", linkedTo: "toolu_a", wantSession: compactChildA},
+		{name: "unidentified subagent receives no other agent's summary", children: []string{"toolu_a"}, agentID: "a1b2c3"},
 		{name: "subagent without active state does not receive the root summary", agentID: "a1b2c3"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newCompactHookHarness(t)
 			h.startRootWith(tt.children...)
-			h.run(compactPayload(tt.agentID), "session", "claude", "start")
+			h.linkSubagent(tt.agentID, tt.linkedTo)
+			h.run(h.subagentCompactPayload(tt.agentID), "session", "claude", "start")
 
-			got := h.run(compactPayload(tt.agentID), "compact", "claude", "session-start-compact")
+			got := h.run(h.subagentCompactPayload(tt.agentID), "compact", "claude", "session-start-compact")
 			got, _, _ = strings.Cut(strings.TrimPrefix(got, "[Traceary] Session "), " resumed after compact")
 			if diff := cmp.Diff(tt.wantSession, got); diff != "" {
 				t.Fatalf("resumed session mismatch (-want +got):\n%s", diff)
@@ -119,10 +125,11 @@ func TestRootCLI_HookSessionStart_SubagentCompactRenewsOnlyItsLease(t *testing.T
 	tests := []struct {
 		name     string
 		children []string
+		linkedTo string
 		want     map[string]bool
 	}{
-		{name: "child registered by tool use id", children: []string{"toolu_a"}, want: map[string]bool{compactChildA: true}},
-		{name: "ambiguous children are not guessed", children: []string{"toolu_a", "toolu_b"}, want: map[string]bool{compactChildA: false, compactChildB: false}},
+		{name: "child registered by tool use id", children: []string{"toolu_a", "toolu_b"}, linkedTo: "toolu_a", want: map[string]bool{compactChildA: true, compactChildB: false}},
+		{name: "unidentified children are not guessed", children: []string{"toolu_a", "toolu_b"}, want: map[string]bool{compactChildA: false, compactChildB: false}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -133,7 +140,8 @@ func TestRootCLI_HookSessionStart_SubagentCompactRenewsOnlyItsLease(t *testing.T
 					t.Fatal(err)
 				}
 			}
-			h.run(compactPayload("a1b2c3"), "session", "claude", "start")
+			h.linkSubagent("a1b2c3", tt.linkedTo)
+			h.run(h.subagentCompactPayload("a1b2c3"), "session", "claude", "start")
 
 			got := map[string]bool{}
 			for child := range tt.want {
