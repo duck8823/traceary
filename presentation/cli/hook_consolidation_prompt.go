@@ -18,7 +18,7 @@ import (
 // refinement request onto the turn being started. Claude and Kimi already
 // continue at Stop; Grok Stop uses a JSON envelope instead.
 var consolidationPromptClients = map[string]func(io.Writer, string) error{
-	"codex":  writeConsolidationPlainText,
+	"codex":  writeConsolidationCodexJSON,
 	"gemini": writeConsolidationGeminiJSON,
 }
 
@@ -83,34 +83,33 @@ func (c *RootCLI) maybeInjectConsolidationAtPrompt(
 	}
 }
 
-func writeConsolidationPlainText(output io.Writer, text string) error {
-	if output == nil {
-		return nil
-	}
-	if !strings.HasSuffix(text, "\n") {
-		text += "\n"
-	}
-	if _, err := io.WriteString(output, text); err != nil {
-		return xerrors.Errorf("failed to write consolidation context: %w", err)
-	}
-	return nil
+// writeConsolidationCodexJSON uses the JSON envelope because Codex parses any
+// UserPromptSubmit stdout that starts with "{" or "[" as JSON. The request text
+// starts with "[Traceary]", so as plain text the hook run fails and the request
+// never reaches the agent (#2578).
+func writeConsolidationCodexJSON(output io.Writer, text string) error {
+	return writeConsolidationContextJSON(output, "UserPromptSubmit", text)
 }
 
 func writeConsolidationGeminiJSON(output io.Writer, text string) error {
+	return writeConsolidationContextJSON(output, "BeforeAgent", text)
+}
+
+func writeConsolidationContextJSON(output io.Writer, hookEventName, text string) error {
 	if output == nil {
 		return nil
 	}
 	encoded, err := json.Marshal(map[string]any{
 		"hookSpecificOutput": map[string]any{
-			"hookEventName":     "BeforeAgent",
+			"hookEventName":     hookEventName,
 			"additionalContext": text,
 		},
 	})
 	if err != nil {
-		return xerrors.Errorf("failed to marshal gemini consolidation context: %w", err)
+		return xerrors.Errorf("failed to marshal %s consolidation context: %w", hookEventName, err)
 	}
 	if _, err := output.Write(encoded); err != nil {
-		return xerrors.Errorf("failed to write gemini consolidation context: %w", err)
+		return xerrors.Errorf("failed to write %s consolidation context: %w", hookEventName, err)
 	}
 	return nil
 }
@@ -152,7 +151,7 @@ func (c *RootCLI) maybeDeliverPendingCodexConsolidation(ctx context.Context, out
 	}
 	request := claim.Request()
 	req := consolidationRequest{SessionID: request.SessionID(), Client: client, AtEventID: types.Some(request.AtEventID()), MinCommands: request.ThresholdValue(), Result: usecase.ConsolidationPressureResult{Commands: request.PressureValue(), Due: true}}
-	if err := writeConsolidationPlainText(output, formatConsolidationContext(req)); err != nil {
+	if err := writeConsolidationCodexJSON(output, formatConsolidationContext(req)); err != nil {
 		if releaseErr := c.consolidationRequest.ReleaseCodexPrompt(ctx, claim.RequestID(), claim.Token()); releaseErr != nil {
 			slog.Debug("Codex prompt consolidation release failed", "session_id", sessionID.String(), "error", releaseErr)
 		}

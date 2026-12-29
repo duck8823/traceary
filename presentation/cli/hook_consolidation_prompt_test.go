@@ -34,24 +34,25 @@ func TestHookPrompt_ConsolidationChannels(t *testing.T) {
 		subagent           bool
 		pressureStub       bool
 		wantEmptyStdout    bool
-		wantStdoutJSON     bool
-		wantStdoutPrefix   string
+		wantEventName      string
+		wantContextPrefix  string
 		wantLedgerDelivery string
 		wantPressureCalls  int
 	}{
 		{
-			name:               "codex over min_commands writes plain-text consolidation context to stdout",
+			name:               "codex over min_commands writes exactly one UserPromptSubmit additionalContext envelope",
 			client:             "codex",
 			commandCount:       20,
-			wantStdoutPrefix:   "[Traceary] Session " + sessionID,
+			wantEventName:      "UserPromptSubmit",
+			wantContextPrefix:  "[Traceary] Session " + sessionID,
 			wantLedgerDelivery: "additional_context",
 		},
 		{
 			name:               "gemini over min_commands writes exactly one BeforeAgent additionalContext envelope",
 			client:             "gemini",
 			commandCount:       20,
-			wantStdoutJSON:     true,
-			wantStdoutPrefix:   "[Traceary] Session " + sessionID,
+			wantEventName:      "BeforeAgent",
+			wantContextPrefix:  "[Traceary] Session " + sessionID,
 			wantLedgerDelivery: "additional_context",
 		},
 		{
@@ -76,8 +77,9 @@ func TestHookPrompt_ConsolidationChannels(t *testing.T) {
 			name:               "codex with an empty prompt still injects when the session id resolves",
 			client:             "codex",
 			commandCount:       20,
+			wantEventName:      "UserPromptSubmit",
 			promptText:         strPtr(""),
-			wantStdoutPrefix:   "[Traceary] Session " + sessionID,
+			wantContextPrefix:  "[Traceary] Session " + sessionID,
 			wantLedgerDelivery: "additional_context",
 		},
 		{
@@ -185,21 +187,15 @@ func TestHookPrompt_ConsolidationChannels(t *testing.T) {
 				}
 				return
 			}
-			if tt.wantStdoutJSON {
-				assertGeminiBeforeAgentEnvelope(t, stdout, tt.wantStdoutPrefix)
-			} else {
-				if json.Valid([]byte(strings.TrimSpace(stdout))) {
-					t.Fatalf("codex stdout must not be JSON: %q", stdout)
-				}
-				if !strings.HasPrefix(stdout, tt.wantStdoutPrefix) {
-					t.Fatalf("stdout %q does not start with %q", stdout, tt.wantStdoutPrefix)
-				}
-				if !strings.Contains(stdout, "traceary session refine") || !strings.Contains(stdout, "--produced-by agent") || !strings.Contains(stdout, "traceary-session-refine") {
-					t.Fatalf("stdout missing refine skill/command: %q", stdout)
-				}
-				if n := strings.Count(stdout, "\n"); n > 3 {
-					t.Fatalf("newlines = %d, want <= 3", n)
-				}
+			text := decodeContextEnvelope(t, stdout, tt.wantEventName)
+			if !strings.HasPrefix(text, tt.wantContextPrefix) {
+				t.Fatalf("additionalContext = %q, want prefix %q", text, tt.wantContextPrefix)
+			}
+			if !strings.Contains(text, "traceary session refine") || !strings.Contains(text, "--produced-by agent") || !strings.Contains(text, "traceary-session-refine") {
+				t.Fatalf("additionalContext missing refine skill/command: %q", text)
+			}
+			if n := strings.Count(text, "\n"); n > 3 {
+				t.Fatalf("newlines = %d, want <= 3", n)
 			}
 			row := mustConsolidationRow(t, fx.dbPath, sid)
 			if row.delivery != tt.wantLedgerDelivery {
@@ -242,7 +238,10 @@ func TestHookPrompt_LedgerDeliveryIsAdditionalContext(t *testing.T) {
 
 func strPtr(v string) *string { return &v }
 
-func assertGeminiBeforeAgentEnvelope(t *testing.T, stdout, wantPrefix string) {
+// decodeContextEnvelope fails unless stdout is exactly one JSON envelope for the
+// given event. Codex drops prompt-hook output that starts with "[" or "{" and is
+// not a valid envelope, so a substring check on stdout is not enough.
+func decodeContextEnvelope(t *testing.T, stdout, wantEventName string) string {
 	t.Helper()
 	dec := json.NewDecoder(strings.NewReader(stdout))
 	var env struct {
@@ -252,17 +251,15 @@ func assertGeminiBeforeAgentEnvelope(t *testing.T, stdout, wantPrefix string) {
 		} `json:"hookSpecificOutput"`
 	}
 	if err := dec.Decode(&env); err != nil {
-		t.Fatalf("decode gemini envelope: %v; stdout=%q", err, stdout)
+		t.Fatalf("decode context envelope: %v; stdout=%q", err, stdout)
 	}
-	if env.HookSpecificOutput.HookEventName != "BeforeAgent" {
-		t.Fatalf("hookEventName = %q, want BeforeAgent", env.HookSpecificOutput.HookEventName)
-	}
-	if !strings.HasPrefix(env.HookSpecificOutput.AdditionalContext, wantPrefix) {
-		t.Fatalf("additionalContext = %q, want prefix %q", env.HookSpecificOutput.AdditionalContext, wantPrefix)
+	if env.HookSpecificOutput.HookEventName != wantEventName {
+		t.Fatalf("hookEventName = %q, want %q", env.HookSpecificOutput.HookEventName, wantEventName)
 	}
 	if err := dec.Decode(&map[string]any{}); !errors.Is(err, io.EOF) {
 		t.Fatalf("second decode = %v, want EOF (nothing else on stdout)", err)
 	}
+	return env.HookSpecificOutput.AdditionalContext
 }
 
 type promptChannelFixture struct {

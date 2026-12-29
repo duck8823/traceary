@@ -11,13 +11,17 @@ import (
 )
 
 type conversionSinceStub struct {
-	rows    []queryservice.ConsolidationConversionRow
-	auth    []queryservice.RefinementAuthorshipRow
-	convErr error
-	authErr error
+	rows     []queryservice.ConsolidationConversionRow
+	longRows []queryservice.ConsolidationConversionRow
+	auth     []queryservice.RefinementAuthorshipRow
+	convErr  error
+	authErr  error
 }
 
-func (s *conversionSinceStub) ConversionSince(context.Context, time.Time) ([]queryservice.ConsolidationConversionRow, error) {
+func (s *conversionSinceStub) ConversionSince(_ context.Context, since time.Time) ([]queryservice.ConsolidationConversionRow, error) {
+	if time.Since(since) > 8*24*time.Hour {
+		return s.longRows, s.convErr
+	}
 	return s.rows, s.convErr
 }
 
@@ -76,6 +80,31 @@ func TestInspectConsolidationConversionRendering(t *testing.T) {
 			}}},
 			wantStatus: doctorStatusPass,
 			wantSub:    []string{"claude: 5 requests / 5 sessions asked / 2 sessions refined (40%)"},
+		},
+		{
+			name: "5 delivered requests with none accepted warn even below the 7-day minimum",
+			qs: &conversionSinceStub{longRows: []queryservice.ConsolidationConversionRow{{
+				Client: "codex", Requests: 5, RequestsDelivered: 5, SessionsRequested: 3,
+			}}},
+			wantStatus: doctorStatusWarn,
+			wantSub:    []string{"codex: 5 requests delivered in the last 30 days, none produced a refinement"},
+			wantHint:   true,
+		},
+		{
+			name: "undelivered requests do not count as never accepted",
+			qs: &conversionSinceStub{longRows: []queryservice.ConsolidationConversionRow{{
+				Client: "codex", Requests: 9, RequestsDelivered: 4, SessionsRequested: 3,
+			}}},
+			wantStatus: doctorStatusPass,
+			wantSub:    []string{"no consolidation requests in the last 7 days"},
+		},
+		{
+			name: "one accepted request clears the never-accepted warning",
+			qs: &conversionSinceStub{longRows: []queryservice.ConsolidationConversionRow{{
+				Client: "codex", Requests: 9, RequestsDelivered: 9, RequestsAccepted: 1, SessionsRequested: 3,
+			}}},
+			wantStatus: doctorStatusPass,
+			wantSub:    []string{"no consolidation requests in the last 7 days"},
 		},
 		{
 			name: "per-client clauses are ordered by client name",

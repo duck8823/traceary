@@ -14,6 +14,11 @@ const (
 	consolidationConversionMinRequests = 5
 	consolidationConversionWarnNumer   = 1
 	consolidationConversionWarnDenom   = 4
+
+	// A host that drops every request can stay under the 7-day minimum, so the
+	// "delivered but never accepted" state is judged over a longer window.
+	consolidationNeverAcceptedWindow       = 30 * 24 * time.Hour
+	consolidationNeverAcceptedMinDelivered = 5
 )
 
 func (c *RootCLI) inspectConsolidationConversion(ctx context.Context) doctorCheck {
@@ -26,7 +31,8 @@ func (c *RootCLI) inspectConsolidationConversion(ctx context.Context) doctorChec
 		}
 	}
 
-	since := time.Now().UTC().Add(-consolidationConversionWindow)
+	now := time.Now().UTC()
+	since := now.Add(-consolidationConversionWindow)
 	rows, err := c.consolidationConversion.ConversionSince(ctx, since)
 	if err != nil {
 		return doctorCheck{
@@ -41,6 +47,29 @@ func (c *RootCLI) inspectConsolidationConversion(ctx context.Context) doctorChec
 			Name:    name,
 			Status:  doctorStatusWarn,
 			Message: localizef("failed to read consolidation conversion: %v", "consolidation conversion の読み取りに失敗しました: %v", err),
+		}
+	}
+	longRows, err := c.consolidationConversion.ConversionSince(ctx, now.Add(-consolidationNeverAcceptedWindow))
+	if err != nil {
+		return doctorCheck{
+			Name:    name,
+			Status:  doctorStatusWarn,
+			Message: localizef("failed to read consolidation conversion: %v", "consolidation conversion の読み取りに失敗しました: %v", err),
+		}
+	}
+	if neverAccepted := formatConsolidationNeverAccepted(longRows); neverAccepted != "" {
+		message := neverAccepted
+		if len(rows) > 0 {
+			message += "; " + formatConsolidationConversionMessage(rows, authorship)
+		}
+		return doctorCheck{
+			Name:    name,
+			Status:  doctorStatusWarn,
+			Message: message,
+			Hint: Localize(
+				"The host may be dropping the request before the agent sees it. Update the Traceary CLI and the host plugin; if it continues, check the host's hook errors (see #2578).",
+				"依頼がエージェントに届く前にホスト側で捨てられている可能性があります。Traceary CLI とホストのプラグインを更新し、続く場合はホストの hook エラーを確認してください（#2578）。",
+			),
 		}
 	}
 	if len(rows) == 0 {
@@ -78,6 +107,21 @@ func consolidationConversionWarns(row queryservice.ConsolidationConversionRow) b
 		return false
 	}
 	return row.SessionsRefined*consolidationConversionWarnDenom < row.SessionsRequested*consolidationConversionWarnNumer
+}
+
+func formatConsolidationNeverAccepted(rows []queryservice.ConsolidationConversionRow) string {
+	var clauses []string
+	for _, row := range rows {
+		if row.RequestsDelivered < consolidationNeverAcceptedMinDelivered || row.RequestsAccepted > 0 {
+			continue
+		}
+		clauses = append(clauses, localizef(
+			"%s: %d requests delivered in the last 30 days, none produced a refinement",
+			"%s: 過去 30 日に届けた依頼 %d 件から refinement が 1 件も作られていません",
+			row.Client, row.RequestsDelivered,
+		))
+	}
+	return strings.Join(clauses, "; ")
 }
 
 func formatConsolidationConversionMessage(

@@ -7,6 +7,9 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 
 ## [Unreleased]
 
+### Fixed
+- **Codex に refinement の依頼が届いていなかった問題を修正 (#2578)。** 依頼文は `[Traceary]` で始まります。Codex は `[` か `{` で始まる prompt hook の出力を JSON として解釈するため、文面を捨てていました。一方 Traceary は配信済みと記録していました。依頼は `UserPromptSubmit` の `additionalContext` 形式で送ります。`doctor` の `consolidation-conversion` は、過去 30 日に 5 件以上の依頼を届けたのに refinement が 1 件も作られていないホストも警告します。
+
 ## [v0.54.0] - 2026-12-28
 
 v0.54.0 では、session の大きさにかかわらず usage を記録し、画像とファイル全文のコピーを監査から省き、ホストの利用枠を表示します。新しいホストのバージョンは、完全一致の一覧ではなく contract で受け入れます。あわせて、agent CLI の起動、出力の受信、停止と、Claude Code の会話の明示的な再開ができる **実験的** な opt-in のローカル daemon を追加します。daemon が自動で起動することはなく、なくても記録は従来どおり動きます。操作できる Desktop は v0.55.0（#2567）へ移しました。
