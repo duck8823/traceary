@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/duck8823/traceary/application"
 	"github.com/duck8823/traceary/application/usecase"
 	"github.com/duck8823/traceary/domain/attestation"
@@ -265,6 +267,76 @@ func TestPublishAttestationAnchor_SerializesOutOfOrderSeqs(t *testing.T) {
 	}
 	if records[len(records)-1].Seq == 2 && publishErrs == 0 && len(records) != 2 {
 		t.Fatalf("records=%d publishErrs=%d, want either 2 lines or a refused earlier seq", len(records), publishErrs)
+	}
+}
+
+func TestPublishAttestationAnchor_ReadsOnlyTheLastRecord(t *testing.T) {
+	t.Parallel()
+	head := strings.Repeat("ab", 32)
+	line := func(seq int) string {
+		return fmt.Sprintf(`{"v":1,"seq":%d,"head":"%s","at":"t"}`, seq, head) + "\n"
+	}
+	var history strings.Builder
+	for seq := 1; seq <= 200; seq++ {
+		history.WriteString(line(seq))
+	}
+	tests := []struct {
+		name    string
+		before  string
+		appends bool
+	}{
+		{name: "no file content", before: "", appends: true},
+		{name: "only a blank line", before: "\n", appends: true},
+		{name: "history longer than the tail", before: history.String(), appends: true},
+		{name: "an early line outside the tail is damaged", before: "damaged\n" + history.String(), appends: true},
+		{name: "last line is damaged", before: history.String() + "damaged\n"},
+		{name: "last line is incomplete", before: history.String() + strings.TrimSuffix(line(201), "\n")},
+		{name: "last line is longer than the tail", before: line(1) + strings.Repeat("x", 5000) + "\n"},
+		{name: "file is ahead", before: history.String() + line(500)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "traceary.db.attest")
+			if err := os.WriteFile(path, []byte(tt.before), 0o600); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+			err := sqlite.PublishAttestationAnchorForTest(path, attestation.AnchorRecord{
+				Version: 1, Seq: 300, Head: head, PublishedAt: "t",
+			})
+			if (err == nil) != tt.appends {
+				t.Fatalf("publish error = %v, want append %v", err, tt.appends)
+			}
+			want := tt.before
+			if tt.appends {
+				want += line(300)
+			}
+			after, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("ReadFile: %v", err)
+			}
+			if diff := cmp.Diff(want, string(after)); diff != "" {
+				t.Fatalf("anchor file mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestInspectAttestationAnchor_ReportsDamageThatPublishDoesNotRead(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path, _ := newAttestationTestStore(t)
+	line := `{"v":1,"seq":%d,"head":"` + strings.Repeat("ab", 32) + `","at":"t"}` + "\n"
+	body := "damaged\n"
+	for seq := 1; seq <= 200; seq++ {
+		body += fmt.Sprintf(line, seq)
+	}
+	if err := os.WriteFile(sqlite.AttestationAnchorPath(path), []byte(body), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	_, err := sqlite.NewAttestationAnchorInspector(nil).InspectAttestationAnchor(ctx, application.AttestationAnchorInspectOptions{StorePath: path})
+	if err == nil || !strings.Contains(err.Error(), "line 1") {
+		t.Fatalf("InspectAttestationAnchor() error = %v, want the damaged line reported", err)
 	}
 }
 

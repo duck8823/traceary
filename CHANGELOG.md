@@ -7,6 +7,10 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ## [Unreleased]
 
+### Fixed
+
+- **Recording no longer gets slower as the store grows.** For every recorded prompt and command, Traceary read the whole attestation file (`traceary.db.attest`), which gains a line per event. It now reads only the end of it. With 1.1 million events the step took about 1.2 seconds per event and now takes about 5 milliseconds. `traceary doctor` still checks the whole file, and its format does not change (#2627).
+
 ## [v0.55.3] - 2026-12-29
 
 v0.55.3 fixes session summaries in Codex. A summary that Traceary asks for is now much less likely to be declined for lack of evidence. The store schema and the stored data do not change (#2617).
