@@ -7,6 +7,10 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 
 ## [Unreleased]
 
+## [v0.55.1] - 2026-12-29
+
+v0.55.1 は、Claude Code の session の記録に関する不具合を 3 件修正します。subagent の終了後も main session の作業が main session に記録され、内部 agent が空の session を残さず、別のディレクトリからも session を再開できます。store の schema は変わりません。空の session が作られなくなるため、store の増加は遅くなります (#2601)。
+
 ### Fixed
 
 - **Claude Code の main session の記録が、終了した subagent に入らなくなりました。** これまで prompt・コマンド・transcript は、session が終わるか 24 時間たつまで、直近の subagent に記録されていました。今後は、並列の subagent がある場合も、送信元の session に記録します。subagent の終了通知は、その subagent の子セッションを終了させます。記録済みのデータは書き換えません (#2600)。
