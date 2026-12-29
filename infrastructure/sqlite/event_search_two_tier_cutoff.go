@@ -49,15 +49,24 @@ func (c *twoTierPageCutoff) cutoff() (string, bool) {
 	return normalizeRFC3339NanoForCompare(formatTimestamp(c.times[c.size-1])), true
 }
 
+// The second branch covers sessions whose started_at_norm is still empty: it is
+// filled in batches when the store is opened for writing.
 const twoTierLateSessionsQuery = `
 SELECT s.session_id
   FROM sessions s
- WHERE s.started_at_norm >= ?
+ WHERE s.started_at_norm >= ?1
    AND EXISTS (
        SELECT 1 FROM events e
-        WHERE e.session_id = s.session_id AND e.created_at_norm < ?
+        WHERE e.session_id = s.session_id AND e.created_at_norm < ?1
    )
- ORDER BY s.started_at_norm DESC, s.session_id DESC`
+UNION ALL
+SELECT s.session_id
+  FROM sessions s
+ WHERE s.started_at_norm = '' AND ts_norm(s.started_at) >= ?1
+   AND EXISTS (
+       SELECT 1 FROM events e
+        WHERE e.session_id = s.session_id AND e.created_at_norm < ?1
+   )`
 
 // scanTwoTierLateSessions finds the session rows that an early stop would miss.
 // A session row is ordered by the session's start time, and some sessions have
@@ -100,7 +109,7 @@ func scanTwoTierLateSessions(
 }
 
 func queryTwoTierLateSessionIDs(ctx context.Context, queryer eventSearchQueryer, stoppedAt string) ([]string, error) {
-	rows, err := queryer.QueryContext(ctx, twoTierLateSessionsQuery, stoppedAt, stoppedAt)
+	rows, err := queryer.QueryContext(ctx, twoTierLateSessionsQuery, stoppedAt)
 	if err != nil {
 		return nil, xerrors.Errorf("query two-tier late sessions: %w", err)
 	}

@@ -252,17 +252,26 @@ func TestSearchTwoTier_FindsSessionWhoseOnlyMatchIsOlderThanItsStart(t *testing.
 	fx.seedSession(t, "late", "ws", base.Add(24*time.Hour))
 	fx.seedNote(t, "late-old", "late", "ws", "late-term", base.Add(-time.Hour))
 
-	page, err := fx.events.SearchTwoTier(context.Background(), apptypes.NewEventSearchCriteriaBuilder(3).Query("late-term").Build())
-	if err != nil {
+	check := func(t *testing.T) {
+		t.Helper()
+		page, err := fx.events.SearchTwoTier(context.Background(), apptypes.NewEventSearchCriteriaBuilder(3).Query("late-term").Build())
+		if err != nil {
+			t.Fatal(err)
+		}
+		events, sessions := pageNames(page)
+		if diff := cmp.Diff([]string{"busy-9", "busy-8"}, events); diff != "" {
+			t.Fatalf("events (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]string{"late/fallback"}, sessions); diff != "" {
+			t.Fatalf("sessions (-want +got):\n%s", diff)
+		}
+	}
+	check(t)
+	// A store that has not finished filling started_at_norm.
+	if _, err := fx.open(t).Exec(`UPDATE sessions SET started_at_norm = '' WHERE session_id = 'late'`); err != nil {
 		t.Fatal(err)
 	}
-	events, sessions := pageNames(page)
-	if diff := cmp.Diff([]string{"busy-9", "busy-8"}, events); diff != "" {
-		t.Fatalf("events (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff([]string{"late/fallback"}, sessions); diff != "" {
-		t.Fatalf("sessions (-want +got):\n%s", diff)
-	}
+	check(t)
 }
 
 func TestScanTwoTierFallback_StopsWhenPageIsFull(t *testing.T) {
@@ -294,7 +303,8 @@ func TestTwoTierLateSessionQueries_UseSessionIndexes(t *testing.T) {
 		args      []any
 		want      []string
 	}{
-		{"candidates", twoTierLateSessionsQuery, []any{"2026", "2026"}, []string{
+		{"candidates", twoTierLateSessionsQuery, []any{"2026"}, []string{
+			"idx_sessions_started_at_norm_id_desc (started_at_norm=?)",
 			"idx_sessions_started_at_norm_id_desc (started_at_norm>?)",
 			"idx_events_session_created_at_norm_id_desc (session_id=? and created_at_norm<?)",
 		}},
