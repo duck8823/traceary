@@ -86,9 +86,9 @@ func readHookActiveSubagentDescendants(client string, parentSessionID types.Sess
 // a surviving subagent must neither receive the root's digest nor stand in for
 // the root. An unidentifiable subagent yields no session.
 // Other hosts do not make that distinction and keep the shared attribution.
-func resolveHookCompactSessionID(payload []byte, client string) (types.SessionID, error) {
+func resolveHookCompactSessionID(ctx context.Context, payload []byte, client string) (types.SessionID, error) {
 	if client != "claude" {
-		return resolveHookSessionID(payload, client)
+		return resolveHookSessionID(ctx, payload, client)
 	}
 	if strings.TrimSpace(hookPayloadString(payload, "agent_id", "")) == "" {
 		return resolveHookParentSessionID(payload, client)

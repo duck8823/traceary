@@ -394,7 +394,10 @@ func findHookActiveSubagentStateForToolDepth(client string, parentSessionID type
 	return hookResolvedActiveSubagent{}, nil
 }
 
-func readHookLatestActiveSubagentState(client string, parentSessionID types.SessionID) (string, types.SessionID, error) {
+// readHookLatestActiveSubagentState returns the child started last among those
+// already started at the given time: a replayed delivery cannot come from a
+// child that started after it.
+func readHookLatestActiveSubagentState(client string, parentSessionID types.SessionID, at time.Time) (string, types.SessionID, error) {
 	statePath, err := hookActiveSubagentStatePath(client, parentSessionID)
 	if err != nil {
 		return "", "", err
@@ -407,7 +410,7 @@ func readHookLatestActiveSubagentState(client string, parentSessionID types.Sess
 	var latestChildID types.SessionID
 	var latestStartedAt time.Time
 	for toolUseID, child := range state.Children {
-		if child.ChildSessionID == "" {
+		if child.ChildSessionID == "" || child.StartedAt.After(at) {
 			continue
 		}
 		if latestChildID == "" || child.StartedAt.After(latestStartedAt) {
@@ -437,22 +440,22 @@ func readHookActiveSubagentChildren(client string, parentSessionID types.Session
 	return children, nil
 }
 
-func findHookDeepestLatestActiveSubagentState(client string, rootParentSessionID types.SessionID) (hookResolvedActiveSubagent, error) {
-	return findHookDeepestLatestActiveSubagentStateDepth(client, rootParentSessionID, 0)
+func findHookDeepestLatestActiveSubagentState(client string, rootParentSessionID types.SessionID, at time.Time) (hookResolvedActiveSubagent, error) {
+	return findHookDeepestLatestActiveSubagentStateDepth(client, rootParentSessionID, at, 0)
 }
 
-func findHookDeepestLatestActiveSubagentStateDepth(client string, parentSessionID types.SessionID, depth int) (hookResolvedActiveSubagent, error) {
+func findHookDeepestLatestActiveSubagentStateDepth(client string, parentSessionID types.SessionID, at time.Time, depth int) (hookResolvedActiveSubagent, error) {
 	if depth >= 32 || parentSessionID == "" {
 		return hookResolvedActiveSubagent{}, nil
 	}
-	toolUseID, childSessionID, err := readHookLatestActiveSubagentState(client, parentSessionID)
+	toolUseID, childSessionID, err := readHookLatestActiveSubagentState(client, parentSessionID, at)
 	if err != nil {
 		return hookResolvedActiveSubagent{}, err
 	}
 	if childSessionID == "" {
 		return hookResolvedActiveSubagent{}, nil
 	}
-	deeper, err := findHookDeepestLatestActiveSubagentStateDepth(client, childSessionID, depth+1)
+	deeper, err := findHookDeepestLatestActiveSubagentStateDepth(client, childSessionID, at, depth+1)
 	if err != nil {
 		return hookResolvedActiveSubagent{}, err
 	}

@@ -148,7 +148,7 @@ func (c *RootCLI) maybeDeliverPendingCodexConsolidation(ctx context.Context, out
 	if c.consolidationRequest == nil {
 		return
 	}
-	sessionID, err := resolveHookTranscriptSessionIDFunc(payload, client)
+	sessionID, err := resolveHookTranscriptSessionIDFunc(ctx, payload, client)
 	if err != nil {
 		return
 	}

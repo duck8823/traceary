@@ -49,7 +49,7 @@ func resolveHookSubagentAgentOrDefault(client string, payload []byte, defaultAge
 	return agent
 }
 
-func (c *RootCLI) inferHookParentSessionID(_ context.Context, payload []byte, client string, agent types.Agent, _ types.Workspace) (types.SessionID, error) {
+func (c *RootCLI) inferHookParentSessionID(ctx context.Context, payload []byte, client string, agent types.Agent, _ types.Workspace) (types.SessionID, error) {
 	if !hookParentSessionInferenceEnabled() || !isPlausibleSubagentStart(payload, agent) {
 		return "", nil
 	}
@@ -63,7 +63,7 @@ func (c *RootCLI) inferHookParentSessionID(_ context.Context, payload []byte, cl
 		return "", nil
 	}
 	searchStartSessionID := hookParentInferenceSearchStartSessionID(rootID)
-	activeSubagent, err := findHookDeepestLatestActiveSubagentState(client, searchStartSessionID)
+	activeSubagent, err := findHookDeepestLatestActiveSubagentState(client, searchStartSessionID, apptypes.OccurrenceClock(ctx).Now())
 	if err != nil {
 		return "", err
 	}
@@ -104,7 +104,7 @@ func isPlausibleSubagentStart(payload []byte, agent types.Agent) bool {
 	return len(parts) > 1 && strings.TrimSpace(parts[len(parts)-1]) != ""
 }
 
-func resolveHookSessionID(payload []byte, client string) (types.SessionID, error) {
+func resolveHookSessionID(ctx context.Context, payload []byte, client string) (types.SessionID, error) {
 	parentSessionID, err := resolveHookParentSessionID(payload, client)
 	if err != nil {
 		return "", err
@@ -115,7 +115,7 @@ func resolveHookSessionID(payload []byte, client string) (types.SessionID, error
 	if client == claudeHookClient {
 		return resolveClaudeHookSessionID(payload, parentSessionID)
 	}
-	active, err := findHookDeepestLatestActiveSubagentState(client, parentSessionID)
+	active, err := findHookDeepestLatestActiveSubagentState(client, parentSessionID, apptypes.OccurrenceClock(ctx).Now())
 	if err != nil {
 		return "", err
 	}

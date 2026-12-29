@@ -884,7 +884,7 @@ func TestRootCLI_HookGrokTranscriptWorker_DoesNotFinalizeRecordedWithoutWrite(t 
 	}
 	writeGrokAgentTranscript(t, transcriptPath, "prompt-contract-probe-1", "ready but unresolved")
 
-	cli.SetResolveHookTranscriptSessionIDFunc(func([]byte, string) (types.SessionID, error) {
+	cli.SetResolveHookTranscriptSessionIDFunc(func(context.Context, []byte, string) (types.SessionID, error) {
 		return "", nil
 	})
 	t.Cleanup(cli.ResetResolveHookTranscriptSessionIDFunc)
@@ -925,7 +925,7 @@ func TestRootCLI_HookGrokStop_SchedulesWorkerWhenReadyPersistFailSofts(t *testin
 	transcriptPath := filepath.Join(t.TempDir(), "updates.jsonl")
 	writeGrokAgentTranscript(t, transcriptPath, "prompt-contract-probe-1", "ready fail-soft")
 	payload := grokFixtureWithField(t, "stop.json", "transcriptPath", transcriptPath)
-	cli.SetResolveHookTranscriptSessionIDFunc(func([]byte, string) (types.SessionID, error) {
+	cli.SetResolveHookTranscriptSessionIDFunc(func(context.Context, []byte, string) (types.SessionID, error) {
 		return "", nil
 	})
 	t.Cleanup(cli.ResetResolveHookTranscriptSessionIDFunc)

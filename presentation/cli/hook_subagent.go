@@ -162,7 +162,7 @@ func (c *RootCLI) runHookSubagentStop(
 	} else {
 		var latestChildSessionID types.SessionID
 		var findErr error
-		activeToolUseID, latestChildSessionID, findErr = readHookLatestActiveSubagentState(client, parentSessionID)
+		activeToolUseID, latestChildSessionID, findErr = readHookLatestActiveSubagentState(client, parentSessionID, apptypes.OccurrenceClock(ctx).Now())
 		if findErr != nil {
 			return findErr
 		}

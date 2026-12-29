@@ -149,7 +149,7 @@ func TestHookPrompt_ConsolidationChannels(t *testing.T) {
 				fx.pressureUC = stub
 			}
 			if tt.unresolvedSession {
-				cli.SetResolveHookTranscriptSessionIDFunc(func(_ []byte, _ string) (types.SessionID, error) {
+				cli.SetResolveHookTranscriptSessionIDFunc(func(_ context.Context, _ []byte, _ string) (types.SessionID, error) {
 					return "", nil
 				})
 				t.Cleanup(cli.ResetResolveHookTranscriptSessionIDFunc)

@@ -19,7 +19,7 @@ type (
 	nowFn                            = func() time.Time
 	antigravityProcessCwdFn          = func(int) (string, error)
 	antigravityParentPIDFn           = func() int
-	resolveHookTranscriptSessionIDFn = func([]byte, string) (types.SessionID, error)
+	resolveHookTranscriptSessionIDFn = func(context.Context, []byte, string) (types.SessionID, error)
 	afterInspectGrokTranscriptHookFn = func()
 	detectRepoContextFn              = func(context.Context) (string, error)
 	listTracearyProcessSnapshotsFn   = func() ([]tracearyProcessSnapshot, error)
@@ -113,8 +113,8 @@ func storeResolveHookTranscriptSessionIDFunc(f resolveHookTranscriptSessionIDFn)
 	resolveHookTranscriptSessionIDSlot.Store(&f)
 }
 
-func resolveHookTranscriptSessionIDFunc(payload []byte, client string) (types.SessionID, error) {
-	return (*resolveHookTranscriptSessionIDSlot.Load())(payload, client)
+func resolveHookTranscriptSessionIDFunc(ctx context.Context, payload []byte, client string) (types.SessionID, error) {
+	return (*resolveHookTranscriptSessionIDSlot.Load())(ctx, payload, client)
 }
 
 func storeAfterInspectGrokTranscriptHook(fn afterInspectGrokTranscriptHookFn) {

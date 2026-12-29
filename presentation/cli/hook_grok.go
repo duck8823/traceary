@@ -189,7 +189,7 @@ func (c *RootCLI) runHookGrokStop(ctx context.Context, output io.Writer, input i
 	boundaryErr := c.runHookSession(ctx, nil, bytes.NewReader(normalized), grokHookClient, "stop", dbPath)
 	var usageErr error
 	if !isTracearyOwnedGrokOneShot() && c.grokUsage != nil {
-		sessionID, resolveErr := resolveHookSessionID(normalized, grokHookClient)
+		sessionID, resolveErr := resolveHookSessionID(ctx, normalized, grokHookClient)
 		if resolveErr != nil {
 			usageErr = resolveErr
 		} else if sessionID != "" {

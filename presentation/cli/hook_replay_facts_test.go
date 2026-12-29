@@ -210,17 +210,19 @@ func TestRootCLI_HookReplay_OldSubagentStopFindsItsStart(t *testing.T) {
 	}
 }
 
-func TestRootCLI_HookReplay_OldSubagentStartIsNotTheLatest(t *testing.T) {
+func TestRootCLI_HookReplay_OldSubagentAndLiveSubagentKeepTheirOwnWork(t *testing.T) {
 	h := newCompactHookHarness(t)
 	id := `"session_id":"` + replayedSession + `"`
 	h.run(`{`+id+`,"source":"startup"}`, "session", "codex", "start")
 	h.run(`{`+id+`,"tool_use_id":"toolu_live","agent_type":"reviewer"}`, "subagent-start", "codex")
 	h.spool(0, "subagent-start", "codex", "", `{`+id+`,"tool_use_id":"toolu_old","agent_type":"reviewer"}`)
+	h.spool(1*time.Second, "audit", "codex", "", `{`+id+`,"tool_name":"Bash","tool_use_id":"toolu_2","tool_input":{"command":"pwd"},"tool_response":{"stdout":"a"}}`)
 	h.drain()
 
 	h.run(`{`+id+`,"tool_name":"Bash","tool_use_id":"toolu_3","tool_input":{"command":"ls"},"tool_response":{"stdout":"a"}}`, "audit", "codex")
-	got := h.queryStrings(`SELECT session_id FROM events WHERE kind = 'command_executed'`)
-	if diff := cmp.Diff([]string{replayedSession + ":sub:toolu_live"}, got); diff != "" {
+	got := h.queryStrings(`SELECT session_id FROM events WHERE kind = 'command_executed' ORDER BY created_at`)
+	want := []string{replayedSession + ":sub:toolu_old", replayedSession + ":sub:toolu_live"}
+	if diff := cmp.Diff(want, got); diff != "" {
 		t.Fatalf("audit sessions mismatch (-want +got):\n%s", diff)
 	}
 }

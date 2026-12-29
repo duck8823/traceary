@@ -329,7 +329,7 @@ func TestHookTranscript_ConsolidationPressure(t *testing.T) {
 				payload = `{"session_id":"` + sessionID + `","cwd":"/tmp"}`
 			}
 			if tt.unresolvedSession {
-				cli.SetResolveHookTranscriptSessionIDFunc(func(_ []byte, _ string) (types.SessionID, error) {
+				cli.SetResolveHookTranscriptSessionIDFunc(func(_ context.Context, _ []byte, _ string) (types.SessionID, error) {
 					return "", nil
 				})
 				t.Cleanup(cli.ResetResolveHookTranscriptSessionIDFunc)

@@ -152,7 +152,7 @@ func (c *RootCLI) runHookKimiUserPromptSubmit(ctx context.Context, output io.Wri
 		return err
 	}
 	// Kimi injects on the first UserPromptSubmit because SessionStart is ignored.
-	sessionID, err := resolveHookSessionID(normalized, kimiHookClient)
+	sessionID, err := resolveHookSessionID(ctx, normalized, kimiHookClient)
 	if err != nil {
 		slog.Debug("kimi wake injection skipped: session resolve failed", "error", err)
 		return nil

@@ -538,7 +538,7 @@ func (c *RootCLI) runHookAudit(
 		return nil
 	}
 
-	sessionID, err := resolveHookSessionID(payload, client)
+	sessionID, err := resolveHookSessionID(ctx, payload, client)
 	if err != nil {
 		return err
 	}
@@ -669,14 +669,14 @@ func (c *RootCLI) runHookCompact(
 		return xerrors.Errorf("failed to initialize store: %w", err)
 	}
 
-	sessionID, err := resolveHookCompactSessionID(payload, client)
+	sessionID, err := resolveHookCompactSessionID(ctx, payload, client)
 	if err != nil {
 		return err
 	}
 	if sessionID == "" && action != "session-start-compact" {
 		// The compacting subagent is unidentifiable. Keep the evidence under the
 		// attribution every other event of that subagent already gets.
-		sessionID, err = resolveHookSessionID(payload, client)
+		sessionID, err = resolveHookSessionID(ctx, payload, client)
 		if err != nil {
 			return err
 		}
@@ -841,7 +841,7 @@ func (c *RootCLI) runHookPrompt(
 	if promptText == "" {
 		return nil
 	}
-	sessionID, err := resolveHookSessionID(payload, client)
+	sessionID, err := resolveHookSessionID(ctx, payload, client)
 	if err != nil {
 		return err
 	}
@@ -1020,7 +1020,7 @@ func (c *RootCLI) runHookTranscriptWithBlocks(
 		StructuredRules(c.structuredRedactRules).
 		Build()
 
-	sessionID, err := resolveHookTranscriptSessionIDFunc(payload, client)
+	sessionID, err := resolveHookTranscriptSessionIDFunc(ctx, payload, client)
 	if err != nil {
 		return false, "", err
 	}
