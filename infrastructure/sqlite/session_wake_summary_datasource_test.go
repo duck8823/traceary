@@ -33,7 +33,7 @@ func TestSessionWakeSummaryDatasource_ListEligible(t *testing.T) {
 	ws := types.Workspace("github.com/duck8823/traceary")
 	otherWS := types.Workspace("github.com/other/repo")
 
-	// Eligible top-level sessions in workspace (newest first by started_at).
+	// Eligible top-level sessions in workspace (latest activity first).
 	seedWakeSession(ctx, t, sessions, events, refinements, "sess-new", ws, base.Add(3*time.Hour), "newest summary", false, "")
 	seedWakeSession(ctx, t, sessions, events, refinements, "sess-mid", ws, base.Add(2*time.Hour), "middle summary", false, "")
 	seedWakeSession(ctx, t, sessions, events, refinements, "sess-old", ws, base.Add(1*time.Hour), "oldest summary", false, "")
@@ -98,6 +98,43 @@ func TestSessionWakeSummaryDatasource_ListEligible(t *testing.T) {
 				t.Fatalf("session ids mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestSessionWakeSummaryDatasource_OrdersByLatestActivity(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	database := sqlite.NewDatabase(filepath.Join(t.TempDir(), "traceary.db"), onDiskSQLiteMigrations(t))
+	if err := sqlite.NewStoreManagementDatasource(database).Initialize(ctx); err != nil {
+		t.Fatalf("Initialize() error = %v", err)
+	}
+	sessions := sqlite.NewSessionDatasource(database)
+	events := sqlite.NewEventDatasource(database)
+	refinements := sqlite.NewSessionRefinementDatasource(database)
+
+	base := time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC)
+	ws := types.Workspace("github.com/duck8823/traceary")
+	seedWakeSession(ctx, t, sessions, events, refinements, "sess-long", ws, base, "started first, active last", false, "")
+	seedWakeSession(ctx, t, sessions, events, refinements, "sess-short", ws, base.Add(time.Hour), "started last", false, "")
+	late, err := model.NewEventWithClock("sess-long-late", types.EventKindNote, "cli", "codex", "sess-long", ws, "late work", fixedEventClock{at: base.Add(2 * time.Hour)})
+	if err != nil {
+		t.Fatalf("NewEventWithClock() error = %v", err)
+	}
+	if err := events.Save(ctx, late); err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
+
+	got, err := sqlite.NewSessionWakeSummaryDatasource(database).ListEligible(ctx, ws, "sess-waking", 64)
+	if err != nil {
+		t.Fatalf("ListEligible() error = %v", err)
+	}
+	want := []queryservice.SessionWakeSummary{
+		{SessionID: "sess-long", Summary: "started first, active last"},
+		{SessionID: "sess-short", Summary: "started last"},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Fatalf("ListEligible() mismatch (-want +got):\n%s", diff)
 	}
 }
 

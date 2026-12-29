@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -91,12 +92,20 @@ func TestHookSessionStart_WakeInjection(t *testing.T) {
 			wantAbsent:     []string{"other workspace", "child summary", "waking self"},
 		},
 		{
-			name: "newest summary alone exceeds budget injects nothing",
+			name: "newest summary over the budget injects its essentials only",
 			seed: func(ctx context.Context, t *testing.T, fx *wakeInjectionFixture) {
-				fx.seedSummary(ctx, t, "sess-big", workspace, time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC), strings.Repeat("X", 9000), false, "")
+				fx.seedSummary(ctx, t, "sess-small", workspace, time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC), "older summary", false, "")
+				fx.seedSummary(ctx, t, "sess-big", workspace, time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC),
+					"1. Primary Request and Intent:\n   Ship the importer.\n2. Key Technical Concepts:\n"+strings.Repeat("X", 30000)+"\n8. Current Work:\n   The parser is merged.\n", false, "")
 			},
-			budgetJSON: "8192",
-			wantEmpty:  true,
+			wantSubstrings: []string{
+				"Previous session summaries",
+				"Primary Request and Intent: Ship the importer.",
+				"Current Work: The parser is merged.",
+				"Shortened. Full text: traceary context --handoff --session-id sess-big",
+			},
+			wantAbsent:    []string{"XXXX", "older summary"},
+			wantLenAtMost: 2048,
 		},
 		{
 			name: "two fit but three do not yields exactly two within budget",
@@ -212,6 +221,49 @@ func TestHookSessionStart_WakeInjection(t *testing.T) {
 			t.Fatalf("expected injection content, got %q", outs[0])
 		}
 	})
+}
+
+func TestHookSessionStart_WakeInjectionIsNotStored(t *testing.T) {
+	const workspace = "github.com/duck8823/traceary"
+
+	storedRows := func(budgetJSON string, wantInjected bool) map[string][2]int64 {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("TRACEARY_HOOK_STATE_DIR", t.TempDir())
+		t.Setenv("TRACEARY_WORKSPACE", workspace)
+		writeWakeAndConsolidationConfig(t, home, budgetJSON, "")
+		fx := newWakeInjectionFixture(t)
+		fx.seedSummary(context.Background(), t, "sess-big", workspace, time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC), strings.Repeat("X", 9000), false, "")
+		stdout, err := runHookSessionStart(t, fx, "sess-waking", workspace)
+		if err != nil {
+			t.Fatalf("SessionStart error = %v", err)
+		}
+		if got := strings.Contains(stdout, "Shortened."); got != wantInjected {
+			t.Fatalf("injected = %t, want %t; stdout=%q", got, wantInjected, stdout)
+		}
+
+		db, err := sql.Open("sqlite", fx.dbPath)
+		if err != nil {
+			t.Fatalf("open store: %v", err)
+		}
+		defer func() { _ = db.Close() }()
+		out := map[string][2]int64{}
+		for table, column := range map[string]string{"events": "body", "session_refinements": "summary", "memories": "fact"} {
+			var rows, size int64
+			query := "SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(" + column + " AS BLOB))), 0) FROM " + table
+			if err := db.QueryRow(query).Scan(&rows, &size); err != nil {
+				t.Fatalf("measure %s: %v", table, err)
+			}
+			out[table] = [2]int64{rows, size}
+		}
+		return out
+	}
+
+	disabled := storedRows("0", false)
+	enabled := storedRows("2048", true)
+	if diff := cmp.Diff(disabled, enabled); diff != "" {
+		t.Fatalf("injection changed what is stored (-disabled +enabled):\n%s", diff)
+	}
 }
 
 func TestHookAntigravityPreInvocationWakeInjection(t *testing.T) {

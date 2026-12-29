@@ -7,7 +7,7 @@ import (
 )
 
 // SessionWakeSummary is one finished session summary eligible for wake injection.
-// Order from ListEligible is newest-first (started_at DESC, session_id DESC).
+// Order from ListEligible is latest activity first (then session_id DESC).
 type SessionWakeSummary struct {
 	SessionID types.SessionID
 	Summary   string
@@ -18,8 +18,8 @@ type SessionWakeSummary struct {
 // Budget arithmetic is not the query's job — callers trim in Go.
 type SessionWakeSummaryQueryService interface {
 	// ListEligible returns top-level refinements with has_agent_reasoning=1
-	// for workspace, excluding excludeSessionID, newest first, up to limit
-	// rows. A store without the session_refinements table returns empty.
+	// for workspace, excluding excludeSessionID, latest activity first, up
+	// to limit rows. A store without the session_refinements table returns empty.
 	ListEligible(
 		ctx context.Context,
 		workspace types.Workspace,
