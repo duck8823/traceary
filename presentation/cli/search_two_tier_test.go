@@ -168,7 +168,10 @@ func TestRootCLI_SearchTwoTierPreservesEnvelopeKeys(t *testing.T) {
 	if _, ok := payload["sessions"]; !ok {
 		t.Fatalf("missing sessions key: %#v", payload)
 	}
-	if len(payload) != 2 {
+	if _, ok := payload["host_memory"]; !ok {
+		t.Fatalf("missing host_memory key: %#v", payload)
+	}
+	if len(payload) != 3 {
 		t.Fatalf("envelope grew extra keys: %#v", payload)
 	}
 }

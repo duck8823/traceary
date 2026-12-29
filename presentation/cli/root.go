@@ -27,6 +27,7 @@ type RootCLI struct {
 	event                        usecase.EventUsecase
 	eventMetadata                usecase.EventMetadataUsecase
 	twoTierSearch                queryservice.TwoTierSearch
+	hostMemoryRecall             usecase.HostMemoryRecall
 	reportCommand                usecase.ReportCommandUsecase
 	report                       usecase.ReportUsecase
 	codexCaptureDiagnostic       usecase.CodexCaptureDiagnosticUsecase
@@ -112,6 +113,11 @@ func WithEventMetadata(eventMetadata usecase.EventMetadataUsecase) RootCLIOption
 // WithTwoTierSearch injects the refinement-plus-fallback search read path.
 func WithTwoTierSearch(search queryservice.TwoTierSearch) RootCLIOption {
 	return func(c *RootCLI) { c.twoTierSearch = search }
+}
+
+// WithHostMemoryRecall injects the reader of the memory files other hosts own.
+func WithHostMemoryRecall(recall usecase.HostMemoryRecall) RootCLIOption {
+	return func(c *RootCLI) { c.hostMemoryRecall = recall }
 }
 
 // WithReportCommand injects structured command-audit aggregation for report.

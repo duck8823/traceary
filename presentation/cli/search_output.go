@@ -13,11 +13,13 @@ import (
 )
 
 // searchJSONEnvelope is the v0.35+ contract for `traceary search --json`.
-// Both keys are always present so an empty tier is distinguishable from a
+// All keys are always present so an empty tier is distinguishable from a
 // missing field; empty arrays mean the tier was consulted and returned no hits.
+// Host memory is empty also when the filters exclude it.
 type searchJSONEnvelope struct {
-	Events   []any                     `json:"events"`
-	Sessions []searchSessionJSONOutput `json:"sessions"`
+	Events     []any                     `json:"events"`
+	Sessions   []searchSessionJSONOutput `json:"sessions"`
+	HostMemory hostMemoryOutput          `json:"host_memory"`
 }
 
 // searchSessionJSONOutput is the stable object shape for session-tier hits.
@@ -85,6 +87,7 @@ func writeSearchByFormat(
 	output io.Writer,
 	events []*model.Event,
 	sessions []apptypes.SearchSessionHit,
+	hostMemory apptypes.HostMemoryPage,
 	asJSON bool,
 	jsonFieldsExplicit bool,
 	textOpts eventTextFormatOptions,
@@ -92,15 +95,26 @@ func writeSearchByFormat(
 	eventTier apptypes.SearchHitTier,
 ) error {
 	if asJSON {
-		return writeSearchJSON(output, events, sessions, jsonFieldsExplicit, textOpts.fields, extrasFor, eventTier)
+		return writeSearchJSON(output, events, sessions, hostMemory, jsonFieldsExplicit, textOpts.fields, extrasFor, eventTier)
 	}
-	return writeSearchText(output, events, sessions, textOpts, extrasFor)
+	if err := writeSearchText(output, events, sessions, textOpts, extrasFor); err != nil {
+		return err
+	}
+	text, err := formatSearchHostMemory(hostMemory)
+	if err != nil {
+		return err
+	}
+	if _, err := io.WriteString(output, text); err != nil {
+		return xerrors.Errorf("%s: %w", Localize("failed to print search results", "検索結果の出力に失敗しました"), err)
+	}
+	return nil
 }
 
 func writeSearchJSON(
 	output io.Writer,
 	events []*model.Event,
 	sessions []apptypes.SearchSessionHit,
+	hostMemory apptypes.HostMemoryPage,
 	jsonFieldsExplicit bool,
 	fields []readFieldID,
 	extrasFor compactExtrasResolver,
@@ -120,7 +134,7 @@ func writeSearchJSON(
 			eventPayload = append(eventPayload, stampSearchEventTier(newEventOutput(event), eventTier))
 		}
 	}
-	return writeSearchJSONEnvelope(output, eventPayload, sessions)
+	return writeSearchJSONEnvelope(output, eventPayload, sessions, hostMemory)
 }
 
 // writeSearchMetadataJSON writes the search envelope when --json --fields
@@ -129,6 +143,7 @@ func writeSearchMetadataJSON(
 	output io.Writer,
 	metadata []apptypes.EventMetadata,
 	sessions []apptypes.SearchSessionHit,
+	hostMemory apptypes.HostMemoryPage,
 	fields []readFieldID,
 	eventTier apptypes.SearchHitTier,
 ) error {
@@ -136,13 +151,14 @@ func writeSearchMetadataJSON(
 	for _, event := range metadata {
 		eventPayload = append(eventPayload, stampSearchEventTier(newEventMetadataFieldsOutput(event, fields), eventTier))
 	}
-	return writeSearchJSONEnvelope(output, eventPayload, sessions)
+	return writeSearchJSONEnvelope(output, eventPayload, sessions, hostMemory)
 }
 
 func writeSearchEventHitsMetadataJSON(
 	output io.Writer,
 	hits []apptypes.SearchEventHit,
 	sessions []apptypes.SearchSessionHit,
+	hostMemory apptypes.HostMemoryPage,
 	fields []readFieldID,
 ) error {
 	eventPayload := make([]any, 0, len(hits))
@@ -150,22 +166,37 @@ func writeSearchEventHitsMetadataJSON(
 		payload := newEventFieldsOutput(hit.Event(), fields, compactRowExtras{})
 		eventPayload = append(eventPayload, stampSearchEventTier(payload, hit.Tier()))
 	}
-	return writeSearchJSONEnvelope(output, eventPayload, sessions)
+	return writeSearchJSONEnvelope(output, eventPayload, sessions, hostMemory)
 }
 
 func writeSearchJSONEnvelope(
 	output io.Writer,
 	events []any,
 	sessions []apptypes.SearchSessionHit,
+	hostMemory apptypes.HostMemoryPage,
 ) error {
 	sessionPayload := make([]searchSessionJSONOutput, 0, len(sessions))
 	for _, hit := range sessions {
 		sessionPayload = append(sessionPayload, newSearchSessionJSONOutput(hit))
 	}
+	hostMemory, err := fitHostMemory(hostMemory, true)
+	if err != nil {
+		return err
+	}
 	return writeJSON(output, searchJSONEnvelope{
-		Events:   events,
-		Sessions: sessionPayload,
+		Events:     events,
+		Sessions:   sessionPayload,
+		HostMemory: newHostMemoryOutput(hostMemory),
 	})
+}
+
+// formatSearchHostMemory separates the group from the store's own results.
+func formatSearchHostMemory(hostMemory apptypes.HostMemoryPage) (string, error) {
+	hostMemory, err := fitHostMemory(hostMemory, false)
+	if err != nil || hostMemory.Len() == 0 {
+		return "", err
+	}
+	return "\n" + formatHostMemoryText(hostMemory), nil
 }
 
 func newSearchSessionJSONOutput(hit apptypes.SearchSessionHit) searchSessionJSONOutput {

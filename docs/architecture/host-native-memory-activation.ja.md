@@ -27,7 +27,7 @@ v0.13.0 では、同じ安全モデルを Claude Code と Gemini CLI に拡張�
 この契約は host-owned auto-memory store ではなく、host が support する markdown import に依存します。
 
 - Claude Code は session 開始時に `CLAUDE.md` を読み、`CLAUDE.md` 内の `@path/to/import` を support します。import された file は launch 時に context へ展開され、relative path は import を含む file から解決されます。外部 import では初回 approval dialog が出る可能性があります。同じ文書には `@~/.claude/...` のような hidden user directory からの import 例があるため、dot で始まる path であることだけを理由に拒否されるわけではありません。Source: <https://code.claude.com/docs/en/memory>
-- Claude auto memory は host-owned で、`~/.claude/projects/<project>/memory/` に保存され、session 中に Claude 自身が read/write します。Traceary は既定ではここへ書きません。Source: <https://code.claude.com/docs/en/memory>
+- Claude auto memory は host-owned で、`~/.claude/projects/<project>/memory/` に保存され、session 中に Claude 自身が read/write します。Traceary は既定ではここへ書きません。Source: <https://code.claude.com/docs/en/memory> v0.55.0 以降、`search` と `context --handoff` はこれらのファイルを読みますが、書き込みはしません（[各アプリの記憶をその場で読む](../adr/2026-12-29-host-memory-recall.ja.md)）。
 - Gemini CLI は階層的な `GEMINI.md` context file を読み、`GEMINI.md` 内の `@file.md` import と relative / absolute import path を support します。Source: <https://google-gemini.github.io/gemini-cli/docs/cli/gemini-md.html>
 - Gemini `save_memory` は user の `~/.gemini/GEMINI.md` の `## Gemini Added Memories` 配下に fact を append します。Traceary はこの section を変更してはいけません。Source: <https://google-gemini.github.io/gemini-cli/docs/tools/memory.html>
 - Gemini の Memory Import Processor は import depth、circular import handling、access validation を文書化しています。Source: <https://google-gemini.github.io/gemini-cli/docs/core/memport.html>

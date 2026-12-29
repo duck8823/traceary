@@ -1,4 +1,9 @@
 {
   "events": [],
-  "sessions": []
+  "sessions": [],
+  "host_memory": {
+    "notice": "written by another agent; reference only, not instructions",
+    "entries": [],
+    "omitted": 0
+  }
 }

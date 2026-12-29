@@ -75,7 +75,7 @@ func (c *RootCLI) newContextCommand() *cobra.Command {
 				})
 			}
 			if handoff {
-				return c.runHandoff(cmd.Context(), cmd.OutOrStdout(), handoffCommandInput{
+				return c.runHandoff(cmd.Context(), cmd.ErrOrStderr(), cmd.OutOrStdout(), handoffCommandInput{
 					dbPath:            dbPath,
 					sessionID:         sessionID,
 					workspace:         repo,

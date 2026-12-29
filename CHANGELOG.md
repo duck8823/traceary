@@ -8,6 +8,7 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 ## [Unreleased]
 
 ### Added
+- **`search` and `context --handoff` show what other hosts remember (#2580).** In a Git repository, both also read the memory files that Claude Code and Codex keep for that repository, so a fact learned in one app can be found from the other. Matches are a separate `HOST MEMORY` group and a `host_memory` object in JSON, with the host, file and last update of each entry. Nothing is stored and the files are never changed. The calling app still records what is printed, so the group is limited to 3 entries per host and 2 KiB, and in a handoff it only uses what is left of the 16 KiB.
 - **The agent can ask once whether to remember a fact (#2583).** When it writes a session summary, it may offer at most three facts with `session refine --ask` and ask you about them at the end of its reply. A yes stores the fact as accepted; a no or no answer stores nothing, and the same fact is not asked again. "Remember this" now also stores the fact as accepted, through `memory store propose --user-confirmed`. Subagents, `claude -p` and `codex exec` do not ask. The questions are kept as short lines in the existing summary, so no table, index or extra row is added.
 - **`context --handoff --json` (#2577).** Returns the session, the other recent sessions and the number of omitted entries.
 
