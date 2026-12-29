@@ -10,6 +10,7 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 ### Fixed
 
 - **Claude Code の main session の記録が、終了した subagent に入らなくなりました。** これまで prompt・コマンド・transcript は、session が終わるか 24 時間たつまで、直近の subagent に記録されていました。今後は、並列の subagent がある場合も、送信元の session に記録します。subagent の終了通知は、その subagent の子セッションを終了させます。記録済みのデータは書き換えません (#2600)。
+- **Claude Code の内部 agent が、空の子セッションを作らなくなりました。** Claude Code は、prompt の提案などのために内部で動かす agent の終了も通知します。これまではそのたびに、開始と終了だけの子セッションが増えていました。今後は記録しないため、store の増加が遅くなります。利用者が起動した subagent は従来どおり記録します (#2602)。
 
 ## [v0.55.0] - 2026-12-29
 

@@ -106,7 +106,7 @@ payload の `prompt` フィールドをそのまま記録し、redaction は適�
 
 ### SubagentStop (Claude Code 2026-01+)
 
-`traceary hook subagent-stop claude` は Claude Code の `SubagentStop` フックで発火し、Task-tool の子エージェントが完了するたびに 1 回呼ばれます。`session_ended` イベントとして `[phase:subagent]` プレフィックス付きで保存し、`PostToolUse` 上の `agent_type` 推定に頼らずに明示的な subagent ライフサイクル境界を記録できます。
+`traceary hook subagent-stop claude` は Claude Code の `SubagentStop` フックで発火し、Task-tool の子エージェントが完了するたびに 1 回呼ばれます。`session_ended` イベントとして `[phase:subagent]` プレフィックス付きで保存し、`PostToolUse` 上の `agent_type` 推定に頼らずに明示的な subagent ライフサイクル境界を記録できます。Claude Code は、prompt の提案などのために内部で動かす agent についてもこのフックを送ります。その場合は `agent_type` が空なので、既知の子セッションに対応するものを除き、何も記録しません。
 
 Claude Code は、subagent 内で発火した hook にだけ `agent_id` を付け、main session の hook には付けません。Traceary は `agent_id` のない event を、subagent の実行中でも、終了通知が届かなかった場合でも、main session に記録します。`agent_id` のある event は、その subagent の子セッションに記録します。対応づけには、Claude Code が subagent の transcript の隣に書く `agent-<agent_id>.meta.json` にある、起動元の tool use を使います。対応づけられない subagent は、別の subagent の子ではなく、独立した `agent-<agent_id>` の子セッションに記録します。
 

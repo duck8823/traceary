@@ -106,7 +106,7 @@ The hook exits successfully without recording anything when:
 
 ### SubagentStop (Claude Code 2026-01+)
 
-`traceary hook subagent-stop claude` fires on Claude Code's `SubagentStop` hook — once per Task-tool subagent completion. The event is persisted as a `session_ended` entry prefixed with `[phase:subagent]` so the reviewer can recover the explicit subagent lifecycle boundary instead of inferring it from `agent_type` on `PostToolUse`. The marker keeps the main session's `session_ended` stream readable on its own.
+`traceary hook subagent-stop claude` fires on Claude Code's `SubagentStop` hook — once per Task-tool subagent completion. The event is persisted as a `session_ended` entry prefixed with `[phase:subagent]` so the reviewer can recover the explicit subagent lifecycle boundary instead of inferring it from `agent_type` on `PostToolUse`. Claude Code also sends this hook for agents it runs for itself, such as for prompt suggestions. Those have an empty `agent_type`, and Traceary records nothing for them unless they belong to a known child session. The marker keeps the main session's `session_ended` stream readable on its own.
 
 Claude Code adds `agent_id` to every hook that fires inside a subagent and omits it for the main session. Traceary records an event without `agent_id` under the main session, also while a subagent is running or when its stop never arrives. An event with `agent_id` goes to that subagent's child session: `agent-<agent_id>.meta.json`, which Claude Code writes next to the subagent transcript, names the tool use that started it. A subagent without that link gets its own `agent-<agent_id>` child session instead of another subagent's.
 
