@@ -13,7 +13,7 @@ import (
 
 const twoTierFallbackScanSelect = `
 SELECT e.id, e.kind, e.client, e.agent, e.session_id, e.workspace,
-       e.source_hook, e.created_at,
+       e.source_hook, e.created_at, e.created_at_norm,
        CASE WHEN length(CAST(e.body AS BLOB)) <= ? THEN e.body END,
        a.event_id,
        CASE WHEN length(CAST(a.command_text AS BLOB)) <= ? THEN a.command_text END,
@@ -40,145 +40,195 @@ func (p scannedPayload) decode(rowID, field string) ([]byte, error) {
 }
 
 func buildTwoTierFallbackScanQuery(criteria apptypes.EventSearchCriteria) (string, []any) {
-	var builder strings.Builder
-	builder.WriteString(twoTierFallbackScanSelect)
-	args := []any{maxStoredPayloadBytes, maxStoredPayloadBytes, maxStoredPayloadBytes, maxStoredPayloadBytes}
-	args = appendEventSearchFilters(&builder, args, twoTierFilterCriteria(criteria))
+	builder, args := buildTwoTierFallbackSelection(criteria)
 	builder.WriteString(" ORDER BY e.created_at_norm DESC, e.id DESC")
 	return builder.String(), args
 }
 
+func buildTwoTierFallbackSelection(criteria apptypes.EventSearchCriteria) (*strings.Builder, []any) {
+	var builder strings.Builder
+	builder.WriteString(twoTierFallbackScanSelect)
+	args := []any{maxStoredPayloadBytes, maxStoredPayloadBytes, maxStoredPayloadBytes, maxStoredPayloadBytes}
+	args = appendEventSearchFilters(&builder, args, twoTierFilterCriteria(criteria))
+	return &builder, args
+}
+
+// scanTwoTierFallback reads events newest first and stops as soon as no unread
+// event can change the requested page. refinementHits compete for the same page
+// and suppress the session row of their own session.
 func scanTwoTierFallback(
 	ctx context.Context,
 	queryer eventSearchQueryer,
 	criteria apptypes.EventSearchCriteria,
 	phrase apptypes.SearchPhrase,
-	refinementSessionIDs map[string]struct{},
+	refinementHits []twoTierHit,
 	includeSessionRows bool,
 ) ([]twoTierHit, []twoTierHit, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, nil, xerrors.Errorf("two-tier fallback scan cancelled: %w", err)
+	page := newTwoTierPageCutoff(criteria.Offset(), criteria.Limit())
+	for _, hit := range refinementHits {
+		page.add(hit.resultTime)
 	}
-	sqlText, args := buildTwoTierFallbackScanQuery(criteria)
-	rows, err := queryer.QueryContext(ctx, sqlText, args...)
-	if err != nil {
-		return nil, nil, xerrors.Errorf("query two-tier fallback scan: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
+	reported := twoTierSessionIDSet(refinementHits)
 
 	events := make([]twoTierHit, 0)
 	sessions := make([]twoTierHit, 0)
-	seenSessions := make(map[string]struct{})
-	for rows.Next() {
-		if err := ctx.Err(); err != nil {
-			return nil, nil, xerrors.Errorf("two-tier fallback scan cancelled: %w", err)
+	stoppedAt := ""
+	sqlText, args := buildTwoTierFallbackScanQuery(criteria)
+	err := forEachTwoTierFallbackRow(ctx, queryer, sqlText, args, func(row twoTierFallbackRow) (bool, error) {
+		if cutoff, full := page.cutoff(); full && row.createdAtNorm.String < cutoff {
+			stoppedAt = cutoff
+			return false, nil
 		}
-		matched, eventHit, sessionHit, scanErr := scanTwoTierFallbackRow(
-			rows, phrase, refinementSessionIDs, seenSessions, includeSessionRows,
-		)
-		if scanErr != nil {
-			return nil, nil, scanErr
+		matched, err := row.matches(phrase)
+		if err != nil || !matched {
+			return err == nil, err
 		}
-		if !matched {
-			continue
+		eventHit, err := row.eventHit()
+		if err != nil {
+			return false, err
 		}
 		events = append(events, eventHit)
-		if includeSessionRows && sessionHit.sessionID != "" {
-			seenSessions[sessionHit.sessionID] = struct{}{}
-			sessions = append(sessions, sessionHit)
+		page.add(eventHit.resultTime)
+		if !includeSessionRows {
+			return true, nil
 		}
+		if _, done := reported[row.sessionID]; done {
+			return true, nil
+		}
+		sessionHit, ok, err := row.sessionHit()
+		if err != nil {
+			return false, err
+		}
+		if ok {
+			reported[row.sessionID] = struct{}{}
+			sessions = append(sessions, sessionHit)
+			page.add(sessionHit.resultTime)
+		}
+		return true, nil
+	})
+	if err != nil {
+		return nil, nil, err
 	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, xerrors.Errorf("iterate two-tier fallback scan: %w", err)
+	if includeSessionRows && stoppedAt != "" {
+		late, err := scanTwoTierLateSessions(ctx, queryer, criteria, phrase, stoppedAt, reported)
+		if err != nil {
+			return nil, nil, err
+		}
+		sessions = append(sessions, late...)
 	}
 	return events, sessions, nil
 }
 
-func scanTwoTierFallbackRow(
-	rows *sql.Rows,
-	phrase apptypes.SearchPhrase,
-	refinementSessionIDs map[string]struct{},
-	seenSessions map[string]struct{},
-	includeSessionRows bool,
-) (bool, twoTierHit, twoTierHit, error) {
+// forEachTwoTierFallbackRow visits rows until visit returns false.
+func forEachTwoTierFallbackRow(
+	ctx context.Context,
+	queryer eventSearchQueryer,
+	sqlText string,
+	args []any,
+	visit func(twoTierFallbackRow) (bool, error),
+) error {
+	if err := ctx.Err(); err != nil {
+		return xerrors.Errorf("two-tier fallback scan cancelled: %w", err)
+	}
+	rows, err := queryer.QueryContext(ctx, sqlText, args...)
+	if err != nil {
+		return xerrors.Errorf("query two-tier fallback scan: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		if err := ctx.Err(); err != nil {
+			return xerrors.Errorf("two-tier fallback scan cancelled: %w", err)
+		}
+		row, err := scanTwoTierFallbackRow(rows)
+		if err != nil {
+			return err
+		}
+		more, err := visit(row)
+		if err != nil {
+			return err
+		}
+		if !more {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return xerrors.Errorf("iterate two-tier fallback scan: %w", err)
+	}
+	return nil
+}
+
+type twoTierFallbackRow struct {
+	eventID, sessionID     string
+	createdAtRaw           string
+	createdAtNorm          sql.NullString
+	startedAtRaw           sql.NullString
+	hasAudit               bool
+	body                   scannedPayload
+	command, input, output scannedPayload
+}
+
+func scanTwoTierFallbackRow(rows *sql.Rows) (twoTierFallbackRow, error) {
 	var (
-		eventID, kind, client, agent, sessionID, workspace string
-		createdAtRaw                                       string
-		sourceHook                                         sql.NullString
-		body                                               scannedPayload
-		auditEventID                                       sql.NullString
-		command, input, output                             scannedPayload
-		startedAtRaw                                       sql.NullString
+		row                            twoTierFallbackRow
+		kind, client, agent, workspace string
+		sourceHook, auditEventID       sql.NullString
 	)
 	dest := []any{
-		&eventID, &kind, &client, &agent, &sessionID, &workspace,
-		&sourceHook, &createdAtRaw,
+		&row.eventID, &kind, &client, &agent, &row.sessionID, &workspace,
+		&sourceHook, &row.createdAtRaw, &row.createdAtNorm,
 	}
-	dest = append(dest, body.destinations()...)
+	dest = append(dest, row.body.destinations()...)
 	dest = append(dest, &auditEventID)
-	dest = append(dest, command.destinations()...)
-	dest = append(dest, input.destinations()...)
-	dest = append(dest, output.destinations()...)
-	dest = append(dest, &startedAtRaw)
+	dest = append(dest, row.command.destinations()...)
+	dest = append(dest, row.input.destinations()...)
+	dest = append(dest, row.output.destinations()...)
+	dest = append(dest, &row.startedAtRaw)
 	if err := rows.Scan(dest...); err != nil {
-		return false, twoTierHit{}, twoTierHit{}, xerrors.Errorf("scan two-tier fallback row: %w", err)
+		return twoTierFallbackRow{}, xerrors.Errorf("scan two-tier fallback row: %w", err)
 	}
-	_ = kind
-	_ = client
-	_ = agent
-	_ = workspace
-	_ = sourceHook.String
+	row.hasAudit = auditEventID.Valid
+	return row, nil
+}
 
-	matched, err := twoTierFallbackRowMatches(eventID, body, auditEventID.Valid, command, input, output, phrase)
-	if err != nil {
-		return false, twoTierHit{}, twoTierHit{}, err
-	}
-	if !matched {
-		return false, twoTierHit{}, twoTierHit{}, nil
-	}
+func (r twoTierFallbackRow) matches(phrase apptypes.SearchPhrase) (bool, error) {
+	return twoTierFallbackRowMatches(r.eventID, r.body, r.hasAudit, r.command, r.input, r.output, phrase)
+}
 
-	createdAt, err := parseTwoTierTime(createdAtRaw, "events.created_at")
+func (r twoTierFallbackRow) eventHit() (twoTierHit, error) {
+	createdAt, err := parseTwoTierTime(r.createdAtRaw, "events.created_at")
 	if err != nil {
-		return false, twoTierHit{}, twoTierHit{}, err
+		return twoTierHit{}, err
 	}
-	eventHit := twoTierHit{
+	return twoTierHit{
 		resultTime: createdAt,
 		tier:       apptypes.SearchHitTierFallback,
 		kind:       twoTierResultKindEvent,
-		sessionID:  sessionID,
-		eventID:    eventID,
-	}
+		sessionID:  r.sessionID,
+		eventID:    r.eventID,
+	}, nil
+}
 
-	var sessionHit twoTierHit
-	if !includeSessionRows || sessionID == "" {
-		return true, eventHit, sessionHit, nil
+// sessionHit reports false when the event has no session with a start time.
+func (r twoTierFallbackRow) sessionHit() (twoTierHit, bool, error) {
+	if r.sessionID == "" || !r.startedAtRaw.Valid || strings.TrimSpace(r.startedAtRaw.String) == "" {
+		return twoTierHit{}, false, nil
 	}
-	if _, seen := seenSessions[sessionID]; seen {
-		return true, eventHit, sessionHit, nil
-	}
-	if _, suppressed := refinementSessionIDs[sessionID]; suppressed {
-		return true, eventHit, sessionHit, nil
-	}
-	if !startedAtRaw.Valid || strings.TrimSpace(startedAtRaw.String) == "" {
-		return true, eventHit, sessionHit, nil
-	}
-	startedAt, err := parseTwoTierTime(startedAtRaw.String, "sessions.started_at")
+	startedAt, err := parseTwoTierTime(r.startedAtRaw.String, "sessions.started_at")
 	if err != nil {
-		return false, twoTierHit{}, twoTierHit{}, err
+		return twoTierHit{}, false, err
 	}
-	sessionHit = twoTierHit{
+	return twoTierHit{
 		resultTime: startedAt,
 		tier:       apptypes.SearchHitTierFallback,
 		kind:       twoTierResultKindSession,
-		sessionID:  sessionID,
+		sessionID:  r.sessionID,
 		session: apptypes.SearchSessionHitOf(
-			types.SessionID(sessionID),
+			types.SessionID(r.sessionID),
 			"",
 			0,
 			startedAt,
 		).WithTier(apptypes.SearchHitTierFallback),
-	}
-	return true, eventHit, sessionHit, nil
+	}, true, nil
 }
 
 func twoTierFallbackRowMatches(

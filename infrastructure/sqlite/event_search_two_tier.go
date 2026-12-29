@@ -37,8 +37,9 @@ func twoTierDisposition(criteria apptypes.EventSearchCriteria) apptypes.Refineme
 
 // SearchTwoTier is the single queryservice entry for refinement-primary
 // phrase search plus the unindexed fallback scan. Both lanes run inside one
-// read-only snapshot. There is no row or time budget; cancellation is the
-// only stop.
+// read-only snapshot. The scan stops once no unread event can change the
+// requested page. There is no row or time budget: a search with fewer hits than
+// the page reads the whole range unless it is cancelled.
 func (d *EventDatasource) SearchTwoTier(
 	ctx context.Context,
 	criteria apptypes.EventSearchCriteria,
@@ -64,15 +65,12 @@ func (d *EventDatasource) SearchTwoTier(
 	}
 	refinementMatchCount := len(refinementHits)
 	includeRefinement := disposition == apptypes.RefinementDispositionApplied
-	var refinementIDs map[string]struct{}
-	if includeRefinement {
-		refinementIDs = twoTierSessionIDSet(refinementHits)
-	} else {
+	if !includeRefinement {
 		refinementHits = nil
 	}
 
 	fallbackEvents, fallbackSessions, err := scanTwoTierFallback(
-		ctx, tx, criteria, phrase, refinementIDs, includeRefinement,
+		ctx, tx, criteria, phrase, refinementHits, includeRefinement,
 	)
 	if err != nil {
 		return apptypes.TwoTierSearchPage{}, err

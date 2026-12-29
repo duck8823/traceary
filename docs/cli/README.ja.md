@@ -124,7 +124,7 @@ subcommand なしの `traceary` は TTY / 非 TTY とも常に help を表示し
 
 全文検索と構造フィルタで event を検索します。
 
-`search` は two-tier 読み取り経路を使います。query があるときは session refinement を先に引き、canonical な `events` / `command_audits` / `sessions` の未索引走査へ fallback します。phrase query とハイフン付き語は動きます（退役した耐久 index では扱えませんでした）。query が空で他フィルタだけの検索は、同じ表の構造走査です。大きな store では 1〜2 秒かかることがあります。SESSIONS 行は要約または refinement 本文が query に一致した session です。古い event のグループでも、一致した event 行でもありません。
+`search` は two-tier 読み取り経路を使います。query があるときは session refinement を先に引き、canonical な `events` / `command_audits` / `sessions` の未索引走査へ fallback します。phrase query とハイフン付き語は動きます（退役した耐久 index では扱えませんでした）。query が空で他フィルタだけの検索は、同じ表の構造走査です。event は新しい順に読み、要求したページがそろった時点で止まります。最近の一致が十分にある語はすぐ返ります。一致がページの件数に満たない語や一致しない語は、これまでどおり全範囲を読みます。大きな store では `--from` や `--workspace` で範囲を絞ってください。SESSIONS 行は要約または refinement 本文が query に一致した session です。古い event のグループでも、一致した event 行でもありません。
 
 セッション行は、その trail のどこかに検索条件に一致する活動があることを示します。`--from` / `--to` では session summary クエリと同じくセッションの開始時刻で選び、`--failures` はそのセッション内に失敗したコマンドが1つでもあれば満たします。セッション行に対する filter は単一の event ではなくセッション全体に適用されるため、query、期間、`--failures` がそれぞれセッション内の別の活動によって満たされても、そのセッションは表示されます。すべての filter が1行の event だけを絞り込むのは event 階層です。
 
