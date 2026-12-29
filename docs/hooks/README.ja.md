@@ -67,7 +67,7 @@ host ごとのネイティブ連携パッケージを使いたい場合は、ま
 
 解決した session ID は process ごとの state file に保存されるため、client が毎回 `session_id` を送らない場合でも、後続の audit / prompt / compact hook で再利用できます。
 
-`source: "compact"` の `SessionStart` は、セッションの新規登録ではなく継続として扱います。root の compact では、作業ディレクトリが変わっていても、記録済みの agent・workspace・parent を維持します。payload に `agent_id` がある場合は subagent の compact なので、その子セッションの活動状態だけを更新し、root セッションと実行中の他の subagent は変更しません。複数の subagent が実行中で該当の子を特定できない場合、compact 後の再開出力には別 agent の要約を出さず、何も出力しません。それ以外の `source` で記録済みの identity と矛盾する場合は、従来どおり失敗します。
+`source: "compact"` の `SessionStart` は、セッションの新規登録ではなく継続として扱います。root の compact では、作業ディレクトリが変わっていても、記録済みの agent・workspace・parent を維持します。payload に `agent_id` がある場合は subagent の compact なので、その子セッションの活動状態だけを更新し、root セッションと実行中の他の subagent は変更しません。複数の subagent が実行中で該当の子を特定できない場合、compact 後の再開出力には別 agent の要約を出さず、何も出力しません。`source: "resume"` の `SessionStart` は、別のディレクトリから再開した場合でも、記録済みの agent・workspace・parent のまま継続し、前のプロセスが残した subagent の状態を消します。それ以外の `source` で記録済みの identity と矛盾する場合は、従来どおり失敗します。
 
 **起床注入 (#1684).** `SessionStart`（Claude / Codex / Gemini / Grok）では、同じ workspace の **完成済みセッション要約** を stdout に書き、ホストがモデル文脈へ注入できるようにします。パッケージ済み wrapper は既にその stdout を通し（`preserve_stdout=1`）、チャネルには plain text の想起要約だけが乗ります（生の event body や bare session id は出しません）。セッションは最新の活動順に並べます。最新の要約は必ず渡します。予算に入らない場合は、目的・変更点・残りの作業（既知の見出しが無ければ先頭部分）に短縮し、全文を表示するコマンドを添えます。AI 呼び出しは行わず、注入した文は保存しません。注入するものが無いときは **何も書きません**。注入は session あたり最大 1 回です（resume / compact の再発火は no-op）。Kimi は `SessionStart` が fire-and-forget のため、初回 `UserPromptSubmit` で注入します。Antigravity の起床注入は #1714 で別途扱います。予算は [設定](../environment/README.ja.md) の `wake_injection.budget_bytes` です。
 

@@ -29,7 +29,7 @@ type hookCall struct {
 	payload string
 }
 
-func TestRootCLI_HookSessionStart_CompactContinuesRecordedSession(t *testing.T) {
+func TestRootCLI_HookSessionStart_KeepsTheRecordedIdentity(t *testing.T) {
 	const root = "019f8c18-6729-7bd1-bcfa-2e330f334de0"
 	const child = root + ":sub:agent-a1b2c3"
 	sessionStart := []string{"hook", "session", "claude", "start"}
@@ -95,6 +95,27 @@ func TestRootCLI_HookSessionStart_CompactContinuesRecordedSession(t *testing.T) 
 			name: "root compact of an unrecorded session registers it",
 			calls: func(home, _ string) []hookCall {
 				return []hookCall{{sessionStart, start(home, "compact")}}
+			},
+			want: func(home string) []hookSessionIdentity {
+				return []hookSessionIdentity{{SessionID: root, Agent: "claude", Workspace: home}}
+			},
+		},
+		{
+			name: "resume after the working directory changed",
+			calls: func(home, other string) []hookCall {
+				return []hookCall{{sessionStart, start(home, "startup")}, subagentStart(home), {sessionStart, start(other, "resume")}}
+			},
+			want: func(home string) []hookSessionIdentity {
+				return []hookSessionIdentity{
+					{SessionID: root, Agent: "claude", Workspace: home},
+					{SessionID: child, Agent: "claude/general-purpose", Workspace: home, Parent: root},
+				}
+			},
+		},
+		{
+			name: "resume of an unrecorded session registers it",
+			calls: func(home, _ string) []hookCall {
+				return []hookCall{{sessionStart, start(home, "resume")}}
 			},
 			want: func(home string) []hookSessionIdentity {
 				return []hookSessionIdentity{{SessionID: root, Agent: "claude", Workspace: home}}
