@@ -1080,6 +1080,7 @@ func TestInspectHookSpoolDiagnostics_FixReportsUnreadableRemaining(t *testing.T)
 		"remaining":            1,
 		"unreadable":           1,
 		"pruned_dead":          0,
+		"duplicates":           0,
 		"dead_remaining":       0,
 		"pruned_tmp":           0,
 		"dead_recoverable":     0,
@@ -1840,9 +1841,10 @@ func TestFixHookSpoolRequeueThenDrain_DoesNotResetWallForDrain(t *testing.T) {
 	hookSpoolDeadRequeueClock = func() time.Time {
 		calls++
 		// Call 1 takes the shared fixer deadline, call 2 starts the first
-		// requeue batch, and call 3 (the second batch) is past the 45s wall.
+		// requeue batch, the next ones are its records, and the call after
+		// them (the drain) is past the 45s wall.
 		// The drain must see the same exhausted wall, not a fresh 45s.
-		if calls >= 3 {
+		if calls > 2+hookSpoolDeadRequeueLimit {
 			return origin.Add(hookSpoolDeadRequeueDoctorWall + time.Second)
 		}
 		return origin

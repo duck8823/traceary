@@ -86,8 +86,15 @@ func TestHookSpoolDeadLetterRequeueable(t *testing.T) {
 		"conflicting duplicate Claude assistant usage": true,
 		"failed to load Claude usage source: Claude usage source exceeds 104857600-byte limit": true,
 		"failed to load Codex usage source: Codex usage source exceeds 104857600-byte limit":   true,
-		"invalid Claude usage JSON event": false,
-		"":                                false,
+		"failed to load Codex usage source: failed to scan Codex usage source":                 true,
+		"session s-1 registration metadata conflicts with recorded identity":                   true,
+		"cannot start session s-1 with itself as parent: invalid session state":                true,
+		"parent session not found: s-1":                                                        true,
+		"cannot end session s-1: invalid session state":                                        true,
+		"unsupported hook spool command: muse":                                                 true,
+		"session s-1 already ended with terminal reason \"x\" under a different delivery":      false,
+		"invalid Claude usage JSON event":                                                      false,
+		"":                                                                                     false,
 	}
 	for lastError, want := range cases {
 		if got := hookSpoolDeadLetterRequeueable(lastError); got != want {
@@ -147,7 +154,7 @@ func TestFixHookSpool_RecoversAgedMigrationFailuresBeyondOneBatch(t *testing.T) 
 	}
 	want := map[string]int{
 		"requeued": total, "skipped_nontransient": 0, "replayed": total, "failed": 0, "remaining": 0, "unreadable": 0,
-		"pruned_dead": 0, "dead_remaining": 0, "dead_recoverable": 0, "pruned_tmp": 0,
+		"pruned_dead": 0, "duplicates": 0, "dead_remaining": 0, "dead_recoverable": 0, "pruned_tmp": 0,
 	}
 	if diff := cmp.Diff(want, result.Metrics); diff != "" {
 		t.Fatalf("metrics mismatch (-want +got):\n%s", diff)
@@ -256,5 +263,187 @@ func TestFixHookSpool_StopsWithoutUsingAttemptsWhileTheStoreIsUnavailable(t *tes
 				t.Fatalf("attempts = %d, want 1", record.AttemptCount)
 			}
 		})
+	}
+}
+
+func TestFixHookSpool_OffersTheFixForFewUntriedDeadLetters(t *testing.T) {
+	retried := promptDeadLetter("retried", migrationLastError)
+	retried.RequeueCount = 1
+	for name, tt := range map[string]struct {
+		record hookSpoolRecord
+		want   string
+	}{
+		"untried recoverable": {record: promptDeadLetter("untried", migrationLastError), want: doctorStatusWarn},
+		"already retried":     {record: retried, want: doctorStatusPass},
+		"unknown failure":     {record: promptDeadLetter("unknown", "prompt is empty"), want: doctorStatusPass},
+	} {
+		t.Run(name, func(t *testing.T) {
+			writeDeadLetterFile(t, deadLetterDir(t), "dead.json", tt.record, time.Now())
+			root := NewRootCLI()
+			for mode, check := range map[string]doctorCheck{
+				"metadata": root.inspectHookSpoolFilesystemMetadata(),
+				"full":     root.inspectHookSpoolDiagnostics([]string{"claude"}),
+			} {
+				if check.Status != tt.want || check.AutoFixAvailable != (tt.want == doctorStatusWarn) {
+					t.Fatalf("%s: status = %s fix = %v, want %s", mode, check.Status, check.AutoFixAvailable, tt.want)
+				}
+			}
+		})
+	}
+}
+
+func TestFixHookSpool_UsesTheSharedApplyDeadline(t *testing.T) {
+	dir := deadLetterDir(t)
+	now := time.Now().UTC()
+	writeDeadLetterFile(t, dir, "dead.json", promptDeadLetter("dead", migrationLastError), now)
+	events := &spoolEventUsecaseStub{}
+	root := NewRootCLI(WithStoreManagement(&spoolStoreManagementStub{}), WithEvent(events))
+	ctx := context.WithValue(context.Background(), doctorApplyDeadlineContextKey{}, now.Add(-time.Second))
+
+	result, err := root.fixHookSpoolRequeueThenDrain(ctx, now, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if events.logCalls != 0 || result.Metrics["dead_recoverable"] != 1 {
+		t.Fatalf("logCalls = %d metrics = %v, want nothing started", events.logCalls, result.Metrics)
+	}
+}
+
+func TestRequeueHookSpoolDeadLetters_StopsAtTheDeadlineWithinABatch(t *testing.T) {
+	dir := deadLetterDir(t)
+	start := time.Now().UTC()
+	for i := range 3 {
+		writeDeadLetterFile(t, dir, fmt.Sprintf("%d.json", i), promptDeadLetter(fmt.Sprint(i), migrationLastError), start)
+	}
+	letters, err := scanHookSpoolDeadLetters(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticks := 0
+	hookSpoolDeadRequeueClock = func() time.Time { ticks++; return start.Add(time.Duration(ticks) * time.Second) }
+	t.Cleanup(func() { hookSpoolDeadRequeueClock = nil })
+	handled, moved, err := requeueHookSpoolDeadLetters(letters, start, start.Add(2500*time.Millisecond))
+	if err != nil || handled != 2 || moved != 2 {
+		t.Fatalf("handled = %d moved = %d err = %v, want 2", handled, moved, err)
+	}
+	if dead := jsonNames(t, dir); len(dead) != 1 {
+		t.Fatalf("dead = %v, want the unreached letter", dead)
+	}
+}
+
+func TestRequeueHookSpoolDeadLetters_ConcurrentClaimsSeeEachRecordOnceAndComplete(t *testing.T) {
+	dir := deadLetterDir(t)
+	now := time.Now().UTC()
+	const total = 300
+	for i := range total {
+		// Older than the stale claim age, which stale recovery must not act on.
+		writeDeadLetterFile(t, dir, fmt.Sprintf("%03d.json", i), promptDeadLetter(fmt.Sprint(i), migrationLastError), now.Add(-time.Hour))
+	}
+	letters, err := scanHookSpoolDeadLetters(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, _, err := requeueHookSpoolDeadLetters(letters, now, now.Add(time.Hour))
+			done <- err
+		}()
+	}
+	seen := map[string]int{}
+	for finished := 0; finished < 2 || len(jsonNames(t, filepath.Dir(dir))) > 0; {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			finished++
+		default:
+		}
+		if err := recoverStaleClaimedHookSpoolRecords(time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		paths, err := listHookSpoolRecordPaths()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range paths {
+			claimed, ok, err := claimHookSpoolRecord(path)
+			if err != nil || !ok {
+				t.Fatalf("claim = %v err = %v", ok, err)
+			}
+			record, readable, err := loadClaimedHookSpoolRecord(claimed, readHookSpoolFile)
+			if err != nil || !readable || shouldDeadLetter(record.AttemptCount) {
+				t.Fatalf("attempts = %d readable = %v err = %v, want a complete record", record.AttemptCount, readable, err)
+			}
+			seen[record.Payload]++
+			if err := os.Remove(claimed); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for payload, count := range seen {
+		if count != 1 {
+			t.Fatalf("%s seen %d times", payload, count)
+		}
+	}
+	if len(seen) != total {
+		t.Fatalf("seen = %d, want %d", len(seen), total)
+	}
+}
+
+func TestRecoverStaleClaimedHookSpoolRecords_IgnoresAnUnfinishedRewrite(t *testing.T) {
+	spool := filepath.Dir(deadLetterDir(t))
+	old := time.Now().Add(-time.Hour)
+	record := promptDeadLetter("one", "")
+	writeDeadLetterFile(t, spool, "a.json.claim-01", record, old)
+	writeDeadLetterFile(t, spool, "a.json.claim-01.tmp", record, old)
+	if err := recoverStaleClaimedHookSpoolRecords(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]string{"a.json"}, jsonNames(t, spool)); diff != "" {
+		t.Fatalf("pending mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestDrainHookSpoolRecordsUntil_TriesEveryRecordWhenAFullRoundFails(t *testing.T) {
+	spool := filepath.Dir(deadLetterDir(t))
+	total := hookSpoolDoctorDrainRoundLimit + 1
+	for i := range total {
+		record := promptDeadLetter(fmt.Sprint(i), "")
+		record.AttemptCount = 0
+		writeDeadLetterFile(t, spool, fmt.Sprintf("%04d.json", i), record, time.Now())
+	}
+	events := &spoolEventUsecaseStub{logErr: xerrors.New("prompt is empty")}
+	root := NewRootCLI(WithStoreManagement(&spoolStoreManagementStub{}), WithEvent(events))
+	result := root.drainHookSpoolRecordsUntil(context.Background(), total, time.Now().Add(time.Hour))
+	if events.logCalls < total || result.Failed < total || result.Remaining != total {
+		t.Fatalf("logCalls = %d result = %+v, want all %d tried", events.logCalls, result, total)
+	}
+}
+
+func TestFixHookSpool_ReplaysOneOfTwoIdenticalDeadLetters(t *testing.T) {
+	dir := deadLetterDir(t)
+	now := time.Now().UTC()
+	writeDeadLetterFile(t, dir, "a.json", promptDeadLetter("same", migrationLastError), now)
+	writeDeadLetterFile(t, dir, "b.json", promptDeadLetter("same", migrationLastError), now)
+	later := promptDeadLetter("same", migrationLastError)
+	later.CreatedAt = later.CreatedAt.Add(time.Microsecond)
+	writeDeadLetterFile(t, dir, "c.json", later, now)
+	events := &spoolEventUsecaseStub{}
+	root := NewRootCLI(WithStoreManagement(&spoolStoreManagementStub{}), WithEvent(events))
+
+	if _, err := root.fixHookSpoolRequeueThenDrain(context.Background(), now, true); err != nil {
+		t.Fatal(err)
+	}
+	if dead := jsonNames(t, dir); len(dead) != 3 {
+		t.Fatalf("dead = %v, want a dry run to keep all", dead)
+	}
+	result, err := root.fixHookSpoolRequeueThenDrain(context.Background(), now, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if events.logCalls != 2 || result.Metrics["duplicates"] != 1 || result.Metrics["dead_remaining"] != 0 {
+		t.Fatalf("logCalls = %d metrics = %v, want the same prompt recorded once per delivery", events.logCalls, result.Metrics)
 	}
 }
