@@ -336,13 +336,20 @@ unknown 値は省略するか `unknown` と表示し、偽の同値関係を返�
 
 ### Handoff と context pack の結果集合
 
-v0.30 の handoff resolver は、任意の session ID `S`、要求 workspace `W`、`active_only` に対して次の契約を維持します。
+session を指定した場合と `--compact-only` の resolver は、任意の session ID `S`、要求 workspace `W`、`active_only` に対して次の契約を維持します。
 
 1. `S`、canonical workspace が `W` と完全一致、`active_only` を条件に session を問い合わせ、`started_at DESC, session_id DESC` の先頭 row を選ぶ。
 2. 完全一致がなく、`W` が絶対 local path の場合だけ、最も近い parent から filesystem root まで ancestor をたどる。
 3. 各 ancestor `A` について、canonical workspace が `A` と完全一致する session だけを `started_at DESC, session_id DESC` で 50 件ずつ調べ、candidate と同じ session ID かつ effective workspace が `W` と完全一致する event を一つ以上持つ最初の candidate を選ぶ。
 4. `S` を指定した場合と `active_only` は fallback 中も filter として維持する。remote identity では ancestor fallback を行わない。
 5. 条件を満たす candidate がなければ、matching session なしを返す。
+
+v0.55.0 以降、session ID を指定しない `context --handoff` は次の順で選びます。
+
+1. canonical workspace が `W` と完全一致する top-level session から、呼び出し元の session を除き、最新 event の時刻、session ID の順にどちらも降順で並べる。event のない session は開始時刻を使う。
+2. 中身のある session だけを残す。保存済みの refinement があるか、`prompt` event が 1 件以上あり、かつ `transcript`・`command_executed`・`compact_summary` event のいずれかが 1 件以上あるもの。
+3. 先頭を詳しく表示し、続く 3 件を候補として並べる。
+4. 1 件も残らず、`W` が絶対 local path の場合だけ、最も近い parent から filesystem root まで各 ancestor で同じ選択を繰り返す。対象は、effective workspace が `W` と完全一致する event を一つ以上持つ session に限る。
 
 したがって canonical workspace の完全一致は、effective-workspace evidence を持つ新しい ancestor session より優先します。
 選んだ session ID が handoff の session metadata、recent command item、compact summary、その他の event section を決めます。

@@ -34,3 +34,13 @@ func (u *contextUsecase) Handoff(ctx context.Context, criteria apptypes.ContextP
 	}
 	return u.builder.Build(ctx, criteria)
 }
+
+func (u *contextUsecase) LatestHandoff(ctx context.Context, criteria apptypes.ContextPackCriteria, calling []types.SessionID) (apptypes.LatestHandoff, error) {
+	if u.err != nil {
+		return apptypes.LatestHandoff{}, xerrors.Errorf("context usecase is not configured: %w", u.err)
+	}
+	if u.builder == nil {
+		return apptypes.LatestHandoff{}, xerrors.Errorf("context pack builder is not configured")
+	}
+	return u.builder.BuildLatest(ctx, criteria, calling)
+}
