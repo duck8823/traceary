@@ -74,7 +74,9 @@ later sessions. Most refinements have none; then skip this section.
    one self-contained sentence of at most 200 characters. Leave out progress,
    anything the code or its history already shows, anything your instruction and
    memory files already say, and anything secret.
-2. **Check that it is new.** Run `traceary search "<key term>" --limit 5` for each fact.
+2. **Check that it is new.** For each fact, run
+   `traceary memory search "<key term>" --limit 5`, which covers Traceary memories, and
+   `traceary search "<key term>" --limit 5`, which covers session summaries and other hosts' memory.
    Drop it when a memory or an `Asked to remember:` line already says the same,
    even in other words.
 3. **Pass each one with `--ask "<fact>"`** on the `session refine` command. The
