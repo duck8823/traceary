@@ -174,13 +174,17 @@ func TestRootCLI_HookReplay_ProcessState(t *testing.T) {
 	}
 }
 
-func TestRootCLI_HookReplay_EndWithoutSessionIDEndsNothing(t *testing.T) {
+func TestRootCLI_HookReplay_WithoutSessionIDLeavesTheProcessSessionAlone(t *testing.T) {
 	h := newCompactHookHarness(t)
 	h.run(`{"session_id":"`+liveSession+`","source":"startup"}`, "session", "claude", "start")
 	h.spool(0, "session", "claude", "end", `{"reason":"other"}`)
+	h.spool(1*time.Second, "prompt", "claude", "", `{"prompt":"replayed without session"}`)
 	h.run(`{"session_id":"`+liveSession+`","prompt":"drain"}`, "prompt", "gemini")
 	if got := h.queryStrings(`SELECT session_id FROM events WHERE kind = 'session_ended'`); len(got) != 0 {
 		t.Fatalf("ended sessions = %v, want none", got)
+	}
+	if got := h.promptSessions("replayed without session"); len(got) != 0 {
+		t.Fatalf("replayed prompt sessions = %v, want none", got)
 	}
 
 	h.run(`{"prompt":"without session"}`, "prompt", "claude")
@@ -203,6 +207,21 @@ func TestRootCLI_HookReplay_OldSubagentStopFindsItsStart(t *testing.T) {
 	got := h.queryStrings(`SELECT kind || ' ' || session_id FROM events WHERE session_id = ? ORDER BY created_at`, child)
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Fatalf("subagent events mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestRootCLI_HookReplay_OldSubagentStartIsNotTheLatest(t *testing.T) {
+	h := newCompactHookHarness(t)
+	id := `"session_id":"` + replayedSession + `"`
+	h.run(`{`+id+`,"source":"startup"}`, "session", "codex", "start")
+	h.run(`{`+id+`,"tool_use_id":"toolu_live","agent_type":"reviewer"}`, "subagent-start", "codex")
+	h.spool(0, "subagent-start", "codex", "", `{`+id+`,"tool_use_id":"toolu_old","agent_type":"reviewer"}`)
+	h.drain()
+
+	h.run(`{`+id+`,"tool_name":"Bash","tool_use_id":"toolu_3","tool_input":{"command":"ls"},"tool_response":{"stdout":"a"}}`, "audit", "codex")
+	got := h.queryStrings(`SELECT session_id FROM events WHERE kind = 'command_executed'`)
+	if diff := cmp.Diff([]string{replayedSession + ":sub:toolu_live"}, got); diff != "" {
+		t.Fatalf("audit sessions mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -266,6 +285,7 @@ func TestRootCLI_HookReplay_ClaudeTranscriptKeepsTheDeliveredTurn(t *testing.T) 
 		want  []string
 	}{
 		{name: "file moved on to a newer turn", file: turn("old reply") + turn("new reply"), reply: "old reply", want: []string{"old reply"}},
+		{name: "newer turn contains the reply", file: turn("OK") + turn("NOT OK"), reply: "OK", want: []string{"OK"}},
 		{name: "file still ends with the turn", file: turn("old reply"), reply: "old reply", want: []string{"thought about old reply", "old reply"}},
 		{name: "payload carries no reply", file: turn("old reply"), want: []string{"thought about old reply", "old reply"}},
 		{name: "live delivery reads the file", live: true, file: turn("file reply"), reply: "payload reply", want: []string{"thought about file reply", "file reply"}},

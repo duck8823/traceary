@@ -230,7 +230,7 @@ func TestReplayHookSpoolRecord_MuseActions(t *testing.T) {
 	err := cli.replayHookSpoolRecord(ctx, hookSpoolRecord{
 		Command: "muse",
 		Action:  "pre-tool-use",
-		Payload: `{}`,
+		Payload: `{"session_id":"muse-1"}`,
 	})
 	if err != nil {
 		t.Fatalf("pre-tool-use replay error = %v", err)
@@ -241,14 +241,14 @@ func TestReplayHookSpoolRecord_MuseActions(t *testing.T) {
 		Action:  "session-start",
 		Payload: `{}`,
 	})
-	if err != nil {
-		t.Fatalf("session-start replay error = %v", err)
+	if err == nil || !strings.Contains(err.Error(), "names no session") {
+		t.Fatalf("replay without a session error = %v, want a refusal", err)
 	}
 
 	err = cli.replayHookSpoolRecord(ctx, hookSpoolRecord{
 		Command: "muse",
 		Action:  "not-an-action",
-		Payload: `{}`,
+		Payload: `{"session_id":"muse-1"}`,
 	})
 	if err == nil || !strings.Contains(err.Error(), "unsupported muse spool action") {
 		t.Fatalf("unknown action error = %v, want unsupported muse spool action", err)

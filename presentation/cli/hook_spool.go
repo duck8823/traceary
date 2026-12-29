@@ -478,6 +478,13 @@ func (c *RootCLI) replayHookSpoolRecord(ctx context.Context, record hookSpoolRec
 	ctx = context.WithValue(ctx, hookSpoolReceiptContextKey{}, record.ReceiptID)
 	ctx = context.WithValue(ctx, hookSpoolReplayContextKey{}, true)
 	ctx = apptypes.WithOccurredAt(ctx, record.CreatedAt)
+	// Hooks fall back to the session of the current process. For a replay that is
+	// the session that drains the backlog, not the one the delivery came from.
+	if hookPayloadString([]byte(record.Payload), "session_id", "") == "" &&
+		hookPayloadString([]byte(record.Payload), "sessionId", "") == "" &&
+		hookPayloadString([]byte(record.Payload), "conversationId", "") == "" {
+		return xerrors.New("replayed delivery names no session")
+	}
 	input := record.payloadReader()
 	dbPath := record.DBPath
 	client := record.Client

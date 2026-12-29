@@ -71,7 +71,7 @@ func extractClaudeTranscript(payload []byte) ([]apptypes.EventBodyBlock, bool) {
 
 // extractReplayedClaudeTranscript resolves the turn of a delivery that is
 // replayed later. The host file has usually moved on to newer turns by then, so
-// its last turn counts only while it still holds the reply in the payload.
+// its last turn counts only while it is still the reply in the payload.
 func extractReplayedClaudeTranscript(payload []byte) ([]apptypes.EventBodyBlock, bool) {
 	blocks, ok := extractClaudeTranscript(payload)
 	reply := strings.TrimSpace(hookPayloadString(payload, "last_assistant_message", ""))
@@ -79,7 +79,7 @@ func extractReplayedClaudeTranscript(payload []byte) ([]apptypes.EventBodyBlock,
 		return blocks, ok
 	}
 	for _, block := range blocks {
-		if block.Type == apptypes.EventBodyBlockTypeText && strings.Contains(block.Text, reply) {
+		if block.Type == apptypes.EventBodyBlockTypeText && strings.TrimSpace(block.Text) == reply {
 			return blocks, ok
 		}
 	}

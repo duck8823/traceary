@@ -82,7 +82,7 @@ func (c *RootCLI) runHookSubagentStart(
 	if _, err := c.session.StartChild(ctx, parentSessionID, childSessionID, agent, workspace, types.EventID(toolUseID), "task", apptypes.OccurrenceClock(ctx).Now()); err != nil {
 		return xerrors.Errorf("failed to record subagent start: %w", err)
 	}
-	if err := writeHookActiveSubagentState(client, parentSessionID, toolUseID, childSessionID); err != nil {
+	if err := writeHookActiveSubagentState(client, parentSessionID, toolUseID, childSessionID, apptypes.OccurrenceClock(ctx).Now()); err != nil {
 		return err
 	}
 	return nil

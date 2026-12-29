@@ -45,7 +45,19 @@ type hookActiveSubagentState struct {
 
 type hookActiveSubagentChild struct {
 	ChildSessionID types.SessionID `json:"child_session_id"`
-	StartedAt      time.Time       `json:"started_at"`
+	// StartedAt orders the children: the latest one owns deliveries that name
+	// no child.
+	StartedAt time.Time `json:"started_at"`
+	// RegisteredAt starts the lifetime of this entry. It is later than StartedAt
+	// when the start was replayed, and absent in files of older versions.
+	RegisteredAt time.Time `json:"registered_at,omitzero"`
+}
+
+func (c hookActiveSubagentChild) registeredAt() time.Time {
+	if c.RegisteredAt.IsZero() {
+		return c.StartedAt
+	}
+	return c.RegisteredAt
 }
 
 type hookResolvedActiveSubagent struct {

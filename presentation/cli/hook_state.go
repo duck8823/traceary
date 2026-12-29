@@ -243,7 +243,7 @@ func withHookActiveSubagentStateLock(client string, parentSessionID types.Sessio
 	}
 }
 
-func writeHookActiveSubagentState(client string, parentSessionID types.SessionID, toolUseID string, childSessionID types.SessionID) error {
+func writeHookActiveSubagentState(client string, parentSessionID types.SessionID, toolUseID string, childSessionID types.SessionID, startedAt time.Time) error {
 	toolUseID = strings.TrimSpace(toolUseID)
 	if toolUseID == "" {
 		return nil
@@ -262,9 +262,8 @@ func writeHookActiveSubagentState(client string, parentSessionID types.SessionID
 		}
 		state.Children[toolUseID] = hookActiveSubagentChild{
 			ChildSessionID: childSessionID,
-			// The routing lifetime starts now, also when a replayed start was
-			// received long ago: the rest of its deliveries follow it.
-			StartedAt: time.Now().UTC(),
+			StartedAt:      startedAt.UTC(),
+			RegisteredAt:   time.Now().UTC(),
 		}
 		data, err := json.Marshal(state)
 		if err != nil {
@@ -330,10 +329,10 @@ func pruneHookActiveSubagentState(state *hookActiveSubagentState, now time.Time)
 	changed := false
 	cutoff := now.Add(-hookActiveSubagentStateTTL)
 	for toolUseID, child := range state.Children {
-		if child.StartedAt.IsZero() {
+		if child.registeredAt().IsZero() {
 			continue
 		}
-		if child.StartedAt.Before(cutoff) {
+		if child.registeredAt().Before(cutoff) {
 			delete(state.Children, toolUseID)
 			changed = true
 		}

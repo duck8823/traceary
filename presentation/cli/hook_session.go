@@ -168,11 +168,6 @@ func (c *RootCLI) runHookSession(
 		}
 		sessionID := types.SessionID(hookPayloadString(payload, "session_id", ""))
 		if sessionID == "" {
-			if isHookSpoolReplay(ctx) {
-				// The process session is the one that drains the backlog, not
-				// the one that ended.
-				return xerrors.New("replayed session end has no session_id")
-			}
 			sessionID, err = readHookSessionState(client)
 			if err != nil {
 				return err
