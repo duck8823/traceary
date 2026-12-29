@@ -161,7 +161,7 @@ func TestDoctorCheckDetails_LanguageIndependent(t *testing.T) {
 
 // TestDoctorLargeStore_CodexCaptureIsExplicitlyNotInspected asserts the
 // bounded large-store path reports codex-capture as an explicit skip instead
-// of omitting it, so Desktop never reads absence as capture evidence.
+// of omitting it, so a client never reads absence as capture evidence.
 func TestDoctorLargeStore_CodexCaptureIsExplicitlyNotInspected(t *testing.T) {
 	t.Setenv("TRACEARY_LANG", "en")
 	setLargeStoreDoctorPath(t)

@@ -45,4 +45,4 @@ go test ./infrastructure/sqlite -run TestMemoryProvenanceExport -count=1 -v
 
 ## 互換性と rollback
 
-runtime・public API・schema・権限・本番 Memory は変更しません。このテスト・文書 PR の revert で戻せます。Desktop D8 の UI と完了済み抽出ノイズ改善は対象外です。機微な発見は [SECURITY.md](../../SECURITY.md) に従い、実利用者の証拠を公開しません。
+runtime・public API・schema・権限・本番 Memory は変更しません。このテスト・文書 PR の revert で戻せます。完了済みの抽出ノイズ改善は対象外です。機微な発見は [SECURITY.md](../../SECURITY.md) に従い、実利用者の証拠を公開しません。

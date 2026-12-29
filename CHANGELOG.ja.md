@@ -19,6 +19,9 @@ release note と同じ粒度で、版ごとの要点だけをまとめていま�
 - **大きな store で `context --handoff` が遅い問題を修正（#2577）。** 1 session の直近コマンドと最新の compact summary を読むために、store 内の同じ種別の event をすべて調べていました。18 GB の store での初回実行は約 19 秒から約 2 秒になりました
 - **Codex に refinement の依頼が届いていなかった問題を修正 (#2578)。** 依頼文は `[Traceary]` で始まります。Codex は `[` か `{` で始まる prompt hook の出力を JSON として解釈するため、文面を捨てていました。一方 Traceary は配信済みと記録していました。依頼は `UserPromptSubmit` の `additionalContext` 形式で送ります。`doctor` の `consolidation-conversion` は、過去 30 日に 5 件以上の依頼を届けたのに refinement が 1 件も作られていないホストも警告します。
 
+### Removed
+- **macOS Desktop（#2584）。** 読み取り専用の SwiftUI アプリ、`make desktop/test` と `make desktop/app`、対話型アプリの計測計画を削除しました。アプリはソースのみの提供で、リリースに含めたことはありません。`traceary daemon` と `traceary runtime` は試験的なコマンドとして残し、既定のディレクトリも変えません。`traceary report quota` と `doctor --json` の詳細も残します
+
 ## [v0.54.0] - 2026-12-28
 
 v0.54.0 では、session の大きさにかかわらず usage を記録し、画像とファイル全文のコピーを監査から省き、ホストの利用枠を表示します。新しいホストのバージョンは、完全一致の一覧ではなく contract で受け入れます。あわせて、agent CLI の起動、出力の受信、停止と、Claude Code の会話の明示的な再開ができる **実験的** な opt-in のローカル daemon を追加します。daemon が自動で起動することはなく、なくても記録は従来どおり動きます。操作できる Desktop は v0.55.0（#2567）へ移しました。

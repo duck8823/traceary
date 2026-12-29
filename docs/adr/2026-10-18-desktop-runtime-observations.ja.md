@@ -8,6 +8,15 @@
 - 基準：`c6c4d2dbb8790be33a4d6903a9b9e833cbdb2af5`。v0.53.0 は公開済み。
 - 範囲：macOS、Codex、Claude Code、Antigravity CLI、Muse Code、Grok Build。
 
+## 2026-12-29 Desktop の廃止
+
+maintainer は 2026-12-29 に Traceary Desktop の廃止を決めた
+（[#2584](https://github.com/duck8823/traceary/issues/2584)）。端末、diff、レビュー、worktree は各社のアプリが
+十分に備えているため、Traceary はそれらをまたぐ記録、検索、引き継ぎ、memory の連携に集中する。
+macOS アプリと SwiftUI の spike は削除した。SwiftUI の計測は行っておらず、以下の UI gate も実施しない。
+`traceary daemon` と `traceary runtime` は [R0](2026-11-03-headless-runtime-r0.ja.md) に基づく試験的なコマンドとして残す。
+本 ADR の以降の内容は履歴として残す。
+
 ## 2026-11-03に承認された依存の分離
 
 ユーザーはheadless runtimeとUI採用の独立化を明示承認した。
@@ -28,7 +37,7 @@ control layer（sidebar、toolbar、sheet）に Liquid Glass、content layer（t
 
 - 以下の Electron / Wails v2 の計測、失敗、未実施 gate はすべて記録のまま残す。これらは SwiftUI の適格性を
   示さない。**SwiftUI の計測はまだ存在しない。**
-- SwiftUI の spike は [計測前に固定した手順](../research/desktop-swiftui-spike-protocol.ja.md) で行い、
+- SwiftUI の spike は [計測前に固定した手順](https://github.com/duck8823/traceary/blob/70da270cc8e25a8f5d270f52927beb0a46aa3eda/docs/research/desktop-swiftui-spike-protocol.ja.md) で行い、
   閾値は以下のものを変更せず引き継ぐ。terminal renderer と diff view はそこで評価する候補であり、
   xterm.js と Monaco は候補から外す。
 - Electron の renderer 強化（sandbox、context isolation、Node 無効、CSP、fuse）は選んだ UI には適用しない。

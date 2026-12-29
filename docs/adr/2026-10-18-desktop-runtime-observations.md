@@ -8,6 +8,17 @@
 - Baseline: `c6c4d2dbb8790be33a4d6903a9b9e833cbdb2af5`, v0.53.0 already released
 - Scope: macOS; Codex, Claude Code, Antigravity CLI, Muse Code, Grok Build
 
+## 2026-12-29 Desktop discontinued
+
+The maintainer discontinued Traceary Desktop on 2026-12-29
+([#2584](https://github.com/duck8823/traceary/issues/2584)). The vendor apps
+already cover terminals, diffs, reviews and worktrees, so Traceary focuses on
+records, search, handoff and memory links across them. The macOS app and the
+SwiftUI spike were removed. No SwiftUI measurement was taken, and the UI gates
+below will not be run. `traceary daemon` and `traceary runtime` stay as
+experimental commands under [R0](2026-11-03-headless-runtime-r0.md). The rest of
+this ADR is kept as history.
+
 ## 2026-11-03 approved scheduling split
 
 The maintainer explicitly separated headless runtime from UI adoption. The
@@ -33,7 +44,7 @@ has no supported Liquid Glass API.
   recorded. Those results do not qualify SwiftUI. **No SwiftUI measurement exists
   yet.**
 - The SwiftUI spike runs under the
-  [protocol fixed before measurement](../research/desktop-swiftui-spike-protocol.md),
+  [protocol fixed before measurement](https://github.com/duck8823/traceary/blob/70da270cc8e25a8f5d270f52927beb0a46aa3eda/docs/research/desktop-swiftui-spike-protocol.md),
   with the thresholds below carried over unchanged. Terminal renderer and diff
   view are candidates to evaluate there; xterm.js and Monaco are no longer
   candidates.

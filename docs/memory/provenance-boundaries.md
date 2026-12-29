@@ -45,4 +45,4 @@ Optional host-model trials are **not run**. A future trial must freeze synthetic
 
 ## Compatibility and rollback
 
-No runtime, public API, schema, permission or production-memory changes. Revert this tests/docs PR to roll back. Coordinate with Desktop D8 without changing its UI or reopening completed extraction-noise work. Sensitive discoveries follow [SECURITY.md](../../SECURITY.md); do not publish live-user proof here.
+No runtime, public API, schema, permission or production-memory changes. Revert this tests/docs PR to roll back. Completed extraction-noise work is out of scope. Sensitive discoveries follow [SECURITY.md](../../SECURITY.md); do not publish live-user proof here.
