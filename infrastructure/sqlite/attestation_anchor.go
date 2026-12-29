@@ -1,9 +1,11 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -195,6 +197,49 @@ func readAttestationAnchorFile(path string) ([]attestation.AnchorRecord, bool, e
 	return records, true, nil
 }
 
+// attestationAnchorTailBytes bounds how much of the sidecar a publish reads. A
+// record is about 130 bytes.
+const attestationAnchorTailBytes = 4096
+
+// readLastAttestationAnchor returns the last published record without reading
+// the rest of the sidecar: the file gains a line per recorded event, and every
+// event publishes. InspectAttestationAnchor checks the whole history.
+func readLastAttestationAnchor(path string) (attestation.AnchorRecord, bool, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return attestation.AnchorRecord{}, false, nil
+		}
+		return attestation.AnchorRecord{}, false, xerrors.Errorf("open attestation anchor: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return attestation.AnchorRecord{}, false, xerrors.Errorf("inspect attestation anchor: %w", err)
+	}
+	offset := max(info.Size()-attestationAnchorTailBytes, 0)
+	tail, err := io.ReadAll(io.NewSectionReader(file, offset, info.Size()-offset))
+	if err != nil {
+		return attestation.AnchorRecord{}, false, xerrors.Errorf("read attestation anchor: %w", err)
+	}
+	if offset == 0 && len(bytes.TrimSpace(tail)) == 0 {
+		return attestation.AnchorRecord{}, false, nil
+	}
+	if !bytes.HasSuffix(tail, []byte("\n")) {
+		return attestation.AnchorRecord{}, true, xerrors.Errorf("attestation anchor ends with an incomplete line")
+	}
+	tail = bytes.TrimSpace(tail)
+	start := bytes.LastIndexByte(tail, '\n') + 1
+	if start == 0 && offset > 0 {
+		return attestation.AnchorRecord{}, true, xerrors.Errorf("last attestation anchor line exceeds %d bytes", attestationAnchorTailBytes)
+	}
+	last, err := attestation.ParseAnchorLine(tail[start:])
+	if err != nil {
+		return attestation.AnchorRecord{}, true, xerrors.Errorf("parse last attestation anchor: %w", err)
+	}
+	return last, true, nil
+}
+
 func publishAttestationAnchor(path string, record attestation.AnchorRecord) error {
 	unlock, err := lockAttestationAnchor(path)
 	if err != nil {
@@ -202,11 +247,11 @@ func publishAttestationAnchor(path string, record attestation.AnchorRecord) erro
 	}
 	defer unlock()
 
-	records, present, err := readAttestationAnchorFile(path)
+	last, present, err := readLastAttestationAnchor(path)
 	if err != nil {
 		return err
 	}
-	appendLine, err := attestation.DecideAnchorAppend(lastOrZero(records), present && len(records) > 0, record)
+	appendLine, err := attestation.DecideAnchorAppend(last, present, record)
 	if err != nil {
 		return xerrors.Errorf("decide attestation anchor append: %w", err)
 	}
