@@ -63,10 +63,14 @@ func (c *RootCLI) runShowRefinementRequest(ctx context.Context, output io.Writer
 	if err != nil {
 		return xerrors.Errorf("%s: %w", Localize("failed to read the refinement request", "refinement 依頼の読み取りに失敗しました"), err)
 	}
-	return printOutstandingRefinementRequest(output, sessionID, found, asJSON)
+	storeFlag := ""
+	if strings.TrimSpace(dbPath) != "" {
+		storeFlag = " --db-path " + shellQuote(resolvedDBPath)
+	}
+	return printOutstandingRefinementRequest(output, sessionID, found, storeFlag, asJSON)
 }
 
-func printOutstandingRefinementRequest(output io.Writer, sessionID types.SessionID, found types.Optional[*model.ConsolidationRequest], asJSON bool) error {
+func printOutstandingRefinementRequest(output io.Writer, sessionID types.SessionID, found types.Optional[*model.ConsolidationRequest], storeFlag string, asJSON bool) error {
 	request, ok := found.Value()
 	if asJSON {
 		payload := showRefinementRequestJSON{SessionID: sessionID.String()}
@@ -89,12 +93,12 @@ func printOutstandingRefinementRequest(output io.Writer, sessionID types.Session
 			"The Traceary consolidation hook recorded this refinement request in the store. It is still open.\n"+
 				"session: %[1]s\ncovers-to: %[2]s\nrequested at: %[3]s by the %[4]s hook, after %[5]d audited commands\n"+
 				"The summary covers the session up to the covers-to event. Later work belongs to the next refinement.\n"+
-				"Run: traceary session refine %[1]s --covers-to %[2]s --summary \"<why + what changed>\" --produced-by agent\n",
+				"Run: traceary session refine %[1]s --covers-to %[2]s --summary \"<why + what changed>\" --produced-by agent%[6]s\n",
 			"Traceary の consolidation hook がこの refinement 依頼をストアに記録しました。まだ未対応です。\n"+
 				"session: %[1]s\ncovers-to: %[2]s\n依頼日時: %[3]s（%[4]s の hook、監査コマンド %[5]d 件の時点）\n"+
 				"要約の対象は covers-to のイベントまでです。それ以降の作業は次の refinement に含めます。\n"+
-				"実行: traceary session refine %[1]s --covers-to %[2]s --summary \"<理由 + 変更内容>\" --produced-by agent\n",
-			sessionID, request.AtEventID(), formatJSONTime(request.RequestedAt()), request.Client(), request.PressureValue(),
+				"実行: traceary session refine %[1]s --covers-to %[2]s --summary \"<理由 + 変更内容>\" --produced-by agent%[6]s\n",
+			sessionID, request.AtEventID(), formatJSONTime(request.RequestedAt()), request.Client(), request.PressureValue(), storeFlag,
 		)
 	}
 	if _, err := io.WriteString(output, text); err != nil {

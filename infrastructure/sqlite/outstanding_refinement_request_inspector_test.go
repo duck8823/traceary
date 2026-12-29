@@ -138,6 +138,26 @@ func TestOutstandingRefinementRequestInspector_ReadsFromUnwritableDirectory(t *t
 	}
 }
 
+func TestOutstandingRefinementRequestInspector_ReadsWALThroughSymlink(t *testing.T) {
+	t.Parallel()
+
+	f := newOutstandingRequestFixture(t)
+	f.save(t, "sess-1", "evt-1")
+	db, err := f.db.open(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	f.save(t, "sess-1", "evt-2")
+	link := filepath.Join(t.TempDir(), "linked.db")
+	if err := os.Symlink(f.path, link); err != nil {
+		t.Fatal(err)
+	}
+	if got := outstandingEvent(t, NewOutstandingRefinementRequestInspector(), link, "sess-1"); got != "evt-2" {
+		t.Errorf("covers-to = %q, want the row that is only in the WAL", got)
+	}
+}
+
 func TestOutstandingRefinementRequestInspector_RereadsWhenWriterAppears(t *testing.T) {
 	t.Parallel()
 

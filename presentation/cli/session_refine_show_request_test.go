@@ -49,7 +49,7 @@ func TestRootCLI_SessionRefineShowRequest(t *testing.T) {
 				"covers-to: evt-9\n" +
 				"requested at: 2026-12-29T01:02:03Z by the codex hook, after 105 audited commands\n" +
 				"The summary covers the session up to the covers-to event. Later work belongs to the next refinement.\n" +
-				"Run: traceary session refine sess-1 --covers-to evt-9 --summary \"<why + what changed>\" --produced-by agent\n",
+				"Run: traceary session refine sess-1 --covers-to evt-9 --summary \"<why + what changed>\" --produced-by agent --db-path '{db}'\n",
 		},
 		{
 			name:    "open request as JSON",
@@ -63,7 +63,7 @@ func TestRootCLI_SessionRefineShowRequest(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dbPath := filepath.Join(t.TempDir(), "traceary.db")
+			dbPath := filepath.Join(t.TempDir(), "my store", "traceary.db")
 			inspector := &outstandingRequestInspectorStub{request: tt.request}
 			stdout := &bytes.Buffer{}
 			// No store management is configured: showing a request must not need it.
@@ -82,13 +82,33 @@ func TestRootCLI_SessionRefineShowRequest(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Execute() error = %v", err)
 			}
-			if diff := cmp.Diff(tt.want, stdout.String()); diff != "" {
+			if diff := cmp.Diff(strings.ReplaceAll(tt.want, "{db}", dbPath), stdout.String()); diff != "" {
 				t.Errorf("output mismatch (-want +got):\n%s", diff)
 			}
 			if inspector.dbPath != dbPath || inspector.session != "sess-1" {
 				t.Errorf("looked up %q in %q", inspector.session, inspector.dbPath)
 			}
 		})
+	}
+}
+
+func TestRootCLI_SessionRefineShowRequestOmitsDefaultStorePath(t *testing.T) {
+	t.Setenv("TRACEARY_LANG", "en")
+	t.Setenv("TRACEARY_DB_PATH", filepath.Join(t.TempDir(), "traceary.db"))
+	request, err := model.NewConsolidationRequest("sess-1", "codex", time.Date(2026, 12, 29, 1, 2, 3, 0, time.UTC),
+		"evt-9", "work", 105, 100, false, types.ConsolidationDeliveryNone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := &bytes.Buffer{}
+	rootCmd := cli.NewRootCLI(cli.WithOutstandingRefinementRequestInspector(&outstandingRequestInspectorStub{request: types.Some(request)})).Command()
+	rootCmd.SetOut(stdout)
+	rootCmd.SetArgs([]string{"session", "refine", "sess-1", "--show-request"})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(stdout.String(), " --produced-by agent\n") {
+		t.Errorf("command names a store path without --db-path: %q", stdout.String())
 	}
 }
 

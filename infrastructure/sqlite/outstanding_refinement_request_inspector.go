@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"time"
 
 	"golang.org/x/xerrors"
@@ -26,8 +27,9 @@ const (
 )
 
 // OutstandingRefinementRequestInspector reads one ledger row without the store
-// lease and without creating a file, so it also works where only reading the
-// store directory is allowed.
+// lease and without writing to the store, so it also works where only reading
+// the store directory is allowed. The one file SQLite may create is the
+// shared-memory index, when a crash left a WAL file without it.
 type OutstandingRefinementRequestInspector struct {
 	// afterRead runs between the query and the WAL recheck. Tests only.
 	afterRead func()
@@ -70,6 +72,11 @@ func (i *OutstandingRefinementRequestInspector) FindOutstanding(ctx context.Cont
 // ignores writers, so settled is false when one touched the store meanwhile.
 func (i *OutstandingRefinementRequestInspector) readOnce(ctx context.Context, dbPath string, sessionID types.SessionID) (_ types.Optional[*model.ConsolidationRequest], settled bool, err error) {
 	none := types.None[*model.ConsolidationRequest]()
+	// SQLite names the WAL after the real file, not after a symlink to it.
+	dbPath, err = filepath.EvalSymlinks(dbPath)
+	if err != nil {
+		return none, false, xerrors.Errorf("failed to resolve the store path: %w", err)
+	}
 	before, err := os.Stat(dbPath)
 	if err != nil {
 		return none, false, xerrors.Errorf("failed to find the store: %w", err)
