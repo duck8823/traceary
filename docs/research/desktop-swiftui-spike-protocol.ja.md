@@ -212,3 +212,21 @@ Issue [#2544](https://github.com/duck8823/traceary/issues/2544)。最初の計�
    「hang しない」とは、kill から T5 の終了まで毎秒、app の main thread が harness の ping に 1 秒以内に応答することをいう。
 7. **権限の状態。** run header に、harness の event 送信権限の状態（`CGPreflightPostEventAccess`）と Accessibility の状態を記録する。
    spike はこれらを変更しない。送信が拒否された場合、その run は harness の失敗とする。
+
+## Amendment 2（2026-12-29、計測前）
+
+Issue [#2575](https://github.com/duck8823/traceary/issues/2575)。最初の計測より前に追記したもので、SwiftUI の計測はまだ存在しない。
+
+項目 1 は固定環境の変更である。候補の指名でも、規則の厳格化・明確化でもないため、上の変更規則には想定されていない。
+toolchain の行に限った一度だけの例外として、ここに明示して記録する。閾値、fixture、標本数、定義、gate、採用規則は変えない。
+項目 2 と 3 は手順を厳格化するだけである。
+
+1. **Toolchain。** 基準の固定後に、計測機の開発ツールが更新された。toolchain の行を Xcode 27.3（27C47）、Swift 6.4.4 とする。
+   machine、OS（macOS 27.2.1、build 26B131）、deployment target、build 設定は変えない。
+   以前の toolchain では何も計測していないため、置き換える結果も、toolchain をまたいで比較する結果もない。
+2. **Toolchain の記録。** build script は、使った toolchain を署名済みの app bundle に書き込み、harness はその値を run header に記録する。
+   harness は既定値を持たず、操作者が入力した値も受け付けない。
+3. **環境の確認。** harness は何かを起動する前に、bundle の toolchain と、実行中の OS の version と build を、この amendment と照合する。
+   値がない場合や異なる場合は、harness の失敗として、計測の前に run を止める。この amendment は、以後の OS や toolchain の変更を認めない。
+   そうした変更は再び変更規則の対象外となり、maintainer の個別の判断を必要とする。異なる環境の run を同じ cohort に含めることはなく、
+   実施済みの run はすべて、そのまま記録と判定に残る。

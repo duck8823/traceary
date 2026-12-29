@@ -275,3 +275,30 @@ taken) prompted items 1–4.
 7. **Permission state.** The run header records the harness's post-event
    permission state (`CGPreflightPostEventAccess`) and Accessibility state. The
    spike never changes them; if posting is denied, the run is a harness failure.
+
+## Amendment 2 (2026-12-29, before any measurement)
+
+Issue [#2575](https://github.com/duck8823/traceary/issues/2575). Appended
+before the first measurement; no SwiftUI measurement exists yet.
+
+Item 1 is a change of the fixed environment. It names no candidate and it is
+not a tightening or a clarification, so the change rules above do not provide
+for it; it is recorded here openly as a one-time exception for the toolchain row
+only. Thresholds, fixtures, sample counts, definitions, gates and the adoption
+rule are unchanged. Items 2 and 3 only tighten the protocol.
+
+1. **Toolchain.** The measurement machine's developer tools were updated after
+   the baseline. The toolchain row is now Xcode 27.3 (27C47), Swift 6.4.4. The
+   machine, OS (macOS 27.2.1, build 26B131), deployment target and build
+   settings are unchanged. Nothing was measured with the earlier toolchain, so
+   no result is replaced or compared across toolchains.
+2. **Recorded toolchain.** The build script writes the toolchain it used into
+   the signed app bundle, and the harness records that value in the run header.
+   The harness has no default and accepts no value typed by the operator.
+3. **Environment check.** Before launching anything, the harness compares the
+   bundle's toolchain and the running OS version and build with this amendment.
+   A missing or different value stops the run before any measurement, as a
+   harness failure. This amendment permits no later OS or toolchain change:
+   such a change is again outside the change rules and needs its own maintainer
+   decision. Runs from different environments never share a cohort, and every
+   run already taken stays recorded and judged as it is.
