@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,10 +58,15 @@ func hookSpoolDeliveryKeyOf(record hookSpoolRecord) hookSpoolDeliveryKey {
 	if record.CreatedAt.IsZero() {
 		return hookSpoolDeliveryKey{}
 	}
+	workspace := "unresolved"
+	if record.ResolvedWorkspace != nil {
+		workspace = "resolved:" + *record.ResolvedWorkspace
+	}
 	hash := sha256.New()
 	for _, field := range []string{
 		record.Client, record.Command, record.Action, record.DBPath,
 		record.CreatedAt.UTC().Format(time.RFC3339Nano), record.ReceiptID, record.Payload,
+		workspace, strconv.FormatBool(record.WorkspaceCaptureFailed),
 	} {
 		_, _ = fmt.Fprintf(hash, "%d:%s", len(field), field)
 	}
@@ -80,7 +86,9 @@ func hookSpoolDeadLetterRequeueable(lastError string) bool {
 	}
 	for _, marker := range []string{
 		"context deadline exceeded",
+		"sqlite_busy",
 		"database is locked",
+		"database table is locked",
 		"failed to ping sqlite db",
 		"unapplied data-dependent migrations",
 		"failed to scan codex usage source",
