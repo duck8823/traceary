@@ -10,6 +10,7 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 ### Fixed
 
 - **Records of the main Claude Code session no longer go to a finished subagent.** Prompts, commands and transcripts were filed under the latest subagent until the session ended or 24 hours passed. Each event now goes to the session that sent it, also with parallel subagents, and a subagent's stop ends its own child session. Existing records are not rewritten (#2600).
+- **Claude Code's internal agents no longer create empty child sessions.** Claude Code reports the end of agents it runs for itself, such as for prompt suggestions. Each one added a child session with only a start and an end. They are now ignored, so the store grows more slowly. Subagents you start are recorded as before (#2602).
 - **A session can be resumed from another directory.** The start was rejected because the directory differed from the recorded one, retried and finally discarded. A resumed session now keeps its recorded identity (#2603).
 
 ## [v0.55.0] - 2026-12-29

@@ -83,6 +83,17 @@ func readClaudeSubagentToolUseID(payload []byte) string {
 	return strings.TrimSpace(metadata.ToolUseID)
 }
 
+// isClaudeInternalAgentStop reports a stop of an agent Claude Code runs for
+// itself, such as for prompt suggestions. The host names no type for it and
+// links it to no tool use, so its missing start was not a missed one.
+func isClaudeInternalAgentStop(payload []byte) bool {
+	return hookClaudeSubagentID(payload) != "" &&
+		strings.TrimSpace(hookPayloadString(payload, "agent_type", "")) == "" &&
+		strings.TrimSpace(hookPayloadString(payload, "subagent_type", "")) == "" &&
+		strings.TrimSpace(hookPayloadString(payload, "tool_use_id", "")) == "" &&
+		readClaudeSubagentToolUseID(payload) == ""
+}
+
 func claudeSubagentMetadataPath(payload []byte) string {
 	const transcriptExt = ".jsonl"
 	if own := strings.TrimSpace(hookPayloadString(payload, "agent_transcript_path", "")); strings.HasSuffix(own, transcriptExt) {

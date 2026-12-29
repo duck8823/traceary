@@ -57,8 +57,15 @@ func (h *compactHookHarness) audit(command, agentID string) {
 // stopSubagent sends the live SubagentStop shape, which has no tool_use_id.
 func (h *compactHookHarness) stopSubagent(agentID string) {
 	h.t.Helper()
+	h.stopAgent(agentID, "reviewer")
+}
+
+// stopAgent stops an agent of the given type. Agents Claude Code runs for
+// itself have an empty type.
+func (h *compactHookHarness) stopAgent(agentID, agentType string) {
+	h.t.Helper()
 	h.run(`{"session_id":"`+compactRoot+`","transcript_path":"`+h.transcriptPath()+`","agent_id":"`+agentID+
-		`","agent_type":"reviewer","agent_transcript_path":"`+h.subagentTranscriptPath(agentID)+
+		`","agent_type":"`+agentType+`","agent_transcript_path":"`+h.subagentTranscriptPath(agentID)+
 		`","hook_event_name":"SubagentStop","stop_hook_active":false}`, "subagent-stop", "claude")
 }
 
@@ -268,6 +275,62 @@ func TestRootCLI_HookClaudeSubagentStop_EndsTheChildAfterItsMarkerWasCleared(t *
 	want := map[string]string{compactRoot: "session_started", compactChildA: "session_started,session_ended"}
 	if diff := cmp.Diff(want, h.eventSessions()); diff != "" {
 		t.Fatalf("session boundaries mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestRootCLI_HookClaudeSubagentStop_InternalAgents(t *testing.T) {
+	const agentChild = compactRoot + ":sub:agent-a1"
+	tests := []struct {
+		name string
+		act  func(h *compactHookHarness)
+		want map[string]string
+	}{
+		{
+			name: "an agent the user never started records nothing",
+			act: func(h *compactHookHarness) {
+				h.startRootWith("toolu_b")
+				h.stopAgent("a1", "")
+			},
+			want: map[string]string{compactRoot: "session_started", compactChildB: "session_started"},
+		},
+		{
+			name: "a typed agent with a missed start is recorded",
+			act: func(h *compactHookHarness) {
+				h.startRootWith("toolu_b")
+				h.stopAgent("a1", "reviewer")
+			},
+			want: map[string]string{compactRoot: "session_started", compactChildB: "session_started", agentChild: "session_started,session_ended"},
+		},
+		{
+			name: "an untyped agent linked to a tool use is recorded",
+			act: func(h *compactHookHarness) {
+				h.startRootWith("toolu_b")
+				h.linkSubagent("a1", "toolu_a")
+				h.stopAgent("a1", "")
+			},
+			want: map[string]string{compactRoot: "session_started", compactChildB: "session_started", compactChildA: "session_started,session_ended"},
+		},
+		{
+			name: "an untyped agent with a running child ends it",
+			act: func(h *compactHookHarness) {
+				h.startRootWith("toolu_a")
+				h.linkSubagent("a1", "toolu_a")
+				h.stopAgent("a1", "")
+			},
+			want: map[string]string{compactRoot: "session_started,session_ended", compactChildA: "session_started,session_ended"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newCompactHookHarness(t)
+			tt.act(h)
+			if diff := cmp.Diff(tt.want, h.eventSessions()); diff != "" {
+				t.Fatalf("session boundaries mismatch (-want +got):\n%s", diff)
+			}
+			if got := hookSpoolRecordPaths(t, h.stateDir); len(got) != 0 {
+				t.Fatalf("spool records = %v, want none", got)
+			}
+		})
 	}
 }
 

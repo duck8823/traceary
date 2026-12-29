@@ -181,6 +181,9 @@ func (c *RootCLI) runHookSubagentStop(
 				return xerrors.Errorf("failed to find recorded child grouping: %w", lookupErr)
 			}
 			if len(groups) == 0 {
+				if client == claudeHookClient && isClaudeInternalAgentStop(payload) {
+					return nil
+				}
 				if _, startErr := c.session.StartChild(ctx, parentSessionID, childSessionID, childAgent, workspace, types.EventID(toolUseID), "task", time.Now()); startErr != nil {
 					return xerrors.Errorf("failed to synthesize missing subagent start: %w", startErr)
 				}
