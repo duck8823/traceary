@@ -7,6 +7,10 @@ It mirrors the same level of detail as the GitHub release notes, but keeps the h
 
 ## [Unreleased]
 
+### Fixed
+
+- **Records of the main Claude Code session no longer go to a finished subagent.** Prompts, commands and transcripts were filed under the latest subagent until the session ended or 24 hours passed. Each event now goes to the session that sent it, also with parallel subagents, and a subagent's stop ends its own child session. Existing records are not rewritten (#2600).
+
 ## [v0.55.0] - 2026-12-29
 
 v0.55.0 makes it easier to continue work in another app. A new session always gets the essentials of the latest work, a handoff shows the last real work session and other candidates, and search also reads what Claude Code and Codex remember about the repository. Codex receives summary requests again. Memories are no longer extracted automatically by default; the agent can ask once whether to remember a fact instead. The macOS Desktop and two deprecated flags are removed. The store schema is unchanged. In a replay of 12 recorded sessions, the store did not grow larger than with v0.54.0 (#2567).

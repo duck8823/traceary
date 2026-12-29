@@ -32,30 +32,24 @@ func isHookSubagentCompactSessionStart(payload []byte) bool {
 		strings.TrimSpace(hookPayloadString(payload, "agent_id", "")) != ""
 }
 
-// resolveHookCompactingSubagent returns the active child session of the
-// subagent named by agent_id. Claude registers a child from PreToolUse, which
-// only knows tool_use_id, so an agent_id without its own entry is matched to
-// the root's sole active child: the child every other event of that subagent is
-// already attributed to. Several candidates are ambiguous and yield no session.
+// resolveHookCompactingSubagent returns the child session of the subagent named
+// by agent_id, or no session when that subagent cannot be identified. Hosts
+// without a verified link fall back to the root's sole active child.
 func resolveHookCompactingSubagent(payload []byte, client string) (types.SessionID, error) {
 	rootSessionID, err := resolveHookParentSessionID(payload, client)
-	if err != nil {
+	if err != nil || rootSessionID == "" {
 		return "", err
 	}
-	toolUseID := "agent-" + strings.TrimSpace(hookPayloadString(payload, "agent_id", ""))
-	active, err := findHookActiveSubagentStateForTool(client, rootSessionID, toolUseID)
-	if err != nil {
-		return "", err
+	if client == claudeHookClient {
+		return findClaudeSubagentSession(payload, rootSessionID)
 	}
-	if active.ChildSessionID != "" {
-		return active.ChildSessionID, nil
+	active, err := findHookActiveSubagentStateForTool(client, rootSessionID, "agent-"+hookClaudeSubagentID(payload))
+	if err != nil || active.ChildSessionID != "" {
+		return active.ChildSessionID, err
 	}
 	descendants, err := readHookActiveSubagentDescendants(client, rootSessionID, 0)
-	if err != nil {
+	if err != nil || len(descendants) != 1 {
 		return "", err
-	}
-	if len(descendants) != 1 {
-		return "", nil
 	}
 	return descendants[0], nil
 }

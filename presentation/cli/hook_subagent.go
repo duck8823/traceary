@@ -138,7 +138,7 @@ func (c *RootCLI) runHookSubagentStop(
 	if err != nil {
 		return err
 	}
-	toolUseID := resolveHookToolUseID(payload)
+	toolUseID := resolveHookSubagentStopKey(payload, client)
 	childSessionID := types.SessionID("")
 	activeToolUseID := ""
 	activeParentSessionID := types.SessionID("")
@@ -224,7 +224,14 @@ func (c *RootCLI) runHookSubagentStop(
 		c.runHookMemoryDecayBestEffort(ctx, resolvedDBPath)
 		return nil
 	}
+	// An event needs a body. Current hosts name the type in agent_type only.
 	subagentType := hookPayloadString(payload, "subagent_type", "")
+	if subagentType == "" {
+		subagentType = hookPayloadString(payload, "agent_type", "")
+	}
+	if subagentType == "" {
+		subagentType = "task"
+	}
 	_, err = c.event.Log(ctx, subagentType, types.EventKindSessionEnded, types.Client("hook"), agent, parentSessionID, workspace, apptypes.LogRedaction{})
 	if err != nil {
 		return xerrors.Errorf("failed to record subagent-stop event: %w", err)
@@ -234,4 +241,14 @@ func (c *RootCLI) runHookSubagentStop(
 	}
 	c.runHookMemoryDecayBestEffort(ctx, resolvedDBPath)
 	return nil
+}
+
+// resolveHookSubagentStopKey returns the identity the stopping subagent was
+// registered under. Claude names it only by agent_id.
+func resolveHookSubagentStopKey(payload []byte, client string) string {
+	if client == claudeHookClient && hookClaudeSubagentID(payload) != "" &&
+		strings.TrimSpace(hookPayloadString(payload, "tool_use_id", "")) == "" {
+		return resolveClaudeSubagentKey(payload)
+	}
+	return resolveHookToolUseID(payload)
 }
