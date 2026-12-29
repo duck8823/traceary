@@ -28,7 +28,7 @@ Local-first CLI for recording AI agent work logs, session boundaries, and shell 
 ```sh
 go build ./...
 go test ./...
-go tool golangci-lint run
+make code/lint
 ```
 
 ## Project conventions
@@ -72,7 +72,7 @@ go tool golangci-lint run
 
 ### Code style
 
-- `go tool golangci-lint run` must pass before committing
+- `make code/lint` must pass before committing
 - `go test ./...` must pass before committing
 - Test names use English descriptions (table-driven with subtests)
 - No `panic()` in runtime paths — reserved only for programming errors in init-time assertions

@@ -21,7 +21,7 @@ git switch -c your-topic-branch
 
 ```sh
 go test ./...
-go tool golangci-lint run --timeout=5m
+make code/lint
 go run ./cmd/repo-tooling docs verify-i18n
 git diff --check
 ```

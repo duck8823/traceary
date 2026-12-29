@@ -18,7 +18,11 @@ updates:
       semver-major-days: 30
 
   - package-ecosystem: "gomod"
-    directory: "/"
+    # golangci-lint has its own module so that its dependencies cannot block
+    # updates of the modules Traceary ships.
+    directories:
+      - "/"
+      - "/tools/golangci-lint"
     schedule:
       interval: "weekly"
       day: "saturday"

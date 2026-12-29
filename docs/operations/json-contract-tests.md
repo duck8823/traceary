@@ -71,7 +71,7 @@ Use `-update` only after deciding that the output change is intentional and shou
 ```sh
 go build ./...
 go test ./...
-go tool golangci-lint run
+make code/lint
 ```
 
 Pull requests that update golden fixtures should explain why the contract changed and call out any downstream impact.

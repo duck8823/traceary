@@ -164,9 +164,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          cache-dependency-path: |
+            go.sum
+            tools/golangci-lint/go.sum
 
       - name: Download modules
         run: go mod download
 
       - name: Run golangci-lint
-        run: go tool golangci-lint run --timeout=5m
+        run: make code/lint
